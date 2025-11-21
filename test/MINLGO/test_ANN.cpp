@@ -23,7 +23,6 @@
 #endif
 
 #include "ffmlp.hpp"
-#include "minlpbnd.hpp"
 
 #if defined( MC__USE_GUROBI )
  #include "mipslv_gurobi.hpp"
@@ -87,15 +86,16 @@ int main()
     mc::FFGraph DAG;
     DAG.options.MAXTHREAD = 0;
     std::vector<mc::FFVar> X = DAG.add_vars( NX, "X" );
+    
     mc::FFMLP<I> OpNN;
-    OpNN.options.RELAX  = { OpNN.options.PWLS }; //PWLS PWCS MC AUX INT
+    OpNN.options.RELAX  = { OpNN.options.PWLS, OpNN.options.MC }; //PWLS PWCS MC AUX INT
     OpNN.options.PWCDIV = 32;
     OpNN.options.PWCREL = 1;
     OpNN.options.PWCSUP.USE_SHADOW = 0;
     OpNN.options.PWCSHADOW = 0;
     OpNN.options.PWLINI = 1;
     OpNN.options.PWLREL = 1;
-    OpNN.options.PWLSUP.MAX_SUBDIV = 16;
+    OpNN.options.PWLSUP.MAX_SUBDIV = 8;
     OpNN.options.PWLSUP.USE_SHADOW = 0;
     OpNN.options.PWLSHADOW = 0;
     std::vector<mc::FFVar> Y{ OpNN( 0, X, &NN, OpNN.COPY ) };
@@ -111,20 +111,20 @@ int main()
 
     // Set optimization options
     //Model.options.GAMSEXPORT                  = "test_ANN.gms";
-    //Model.options.PRESOLVE                    = 0;
+    Model.options.PRESOLVE                    = 0;
     Model.options.STRATEGY                    = Model.options.SBB;
     Model.options.DISPLEVEL                   = 1;
     Model.options.CVATOL                      = 1e-4;
     Model.options.CVRTOL                      = 1e-4;
     Model.options.MAXITER                     = 0;
-    Model.options.TIMELIMIT                   = 600;
+    Model.options.TIMELIMIT                   = 3600;
     Model.options.MINLPBND.RELAXMETH          = { Model.options.MINLPBND.DRL };
     Model.options.MINLPBND.OBBTMAX            = 10;
-    Model.options.MINLPBND.POLIMG.BREAKPOINT_TYPE = Model.options.MINLPBND.POLIMG.CONT;//BIN;//SOS2;
-    Model.options.MINLPBND.POLIMG.BREAKPOINT_RTOL =
-    Model.options.MINLPBND.POLIMG.BREAKPOINT_ATOL = 0e0;
+    //Model.options.MINLPBND.POLIMG.BREAKPOINT_TYPE = Model.options.MINLPBND.POLIMG.CONT;//BIN;//SOS2;
+    //Model.options.MINLPBND.POLIMG.BREAKPOINT_RTOL =
+    //Model.options.MINLPBND.POLIMG.BREAKPOINT_ATOL = 0e0;
     Model.options.MINLPBND.POLIMG.AGGREG_LQ    = 1;
-    Model.options.MINLPBND.MIPSLV.CONTRELAX   = true;
+    //Model.options.MINLPBND.MIPSLV.CONTRELAX   = true;
     Model.options.MINLPBND.MIPSLV.FEASTOL     = 1e-7;
     Model.options.MINLPBND.MIPSLV.OPTIMTOL    = 1e-7;
     Model.options.MINLPBND.MIPSLV.DUALRED     = 0;

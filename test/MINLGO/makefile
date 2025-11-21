@@ -7,7 +7,7 @@ LDFLAGS = -ldl -Wl,-rpath,\$$ORIGIN -Wl,-rpath,$(PATH_GAMS)
 
 #####
 
-all : doxydoc main test_ANN
+all : doxydoc main test_ANN test_EXTERN
 
 doxydoc : doxydoc.o gmomcc.o gevmcc.o optcc.o palmcc.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
@@ -16,6 +16,9 @@ main : main.o gmomcc.o gevmcc.o optcc.o palmcc.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 
 test_ANN : test_ANN.o
+	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
+
+test_EXTERN : test_EXTERN.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 
 %.o : %.cpp
@@ -30,6 +33,6 @@ test_ANN : test_ANN.o
 #####
 
 clean:
-	rm -f doxydoc main test_ANN
+	rm -f doxydoc main test_ANN test_EXTERN
 	rm -f *.o *.lp *.lst *.out *.dat *.eps *.dot *.svg *.ilp *.log *~
 

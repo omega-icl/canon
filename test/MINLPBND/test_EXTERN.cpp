@@ -1,4 +1,4 @@
-#define TEST_SHEKEL	// <-- select test function here
+#define TEST_PEAK	// <-- select test function here
 ////////////////////////////////////////////////////////////////////////
 
 #ifdef MC__USE_PROFIL
@@ -74,6 +74,20 @@ mc::FFVar extFunc
   }
   return z;
 }
+
+#elif defined( TEST_PEAK )
+unsigned const NX = 2;
+const double XL[2] = { -3, -3 };	// <-- X range lower bound
+const double XU[2] = {  3,  3 };	// <-- X range upper bound
+const double XREF[2] = { 0, 0 };	// <-- X reference point
+mc::FFVar extFunc
+( mc::FFGraph* DAG, std::vector<mc::FFVar> const& x )
+{
+  return 3.*pow(1-x[0],2)*exp(-pow(x[0],2)-pow(x[1]+1,2))
+        -10.*(x[0]/5.-pow(x[0],3)-pow(x[1],5))*exp(-pow(x[0],2)-pow(x[1],2))
+        -(1./3.)*exp(-pow(x[0]+1,2)-pow(x[1],2));
+}
+
 #endif
 
 ////////////////////////////////////////////////////////////////////////
@@ -87,7 +101,7 @@ int main()
   mc::DAGEXT<I> DAGF( &DAG, X, F );
 
   mc::FFDAGEXT<I> OpF;
-  OpF.options.RELAX  = { OpF.options.PWLS };//AUX };//PWCS };//MC };//INT };
+  OpF.options.RELAX  = { OpF.options.AUX };//PWLS };//AUX };//PWCS };//MC };//INT };
   OpF.options.PWCDIV = 32;
   OpF.options.PWCREL = 0;
   OpF.options.PWCSUP.USE_SHADOW = 1;
@@ -97,6 +111,8 @@ int main()
   OpF.options.PWLREL = 0;
   OpF.options.PWLSUP.MAX_SUBDIV = 32;
   OpF.options.PWLSUP.USE_SHADOW = 1;
+  OpF.options.PWLSUP.USE_CVXCC  = 1;
+  OpF.options.PWLSUP.USE_ENDRAY = 0;
   OpF.options.PWLSHADOW = 1;
 
   auto SgF = DAG.subgraph( { OpF( 0, X, &DAGF ) } );
