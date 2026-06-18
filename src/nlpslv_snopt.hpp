@@ -630,6 +630,7 @@ public:
         QPMAXITER   = 500;
         QPMETH      = CHOL;
         FCTPREC     = 0.;
+        SCALING     = -1;
         DISPLEVEL   = 1;
         LOGFILE.clear();
         FEASPB      = false;
@@ -649,6 +650,7 @@ public:
         QPMAXITER    = options.QPMAXITER;
         QPMETH       = options.QPMETH;
         FCTPREC      = options.FCTPREC;
+        SCALING      = options.SCALING;
         DISPLEVEL    = options.DISPLEVEL;
         LOGFILE      = options.LOGFILE;
         TIMELIMIT    = options.TIMELIMIT;
@@ -692,6 +694,8 @@ public:
     QP_STRATEGY QPMETH;
     //! @brief Corresponds to "Function precision" in snOptA, a measure of the relative accuracy with which the nonlinear functions can be computed. The default value is appropriate for simple analytic functions. In some cases the function values will be the result of extensive computation, possibly involving an iterative procedure that can provide rather few digits of precision at reasonable cost. Specifying an appropriate Function precision may lead to savings, by allowing the linesearch procedure to terminate when the difference between function values along the search direction becomes as small as the absolute error in the values.
     double FCTPREC;
+    //! @brief Corresponds to "Scale option" in snOptA, which controls scaling of the variables and constraints: 0 = none, 1 = scale linear constraints/variables, 2 = additionally scale nonlinear variables using the initial Jacobian. A negative value leaves snOptA's own default in place.
+    int SCALING;
     //! @brief Corresponds to "Summary file" in snOptA, which specifies whether (>0) or not (<=0) to generate the summary file.
     int DISPLEVEL;
     //! @brief Corresponds to "Print file" in snOptA, which specifies the file name for the "Summary file". Displays to screen if an empty string is passed (default).
@@ -2194,6 +2198,9 @@ NLPSLV_SNOPT::_set_options
 
   if( options.FCTPREC > 0e0 )
     if( th->snOptA.setRealParameter( "Function precision",         options.FCTPREC )                             ) error++;
+
+  if( options.SCALING >= 0 )
+    if( th->snOptA.setIntParameter ( "Scale option",               options.SCALING )                             ) error++;
 
   switch( options.QPMETH ){
    case Options::CHOL: if( th->snOptA.setParameter( "QPSolver Cholesky" )         ) error++; break;
