@@ -1,9 +1,10 @@
 // Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
-#ifndef MC__BASE_NLP_HPP
-#define MC__BASE_NLP_HPP
+#ifndef CANON__BASE_NLP_HPP
+#define CANON__BASE_NLP_HPP
 
 #include <assert.h>
 #include "ffunc.hpp"
@@ -92,44 +93,8 @@ public:
 
   //! @brief Add parameters
   void add_par
-    ( unsigned const npar, FFVar const* par, double const* val=nullptr )
+    ( unsigned const npar, FFVar const* par )//, double const* val=nullptr )
     { _par.insert( _par.end(), par, par+npar ); }
-
-//  //! @brief Set parameters
-//  void set_par
-//    ( std::vector<FFVar> const& par, std::vector<double> const& val=std::vector<double>() )
-//    { _par = par;
-//      for( unsigned i=0; i<val.size() && i<_par.size(); i++ ){
-//        _par[i].set( val[i] );
-//      }
-//    }
-
-//  //! @brief Add parameters
-//  void add_par
-//    ( std::vector<FFVar> const& par, std::vector<double> const& val=std::vector<double>() )
-//    { _par.insert( _par.end(), par.begin(), par.end() );
-//      for( unsigned i=0; i<val.size() && i<par.size(); i++ ){
-//        _par[_par.size()-par.size()+i].set( val[i] );
-//      }
-//    }
-
-//  //! @brief Set parameters
-//  void set_par
-//    ( unsigned const npar, FFVar const* par, double const* val=nullptr )
-//    { _par.assign( par, par+npar );
-//      for( unsigned i=0; val && i<_par.size(); i++ ){
-//        _par[i].set( val[i] );
-//      }
-//    }
-
-//  //! @brief Add parameters
-//  void add_par
-//    ( unsigned const npar, FFVar const* par, double const* val=nullptr )
-//    { _par.insert( _par.end(), par, par+npar );
-//      for( unsigned i=0; val && i<npar; i++ ){
-//        _par[_par.size()-npar+i].set( val[i] );
-//      }
-//    }
 
   //! @brief Set parameters
   void set_par
@@ -137,25 +102,11 @@ public:
     { _par.assign( &par, &par+1 );
     }
 
-//  //! @brief Set parameters
-//  void set_par
-//    ( FFVar const& par, double const& val )
-//    { _par.assign( &par, &par+1 );
-//      _par[0].set( val );
-//    }
-
   //! @brief Add parameter
   void add_par
     ( FFVar const& par )
     { _par.push_back( par );
     }
-
-//  //! @brief Add parameter
-//  void add_par
-//    ( FFVar const& par, double const& val )
-//    { _par.push_back( par );
-//      _par.back().set( val );
-//    }
 
   //! @brief Reset parameters
   void reset_par
@@ -388,20 +339,38 @@ public:
   //! @brief Copy equations
   void set
     ( BASE_NLP const& nlp )
-    { _dag = nlp._dag; //std::cout << "DAG: " << nlp._dag << std::endl;
-      _par = nlp._par;
-      _var = nlp._var; _vartyp = nlp._vartyp;
-      _varlb = nlp._varlb; _varub = nlp._varub;
-      _varlm = nlp._varlm; _varum = nlp._varum;
-      _ctr = nlp._ctr;
-      _obj = nlp._obj; }
+    { _dag    = nlp._dag;
+      _par    = nlp._par;
+      _var    = nlp._var;
+      _vartyp = nlp._vartyp;
+      _varlb  = nlp._varlb;
+      _varub  = nlp._varub;
+      _varlm  = nlp._varlm;
+      _varum  = nlp._varum;
+      _ctr    = nlp._ctr;
+      _obj    = nlp._obj;
+      _nco    = nlp._nco; }
    
   //! @brief Reset mode
   void reset
     ()
     { reset_obj();
       reset_ctr();
-      reset_var(); }
+      reset_var();
+      reset_nco(); }
+
+  //! @brief Extract stub and extension from filename
+  static std::pair<std::string, std::string> extract_filename
+    ( std::string const& fullname )
+    { std::string stub = fullname;
+      std::string ext  = "";
+      size_t dot_pos = fullname.find_last_of(".");
+      if( dot_pos != std::string::npos ){
+        ext  = fullname.substr( dot_pos );
+        stub = fullname.substr( 0, dot_pos );
+      }
+      return { stub, ext };
+    }
 
 protected:
 
@@ -470,7 +439,7 @@ BASE_NLP::set_nco
       break;
     }
   }
-#ifdef MC__BASE_NLP__DEBUG
+#ifdef CANON__BASE_NLP__DEBUG
   std::cout << "_var.size = " << _var.size() << ", _varlm.size = " << _varlm.size() << std::endl;
 #endif
   assert(_var.size() == _varlm.size() );
@@ -491,7 +460,7 @@ BASE_NLP::set_nco
   // Multipliers normalization (all multipliers between [0,1])
   std::get<0>(_nco).push_back( BASE_OPT::EQ );
   std::get<1>(_nco).push_back( scal );
-#ifdef MC__BASE_NLP__DEBUG
+#ifdef CANON__BASE_NLP__DEBUG
   std::cout << "scaling:";
   _dag->output( _dag->subgraph( 1, &scal ) );
 #endif
@@ -514,7 +483,7 @@ BASE_NLP::set_nco
   for( unsigned ip=0; ip<vPCNT.size(); ip++ ){
     std::get<0>(_nco).push_back( BASE_OPT::EQ );
     std::get<1>(_nco).push_back( dlagr[ip] );
-#ifdef MC__BASE_NLP__DEBUG
+#ifdef CANON__BASE_NLP__DEBUG
     std::cout << "dLagr/d" << vPCNT[ip] << ":";
     _dag->output( _dag->subgraph( 1, dlagr+ip ) );
 #endif

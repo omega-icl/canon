@@ -76,10 +76,10 @@ int main()
 */
   // Formulate reduced-space model and export to GAMS
   MINLP.options.NCOCUTS             = 0;
-  MINLP.options.INVBNDGS            = 1;
-  MINLP.options.INVKEEPLIN          = 1;
-  MINLP.options.SELIM.MIPDISPLEVEL  = 1;
-  MINLP.options.SELIM.MIPTIMELIMIT  = 10;
+  MINLP.options.ELIMGSBND           = 1;
+  MINLP.options.ELIMLINCTR          = 0; // was INVKEEPLIN = 1
+  MINLP.options.SELIM.MIPSLV.DISPLEVEL = 1;
+  MINLP.options.SELIM.MIPSLV.TIMELIMIT = 10;
   MINLP.options.SELIM.ELIMLIN       = 1;
   MINLP.options.SELIM.ELIMMLIN      = 1;
   MINLP.options.SELIM.ELIMNLIN      = {};//{mc::FFInv::Options::IPOW,mc::FFInv::Options::LOG,mc::FFInv::Options::INV};
@@ -90,7 +90,7 @@ int main()
   MINLP.eliminate_invertible_constraints( true );
   MINLP.export_model( "test_MINLPREF_elim.gms" );
 /*
-  MINLP.options.INVKEEPLIN          = 0;
+  MINLP.options.ELIMLINCTR          = 1; // was INVKEEPLIN = 0
   MINLP.setup();
 
   MINLP.propagate_bounds();
@@ -100,9 +100,9 @@ int main()
   // Formulate full-space model after lifting of non-polynomial terms and quadratization of polynomials
   MINLP.options.NCOCUTS             = 0;
   MINLP.options.QUADOPTIM           = 0;
-  MINLP.options.SQUAD.MIPDISPLEVEL  = 1;
+  MINLP.options.SQUAD.MIPSLV.DISPLEVEL = 1;
   MINLP.options.REDELIM             = 0;
-  MINLP.options.SRED.MIPDISPLEVEL   = 1;
+  MINLP.options.SRED.MIPSLV.DISPLEVEL  = 1;
   MINLP.options.SRED.ORDER          = 1;
   MINLP.options.SRED.NODIV          = 0;
   MINLP.setup();

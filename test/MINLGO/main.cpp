@@ -1,18 +1,18 @@
 #define READ_GAMS    // <-- select test problem here
 ////////////////////////////////////////////////////////////////////////
-//#define MC__MINLGO_SETUP_DEBUG
-//#define MC__MINLGO_PREPROCESS_DEBUG
-//#define MC__MINLGO_DEBUG
-//#define MC__MINLPBND_SHOW_REDUC
-//#define MC__MINLPBND_DEBUG_SQ
-//#define MC__MINLPBND_DEBUG_DRL
+//#define CANON__MINLGO_SETUP_DEBUG
+//#define CANON__MINLGO_PREPROCESS_DEBUG
+//#define CANON__MINLGO_DEBUG
+//#define CANON__MINLPBND_SHOW_REDUC
+//#define CANON__MINLPBND_DEBUG_SQ
+//#define CANON__MINLPBND_DEBUG_DRL
 //#define MC__REVAL_DEBUG
 //#define MC__FFUNC_DEBUG_SIGNOM
-//#define MC__SQUAD_DEBUG_REDUC
+//#define CANON__SQUAD_DEBUG_REDUC
 //#define MC__SPARSEENV_DEBUG_PROCESS
-//#define MC__MIPSLV_DEBUG
-//#define MC__MINLPBND_DEBUG_LIFT
-//#define MC__MINLPBND_DEBUG_BOUNDS
+//#define CANON__MIPSLV_DEBUG
+//#define CANON__MINLPBND_DEBUG_LIFT
+//#define CANON__MINLPBND_DEBUG_BOUNDS
 
 #include <fstream>
 #include <iomanip>
@@ -39,24 +39,11 @@
  #endif
 #endif
 
-#ifdef MC__USE_GUROBI
- #include "mipslv_gurobi.hpp"
- typedef mc::MIPSLV_GUROBI<I> MIP;
-#elif  MC__USE_IPOPT
- #include "mipslv_cplex.hpp"
- typedef mc::MIPSLV_CPLEX<I> MIP;
-#endif
-
-#ifdef MC__USE_SNOPT
- #include "nlpslv_snopt.hpp"
- typedef mc::NLPSLV_SNOPT<> NLP;
-#elif  MC__USE_IPOPT
- #include "nlpslv_ipopt.hpp"
- typedef mc::NLPSLV_IPOPT<> NLP;
-#endif
-
+// The NLP and MIP solvers are selected at run time, among those compiled in: see the keys
+// STRATEGY, MIPSOLVER and NLPSOLVER of the option file
 #include "minlgo.hpp"
-mc::MINLGO<I,NLP,MIP> MINLP;
+typedef mc::MINLGO<I> MINLGO;
+MINLGO MINLP;
 
 static
 void
@@ -72,10 +59,6 @@ signalHandler
 int main()
 ////////////////////////////////////////////////////////////////////////
 {
-#ifdef MC__USE_CPLEX
-  throw std::runtime_error("Error: CPLEX solver not yet implemented");
-#endif
-
   signal( SIGINT,  signalHandler );
 //  signal( SIGTSTP, signalHandler );
   
@@ -89,7 +72,7 @@ int main()
   std::string gamsfile( "UNIFAC_relu_model_20.gms" ); 
   if( !MINLP.read( gamsfile, true, true ) ){
     std::cerr << "# Exit: Error reading GAMS file " << gamsfile << std::endl;
-    return mc::MINLGO<I,NLP,MIP>::STATUS::ABORTED;
+    return MINLGO::STATUS::ABORTED;
   }
 
 #else
@@ -120,7 +103,6 @@ int main()
 //  MINLP.options.TIMELIMIT                   = 72e2;
 //  MINLP.options.MAXITER                     = 1;
 //  MINLP.options.MINLPSLV.MSLOC              = 16;
-//  MINLP.options.MINLPBND.NPOLLIFT           = true;
 //  MINLP.options.MINLPBND.PSDQUADCUTS        = 2;
 //  MINLP.options.MINLPBND.MONSCALE           = true;
 //  MINLP.options.MINLPBND.SQUAD.BASIS        = 1;
@@ -132,23 +114,25 @@ int main()
   // OPTIMIZE MODEL
 
   std::cout << MINLP;
+  int flag = MINLGO::STATUS::ABORTED;
+  try{
   MINLP.setup();
   std::ostream& os = std::cout;
-  int flag = MINLP.presolve( nullptr, nullptr, os ); 
+  flag = MINLP.presolve( nullptr, nullptr, nullptr, os ); 
   switch( flag ){
 /*
-    case mc::MINLGO<I,NLP,MIP>::STATUS::INFEASIBLE:
+    case MINLGO::STATUS::INFEASIBLE:
       std::cerr << "# Exit: GAMS model was proven infeasible during preprocessing" << std::endl;
       return flag;
-    case mc::MINLGO<I,NLP,MIP>::STATUS::UNBOUNDED:
+    case MINLGO::STATUS::UNBOUNDED:
       std::cerr << "# Exit: GAMS model could not be bounded during preprocessing" << std::endl;
       return flag;
 */
-    case mc::MINLGO<I,NLP,MIP>::STATUS::INTERRUPTED:
+    case MINLGO::STATUS::INTERRUPTED:
       std::cerr << "# Exit: GAMS model preprocessing was interrupted" << std::endl;
       return flag;
-    case mc::MINLGO<I,NLP,MIP>::STATUS::FAILED:
-    case mc::MINLGO<I,NLP,MIP>::STATUS::ABORTED:
+    case MINLGO::STATUS::FAILED:
+    case MINLGO::STATUS::ABORTED:
       std::cerr << "# Exit: GAMS model preprocessing failed" << std::endl;
       return flag;
     default:
@@ -159,6 +143,21 @@ int main()
   flag = MINLP.optimize( os ); 
   if( MINLP.options.DISPLEVEL >= 1 )
     MINLP.stats.display();
+  }
+
+  // A solver that is not compiled in, a strategy that the MIP solver cannot run, ...
+  catch( MINLGO::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    return MINLGO::STATUS::ABORTED;
+  }
+  catch( MINLGO::MIP::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    return MINLGO::STATUS::ABORTED;
+  }
+  catch( MINLGO::NLP::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    return MINLGO::STATUS::ABORTED;
+  }
 
   return flag;  
 }

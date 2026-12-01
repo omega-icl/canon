@@ -1,13 +1,13 @@
 // Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
 /*!
 \page page_NLPSLV_SNOPT Local (Continuous) Nonlinear Optimization interfacing SNOPT with MC++
 \author Benoit Chachuat <tt>(b.chachuat@imperial.ac.uk)</tt>
-\version 4.0
-\date 2023
-\bug No known bugs.
+\version 5
+\date 2026
 
 Consider a nonlinear optimization problem in the form:
 \f{align*}
@@ -80,31 +80,32 @@ producing the following display:
 \endverbatim
 */
 
-#ifndef MC__NLPSLV_SNOPT_HPP
-#define MC__NLPSLV_SNOPT_HPP
+#ifndef CANON__NLPSLV_SNOPT_HPP
+#define CANON__NLPSLV_SNOPT_HPP
 
 #include <stdexcept>
 #include <cassert>
 #include <thread>
+#include <cmath>
+#include <limits>
 #include "snoptProblem.hpp"
 
 #include "mctime.hpp"
 #include "ffdep.hpp"
 #include "ffexpr.hpp"
-#include "base_nlp.hpp"
-#if defined( MC__WITH_GAMS )
-  #include "gamsio.hpp"
-#endif
 
-#if defined( MC__USE_SOBOL )
+#include "base_nlp.hpp"
+#include "reader.hpp"
+
+#if defined( CANON__USE_SOBOL )
   #include <boost/random/sobol.hpp>
   #include <boost/random/uniform_01.hpp>
   #include <boost/random/variate_generator.hpp>
 #endif
 
-#define MC__NLPSLV_SNOPT_CHECK
-//#define MC__NLPSLV_SNOPT_DEBUG
-//#define MC__NLPSLV_SNOPT_TRACE
+#define CANON__NLPSLV_SNOPT_CHECK
+//#define CANON__NLPSLV_SNOPT_DEBUG
+//#define CANON__NLPSLV_SNOPT_TRACE
 
 namespace mc
 {
@@ -141,29 +142,42 @@ inline thread_local WORKER_BASE* WORKER_BASE::PTR_WORKER_SNOPT = nullptr;
 inline thread_local void (WORKER_BASE::*PTR_CBACK_SNOPT)( int*, int*, double*,
   int*, int*, double*, int*, int*, double*, int* ) = nullptr;
 
+//! @brief Type of the callback registered for SNOPT
+typedef void (WORKER_BASE::*CBACK_SNOPT)( int*, int*, double*, int*, int*, double*, int*, int*,
+  double*, int* );
+
+//! @brief Register a worker and its callback for the SNOPT solves on the current thread, and
+//!        return the worker previously registered (nullptr if none): a solve may be nested in
+//!        the callback of another one on the same thread, e.g. an NLP model with an operation
+//!        mc::FFNLPSLV evaluated in its functions, so the registration is a stack whose previous
+//!        top is restored by UNREG_CBACK_SNOPT
 inline 
-void
+WORKER_BASE*
 REG_CBACK_SNOPT
-( WORKER_BASE*th, void (WORKER_BASE::*usr)( int*, int*, double*,
-  int*, int*, double*, int*, int*, double*, int* ) )
+( WORKER_BASE*th, CBACK_SNOPT usr, CBACK_SNOPT& prevusr )
 {
-#ifdef MC__NLPSLV_SNOPT_CHECK
-  assert( WORKER_BASE::PTR_WORKER_SNOPT == nullptr && PTR_CBACK_SNOPT == nullptr );
+#ifdef CANON__NLPSLV_SNOPT_CHECK
+  assert( th != nullptr && usr != nullptr && th != WORKER_BASE::PTR_WORKER_SNOPT );
 #endif
+  WORKER_BASE* prev = WORKER_BASE::PTR_WORKER_SNOPT;
+  prevusr = PTR_CBACK_SNOPT;
   WORKER_BASE::PTR_WORKER_SNOPT = th;
   PTR_CBACK_SNOPT  = usr;
+  return prev;
 }
 
+//! @brief Unregister the worker th registered last on the current thread, and restore the
+//!        worker prev and its callback prevusr registered before it
 inline
 void
 UNREG_CBACK_SNOPT
-()
+( WORKER_BASE*th, WORKER_BASE*prev, CBACK_SNOPT prevusr )
 {
-#ifdef MC__NLPSLV_SNOPT_CHECK
-  assert( WORKER_BASE::PTR_WORKER_SNOPT != nullptr && PTR_CBACK_SNOPT != nullptr);
+#ifdef CANON__NLPSLV_SNOPT_CHECK
+  assert( WORKER_BASE::PTR_WORKER_SNOPT == th && PTR_CBACK_SNOPT != nullptr );
 #endif
-  WORKER_BASE::PTR_WORKER_SNOPT = nullptr;
-  PTR_CBACK_SNOPT  = nullptr;
+  WORKER_BASE::PTR_WORKER_SNOPT = prev;
+  PTR_CBACK_SNOPT  = prevusr;
 }
 
 extern "C"
@@ -173,7 +187,7 @@ WRP_CBACK_SNOPT
 ( int *Status, int *n, double *x, int *needF, int *neF, double *F, int *needG, int *neG,
   double *G, char *cu, int *lencu, int *iu, int *leniu, double *ru, int *lenru )
 {
-#ifdef MC__NLPSLV_SNOPT_CHECK
+#ifdef CANON__NLPSLV_SNOPT_CHECK
   //std::cout << "PTR_WORKER_SNOPT: " << PTR_WORKER_SNOPT << "  PTR_CBACK_SNOPT: " << PTR_CBACK_SNOPT << std::endl;
   assert( WORKER_BASE::PTR_WORKER_SNOPT != nullptr && PTR_CBACK_SNOPT != nullptr);
 #endif
@@ -196,23 +210,42 @@ struct WORKER_SNOPT
     ()
     {}
 
-  //! @brief Function registering thread
+  //! @brief Function registering the worker on the current thread, on top of any worker
+  //!        registered there by an enclosing solve
   void registration
     ()
     {
       if( is_registered ) return;
-      REG_CBACK_SNOPT( this, &WORKER_BASE::callback );
+      prev_worker = REG_CBACK_SNOPT( this, &WORKER_BASE::callback, prev_cback );
       is_registered = true;
     }
 
-  //! @brief Function unregistering thread
+  //! @brief Function unregistering the worker, and restoring the one of an enclosing solve
   void unregistration
     ()
     {
       if( !is_registered ) return;
-      UNREG_CBACK_SNOPT();
+      UNREG_CBACK_SNOPT( this, prev_worker, prev_cback );
+      prev_worker = nullptr;
+      prev_cback  = nullptr;
       is_registered = false;
     }
+
+  //! @brief Registration of the worker for the scope of a solve, released on exit from the
+  //!        scope, including by an exception
+  struct Registration
+  {
+    WORKER_SNOPT* worker;
+    explicit Registration( WORKER_SNOPT* w ): worker( w ) { worker->registration(); }
+    ~Registration() { worker->unregistration(); }
+    Registration( Registration const& ) = delete;
+    Registration& operator=( Registration const& ) = delete;
+  };
+
+  //! @brief Worker registered on the thread before this one, by an enclosing solve
+  WORKER_BASE* prev_worker = nullptr;
+  //! @brief Callback registered on the thread before this one, by an enclosing solve
+  CBACK_SNOPT prev_cback = nullptr;
   
   //! @brief SNOPTA class object
   snoptProblemA       snOptA;
@@ -226,10 +259,10 @@ struct WORKER_SNOPT
   std::vector<FFVar>  Pvar;
   //! @brief vector of parameter values
   std::vector<double> Pval;
-  //!@brief vector of parameter values in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> FPval;
-  //!@brief vector of parameter values in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> BPval;
+  //!@brief vector of parameter values in FADType<double> arithmetic
+  std::vector<FADType<double>> FPval;
+  //!@brief vector of parameter values in BADType<double> arithmetic
+  std::vector<BADType<double>> BPval;
   
   //! @brief decision variables in DAG
   std::vector<FFVar>  Xvar;
@@ -243,10 +276,10 @@ struct WORKER_SNOPT
   std::vector<double> Xlow;
   //! @brief vector of decision variable upper bounds
   std::vector<double> Xupp;
-  //!@brief vector of variable values in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> FXval;
-  //!@brief vector of variable values in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> BXval;
+  //!@brief vector of variable values in FADType<double> arithmetic
+  std::vector<FADType<double>> FXval;
+  //!@brief vector of variable values in BADType<double> arithmetic
+  std::vector<BADType<double>> BXval;
 
   //! @brief functions in DAG
   std::vector<FFVar>  Fvar;
@@ -260,10 +293,10 @@ struct WORKER_SNOPT
   std::vector<double> Flow;
   //! @brief vector of constraint upper bounds
   std::vector<double> Fupp;
-  //!@brief vector of function values in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> FFval;
-  //!@brief vector of function values in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> BFval;
+  //!@brief vector of function values in FADType<double> arithmetic
+  std::vector<FADType<double>> FFval;
+  //!@brief vector of function values in BADType<double> arithmetic
+  std::vector<BADType<double>> BFval;
   //! @brief list of operations in functions
   FFSubgraph          op_F;
 
@@ -305,10 +338,10 @@ struct WORKER_SNOPT
 
   //! @brief Storage vector for DAG evaluation in double arithmetic
   std::vector<double> dwk;
-  //! @brief Storage vector for DAG evaluation in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> Fwk;
-  //! @brief Storage vector for DAG evaluation in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> Bwk;
+  //! @brief Storage vector for DAG evaluation in FADType<double> arithmetic
+  std::vector<FADType<double>> Fwk;
+  //! @brief Storage vector for DAG evaluation in BADType<double> arithmetic
+  std::vector<BADType<double>> Bwk;
 
   //! @brief Time limit
   double              tMAX;
@@ -320,17 +353,19 @@ struct WORKER_SNOPT
     ( int const nF, double const* Fl, double const* Fu, int const nX, double const* Xl, double const* Xu,
       int const nP, double const* P0, int const ObjRow, int const nA );
   
-  //! @brief Function initializing NLP solution
-  void initialize
+  //! @brief Function initializing NLP solution -- returns true if a warm start is possible
+  //!        (states and multipliers of a previous solve of the same size), false otherwise
+  bool initialize
     ( int const nF, int const nX, double const* Xini, bool const warm );
     
   //! @brief Function calling NLP solver
   void solve
     ( int& stat, int iStart, int nF, int nX, int ObjRow, int nA, int nG );
 
-  //! @brief Function finalizing NLP solution
+  //! @brief Function finalizing NLP solution -- with feas (feasibility problem: FEASPB or no
+  //!        objective), the multipliers are those of a zero objective, i.e. zero
   void finalize
-    ( int const stat, int const ObjRow, double const ObjMul );
+    ( int const stat, int const ObjRow, double const ObjMul, bool const feas=false );
 
   //! @brief User function evaluating nonlinear functions and gradients
   void callback
@@ -357,12 +392,8 @@ struct WORKER_SNOPT
 //! using SNOPT and MC++
 ////////////////////////////////////////////////////////////////////////
 class NLPSLV_SNOPT
-#if defined( MC__WITH_GAMS )
 : public virtual BASE_NLP,
-  protected virtual GAMSIO
-#else
-: public virtual BASE_NLP
-#endif
+  protected virtual ModelReader
 {
 public:
 
@@ -391,13 +422,10 @@ public:
   using BASE_NLP::ctr;
   using BASE_NLP::reset_ctr;
 
-#if defined( MC__WITH_GAMS )
-  using GAMSIO::read;
-#endif
+  using ModelReader::read;
 
 protected:
 
-  using BASE_NLP::_dag;
   using BASE_NLP::_var;
   using BASE_NLP::_vartyp;
   using BASE_NLP::_varlb;
@@ -407,10 +435,6 @@ protected:
   using BASE_NLP::_par;
   using BASE_NLP::_obj;
   using BASE_NLP::_ctr;
-
-#if defined (MC__WITH_GAMS)
-  using GAMSIO::_varini;
-#endif
 
 public:
 
@@ -435,6 +459,9 @@ private:
   //! @brief vector of SNOPTA workers
   std::vector<WORKER_SNOPT*> _worker;
 
+  //! @brief current DAG (overides BASE_NLP::_dag)
+  FFGraph*            _dag;
+
   //! @brief number of parameters in problem
   size_t              _nP;
   //! @brief vector of parameters in DAG
@@ -452,8 +479,6 @@ private:
   std::vector<double> _Xlow;
   //! @brief vector of decision variable upper bounds
   std::vector<double> _Xupp;
-  //! @brief vector of zeros for constant term calculation in functions
-  std::vector<FFVar>  _X0;
   //! @brief vector of decision variable levels (size _nX0)
   std::vector<double> _Xini;
 
@@ -517,6 +542,8 @@ private:
   size_t              _recnF;
   //! @brief functions in DAG
   std::vector<FFVar>  _recFvar;
+  //! @brief function dependencies
+  std::vector<FFDep>  _recFdep;
   //! @brief function lower bounds
   std::vector<double> _recFlow;
   //! @brief function upper bounds
@@ -528,8 +555,6 @@ private:
   std::vector<int>    _reciAfun;
   //!@brief column coordinates of nonzero elements in the linear part of each function
   std::vector<int>    _recjAvar;
-  //!@brief values of nonzero elements in the linear part of each function
-  std::vector<double> _recAval;
   //!@brief expression of nonzero elements in the linear part of each function
   std::vector<FFVar>  _recAvar;
   //!@brief set of indices of linear constraints 
@@ -549,13 +574,26 @@ private:
   //! @brief Structure holding solution information
   SOLUTION_OPT        _solution;
 
+  //! @brief Flag for setup function
+  bool                _issetup;
+
 public:
 
   //! @brief Constructor
   NLPSLV_SNOPT()
-    : _nP(0), _nX(0), _nF(0), _iStart(COLD),
-      _ObjDir(0), _ObjRow(-1), _ObjMul(0.), //_ObjAdd(0.), 
-      _nA(0), _nG(0), _recModel(false), _solution(FAILURE)
+    : _dag( nullptr ),
+      _nP( 0 ),
+      _nX( 0 ),
+      _nF( 0 ),
+      _iStart( COLD ),
+      _ObjDir( 0 ),
+      _ObjRow( -1 ),
+      _ObjMul( 0. ), 
+      _nA( 0 ),
+      _nG( 0 ),
+      _recModel( false ),
+      _solution( FAILURE ),
+      _issetup( false )
     {
       _iusr = new int[1];
     }
@@ -585,6 +623,7 @@ public:
         OPTIMTOL    = 1e-5;
         MAXITER     = 200;
         GRADMETH    = FSYM;
+        GRADBATCH   = true;
         GRADCHECK   = false;
         GRADLSEARCH = true;
         QPFEASTOL   = 1e-7;
@@ -595,7 +634,7 @@ public:
         LOGFILE.clear();
         FEASPB      = false;
         TIMELIMIT   = 72e2;
-        MAXTHREAD   = 0;
+        MAXTHREAD   = 1;
       }
     //! @brief Assignment operator
     Options& operator= ( Options const& options ){
@@ -603,6 +642,7 @@ public:
         OPTIMTOL     = options.OPTIMTOL;
         MAXITER      = options.MAXITER;
         GRADMETH     = options.GRADMETH;
+        GRADBATCH    = options.GRADBATCH;
         GRADCHECK    = options.GRADCHECK;
         GRADLSEARCH  = options.GRADLSEARCH;
         QPFEASTOL    = options.QPFEASTOL;
@@ -638,6 +678,8 @@ public:
     int MAXITER;
     //! @brief Corresponds to "Derivative option" in snOptA, which specifies whether nonlinear function gradients are known analytically (FSYM, BSYM), computed using automatic differentiation (FAD, BAD), or estimated using finite differences (FD).
     GRADIENT_STRATEGY GRADMETH;
+    //! @brief Whether to setup gradients row-by-row (false) or batch-wise (true, default).
+    bool GRADBATCH;
     //! @brief Corresponds to "Verify level" in snOptA, which enables finite-difference checks on the derivatives computed by the user-provided routines at the first point that satisfies all bounds and linear constraints.
     bool GRADCHECK;
     //! @brief Corresponds to "derivative linesearch" vs. "Nonderivative linesearch" in snOptA. A Derivative linesearch uses safeguarded cubic interpolation and requires both function and gradient values to compute estimates of the step. If some analytic derivatives are not provided, or a Nonderivative linesearch is specified, SNOPT employs a line search based upon safeguarded quadratic interpolation, which does not require gradient evaluations.
@@ -660,6 +702,10 @@ public:
     double TIMELIMIT;
     //! @brief Maximum number of threads for multistart solve.
     unsigned MAXTHREAD;
+
+    //! @brief Whether all the options are the same
+    bool operator==
+      ( Options const& ) const = default;
   } options;
 
   //! @brief NLPSLV exceptions
@@ -668,7 +714,8 @@ public:
   public:
     //! @brief Enumeration type for NLPSLV exception handling
     enum TYPE{
-      PARAM=-1,	        //!< Undefined parameter values
+      SETUP,		//!< Incomplete setup before a solve
+      PARAM,	        //!< Undefined parameter values
       INTERN=-33	//!< Internal error
     };
     //! @brief Constructor for error <a>ierr</a>
@@ -678,6 +725,8 @@ public:
     //! @brief Inline function returning the error description
     std::string what(){
       switch( _ierr ){
+        case SETUP:
+          return "NLPSLV_SNOPT::Exceptions  Incomplete setup before a solve";
         case PARAM:
           return "NLPSLV_SNOPT::Exceptions  Undefined parameter values";
         case INTERN:
@@ -691,7 +740,11 @@ public:
 
   //! @brief Setup NLP model before solution
   bool setup
-    ();
+    ( FFGraph* dag=nullptr );
+
+  //! @brief Deep-copy prepared NLP local state from a setup source
+  bool deep_copy_from
+    ( NLPSLV_SNOPT const& src, FFGraph& dag );
 
   //! @brief Change objective function of NLP model
   bool set_obj_lazy
@@ -716,7 +769,7 @@ public:
     ( double const* Xini=nullptr, double const* Xlow=nullptr, double const* Xupp=nullptr,
       double const* Pval=nullptr, bool const warm=false );
 
-#ifdef MC__USE_SOBOL
+#ifdef CANON__USE_SOBOL
   //! @brief Solve NLP model using multistart search -- return value is SNOPT status
   template <typename T>
   int solve
@@ -731,19 +784,23 @@ public:
 
   //! @brief Test primal feasibility
   bool is_feasible
-    ( double const* x, double const CTRTOL );
+    ( double const& CTRTOL, double const* x, double const* p=nullptr );
 
   //! @brief Test primal feasibility of current solution point
   bool is_feasible
-    ( const double CTRTOL );
+    ( const double& CTRTOL );
 
   //! @brief Test dual feasibility
   bool is_stationary
-    ( double const* x, double const* ux, double const* uf, double const GRADTOL );
+    ( double const& GRADTOL, double const* x, double const* ux, double const* uf, double const* p=nullptr );
 
   //! @brief Test dual feasibility of current solution point
   bool is_stationary
-    ( double const GRADTOL );//, const double NUMTOL=1e-8 );
+    ( double const& GRADTOL );//, const double NUMTOL=1e-8 );
+
+  //! @brief Compute cost value
+  double cost_value
+    ( double const* x, double const* p=nullptr );
 
   //! @brief Compute cost correction to compensate for infeasibility of current solution
   double cost_correction
@@ -751,7 +808,7 @@ public:
 
   //! @brief Compute cost correction to compensate for infeasibility
   double cost_correction
-    ( double const* x, double const* ux, double const* uf );
+    ( double const* x, double const* ux, double const* uf, double const* p=nullptr );
 
   //! @brief Get solution info
   SOLUTION_OPT const& solution() const
@@ -799,7 +856,7 @@ protected:
   void _resize_workers
     ( int const noth );
 
-#ifdef MC__USE_SOBOL
+#ifdef CANON__USE_SOBOL
   //! @brief call multistart NLP solver on worker th
   void _mssolve
     ( size_t const th, size_t const NOTHREADS, size_t const NSAM, bool const* logscal,
@@ -807,7 +864,11 @@ protected:
 #endif
 
   //! @brief Set function gradient storage
-  void _set_gradient
+  bool _set_gradient_rowwise
+    ();
+
+  //! @brief Set function gradient storage
+  bool _set_gradient_batchwise
     ();
 
   //! @brief Add function gradient to storage
@@ -823,7 +884,7 @@ protected:
       delete[] std::get<2>(_Fgrad);  std::get<2>(_Fgrad) = nullptr;
       delete[] std::get<3>(_Fgrad);  std::get<3>(_Fgrad) = nullptr;
     }
-
+   
 private:
 
   //! @brief Private methods to block default compiler methods
@@ -837,14 +898,14 @@ WORKER_SNOPT::update
 ( int const nF, double const* Fl, double const* Fu, int const nX, double const* Xl, double const* Xu,
   int const nP, double const* P0, int const ObjRow, int const nA )
 {
-#ifdef MC__NLPSLV_SNOPT_TRACE
-    std::cout << "  WORKER_SNOPT::update  " << warm << std::endl;
+#ifdef CANON__NLPSLV_SNOPT_TRACE
+    std::cout << "  WORKER_SNOPT::update" << std::endl;
 #endif
 
   // variable bounds
   if( Xl ) Xlow.assign( Xl, Xl+nX );
   if( Xu ) Xupp.assign( Xu, Xu+nX );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
   for( int i=0; i<nX; i++ )
     std::cout << "  Xlow[" << i << "] = " << Xlow[i]
               << "  Xupp[" << i << "] = " << Xupp[i] << std::endl;
@@ -854,27 +915,34 @@ WORKER_SNOPT::update
   this->nP = nP;
   if( !Pvar.empty() && !P0 ) throw NLPSLV_SNOPT::Exceptions( NLPSLV_SNOPT::Exceptions::PARAM );
   if( P0 ) Pval.assign( P0, P0+nP );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
   for( int i=0; !Pvar.empty() && P0 && i<nP; i++ )
     std::cout << "  Pval[" << i << "] = " << Pval[i] << std::endl;
 #endif
  
-  // linear constraint coefficients and bounds
+  // linear constraint coefficients and bounds -- evaluated at x = 0 in local arrays, so
+  // that Xval, Fval (and the states and multipliers) are kept for a warm start
   Aval.resize( nA );
-  Fval.assign( nF, 0. );
-  Xval.assign( nX, 0. );
-  dag.eval( dwk, nA,   Avar.data(), Aval.data(), nP, Pvar.data(), Pval.data() );
-  dag.eval( dwk, Andx, Fvar.data(), Fval.data(), nX, Xvar.data(), Xval.data(), nP, Pvar.data(), Pval.data() );
+  std::vector<double> X0( nX, 0. ), F0( nF, 0. );
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  auto sgA = dag.subgraph( Avar );
+  dag.output(sgA);
+  std::vector<FFExpr> exA = FFExpr::subgraph( &dag, sgA );
+  for( auto exAi : exA ) std::cout << exAi << std::endl;
+#endif
+  // Include variables Xvar in the below since external operations like DAGEXT may have such dependencies
+  dag.eval( dwk, nA,   Avar.data(), Aval.data(), nX, Xvar.data(), X0.data(), nP, Pvar.data(), Pval.data() );
+  dag.eval( dwk, Andx, Fvar.data(), F0.data(), nX, Xvar.data(), X0.data(), nP, Pvar.data(), Pval.data() );
 
-  ObjAdd = Fval[ObjRow];
+  ObjAdd = ( ObjRow >= 0? F0[ObjRow]: 0. );
 
   Flow.assign( Fl, Fl+nF );
   Fupp.assign( Fu, Fu+nF );
   for( auto const& iF : Andx ){
-    if( Flow[iF] > -1 ) Flow[iF] = -Fval[iF];
-    if( Fupp[iF] <  1 ) Fupp[iF] = -Fval[iF];
+    if( Flow[iF] > -1 ) Flow[iF] = -F0[iF];
+    if( Fupp[iF] <  1 ) Fupp[iF] = -F0[iF];
   }
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
   for( int i=0; i<nF; i++ )
     std::cout << "  Flow[" << i << "] = " << Flow[i]
               << "  Fupp[" << i << "] = " << Fupp[i] << std::endl;
@@ -882,24 +950,31 @@ WORKER_SNOPT::update
 }
 
 inline
-void
+bool
 WORKER_SNOPT::initialize
-( int const nF, int const nX, double const* Xini, bool const warm )
+( int const nF, int const nX, double const* Xini, bool const warm_ )
 {
-#ifdef MC__NLPSLV_SNOPT_TRACE
-    std::cout << "  WORKER_SNOPT::initialize  " << warm << std::endl;
+#ifdef CANON__NLPSLV_SNOPT_TRACE
+    std::cout << "  WORKER_SNOPT::initialize  " << warm_ << std::endl;
 #endif
 
-  // initial starting point
-  if( Xini )       Xval.assign( Xini, Xini+nX );
-  else if( !warm ) Xval.assign( nX, 0. );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+  // a warm start reuses the point, states and multipliers of the previous solve,
+  // which must be of the same size
+  bool const warm = warm_
+    && Xval.size() == (size_t)nX && Xstate.size() == (size_t)nX && Xmul.size() == (size_t)nX
+    && Fval.size() == (size_t)nF && Fstate.size() == (size_t)nF && Fmul.size() == (size_t)nF;
+
+  // initial starting point: Xini, else the previous point if a warm start was requested
+  // (also when the states can no longer be used, after a change in the number of functions)
+  if( Xini ) Xval.assign( Xini, Xini+nX );
+  else if( !warm_ || Xval.size() != (size_t)nX ) Xval.assign( nX, 0. );
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
   for( int i=0; i<nX; i++ )
     std::cout << "  Xval[" << i << "] = " << Xval[i] << std::endl;
 #endif
 
   // other basis arrays and initialization
-  if( warm ) return;
+  if( warm ) return true;
 
   Xstate.assign( nX, 0 );
   Xmul.assign( nX, 0. );
@@ -907,6 +982,7 @@ WORKER_SNOPT::initialize
   Fstate.assign( nF, 0 );
   Fval.assign( nF, 0. );
   Fmul.assign( nF, 0. );
+  return false;
 }
     
 inline
@@ -914,7 +990,7 @@ void
 WORKER_SNOPT::solve
 ( int& stat, int iStart, int nF, int nX, int ObjRow, int nA, int nG )
 {
-#ifdef MC__NLPSLV_SNOPT_TRACE
+#ifdef CANON__NLPSLV_SNOPT_TRACE
   std::cout << "  WORKER_SNOPT::solve\n";
 #endif
   // Run NLP solver
@@ -928,26 +1004,41 @@ WORKER_SNOPT::solve
 inline
 void
 WORKER_SNOPT::finalize
-( int const stat, int const ObjRow, double const ObjMul )
+( int const stat, int const ObjRow, double const ObjMul, bool const feas )
 {
-#ifdef MC__NLPSLV_SNOPT_TRACE
+#ifdef CANON__NLPSLV_SNOPT_TRACE
   std::cout << "  WORKER_SNOPT::finalize\n";
 #endif
-  solution.stat       = stat;
-  solution.p          = Pval;
-  solution.x          = Xval;
-  solution.ux         = Xmul;
-  solution.f          = Fval;
+  solution.stat = stat;
+  solution.p    = Pval;
+  solution.x    = Xval;
+  solution.ux   = Xmul;
+
   size_t nX = Xvar.size();
-  Xval.assign( nX, 0. );
-  dag.eval( dwk, Andx, Fvar.data(), Fval.data(), nX, Xvar.data(), Xval.data(), nP, Pvar.data(), Pval.data() );
-  for( auto const& i : Andx ){
-    //std::cout << "Fval[" << i << "] = " << Fval[i] << std::endl;
-    solution.f[i] += Fval[i];
-    //std::cout << "solution.f[" << i << "] = " << solution.f[i] << std::endl;
-  }
-  solution.uf         = Fmul;
+  size_t nF = Fvar.size();
+  //size_t nA = Aval.size();
+  solution.f.assign( nF, 0. );
+  if( nP )
+    //dag.eval( op_F, dwk, Gndx, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data(),
+    //          nP, Pvar.data(), solution.p.data() );
+    dag.eval( dwk, nF, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data(),
+              nP, Pvar.data(), solution.p.data() );
+  else
+    //dag.eval( op_F, dwk, Gndx, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data() );  
+    dag.eval( dwk, nF, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data() );
+  //for( size_t iA=0; iA<nA; iA++ )
+  //  solution.f[iAfun[iA]] += Aval[iA] * solution.x[jAvar[iA]];
+
+  solution.uf   = Fmul;
   if( ObjRow >= 0 ) solution.uf[ObjRow] = ObjMul;
+
+  // Feasibility problem (option "Feasible point"): SNOPT ignores the objective, and its
+  // multipliers are not those of any objective; zero multipliers are those of the zero
+  // objective at a feasible point
+  if( feas ){
+    solution.ux.assign( nX, 0. );
+    solution.uf.assign( nF, 0. );
+  }
 }
 
 inline
@@ -956,7 +1047,7 @@ WORKER_SNOPT::callback
 ( int *Status, int *neX, double *X, int *needF, int *neF, double *F,
   int *needG, int *neG, double *G, int *fdG )
 {
-#ifdef MC__NLPSLV_SNOPT_TRACE
+#ifdef CANON__NLPSLV_SNOPT_TRACE
     std::cout << "  WORKER_SNOPT::callback, DAG:" << &dag << std::endl;
 #endif
   if( *Status > 1 ) return; // <- Could be set as on option?
@@ -966,7 +1057,7 @@ WORKER_SNOPT::callback
     return;
   }
   
-#ifdef MC__NLPSLV_SNOPT_DEBUG_CALLBACK
+#ifdef CANON__NLPSLV_SNOPT_DEBUG_CALLBACK
   for( int i=0; i<*neX; i++ ){
     if( std::fabs(X[i])<1e-7 ) continue;
     std::cout << "NLPSLV::X[" << i << "] = " << X[i] << std::endl;
@@ -978,7 +1069,7 @@ WORKER_SNOPT::callback
     if( *needF > 0 ){
       if( nP ) dag.eval( op_F, dwk, Gndx, Fvar.data(), F, *neX, Xvar.data(), X, nP, Pvar.data(), Pval.data() );
       else     dag.eval( op_F, dwk, Gndx, Fvar.data(), F, *neX, Xvar.data(), X );
-#ifdef MC__NLPSLV_SNOPT_DEBUG_CALLBACK
+#ifdef CANON__NLPSLV_SNOPT_DEBUG_CALLBACK
       for( auto const& i : Gndx )
         std::cout << "NLPSLV::F[" << i << "] = " << F[i] << std::endl;
 #endif
@@ -991,7 +1082,7 @@ WORKER_SNOPT::callback
         // Compute forward numeric derivative
         case NLPSLV_SNOPT::Options::FAD:
           FXval.resize( *neX );
-          // Initialize participating variables in fadbad::F<double>
+          // Initialize participating variables in FADType<double>
           for( int iX=0; iX<*neX; ++iX ){
             FXval[iX] = X[iX];
             FXval[iX].diff( iX, *neX );
@@ -999,7 +1090,7 @@ WORKER_SNOPT::callback
           FFval.resize( *neF );
           if( nP ){
             FPval.resize( nP );
-            // Initialize parameters in fadbad::F<double>
+            // Initialize parameters in FADType<double>
             for( size_t iP=0; iP<nP; ++iP ) FPval[iP] = Pval[iP];
             dag.eval( op_F, Fwk, Gndx, Fvar.data(), FFval.data(), *neX, Xvar.data(), FXval.data(), nP, Pvar.data(), FPval.data() );
           }
@@ -1008,7 +1099,7 @@ WORKER_SNOPT::callback
           }
           // Gather derivatives
           for( int ie=0; ie<*neG; ie++ ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG_CALLBACK
+#ifdef CANON__NLPSLV_SNOPT_DEBUG_CALLBACK
             std::cout << "NLPSLV::G[" << iGfun[ie] << "," << jGvar[ie] << "] = " << FFval[ iGfun[ie]-1 ].d( jGvar[ie]-1 ) << std::endl;
 #endif
             G[ie] = FFval[ iGfun[ie]-1 ].d( jGvar[ie]-1 ); // SNOPT alters jGvar and iGfun
@@ -1018,12 +1109,12 @@ WORKER_SNOPT::callback
         // Compute backward numeric derivative
         case NLPSLV_SNOPT::Options::BAD:
           BXval.resize( *neX );
-          // Initialize participating variables in fadbad::B<double>
+          // Initialize participating variables in BADType<double>
           for( int iX=0; iX<*neX; ++iX ) BXval[iX] = X[iX];
           BFval.resize( *neF );
           if( nP ){
             BPval.resize( nP );
-            // Initialize parameters in fadbad::B<double>
+            // Initialize parameters in BADType<double>
             for( size_t iP=0; iP<nP; ++iP ) BPval[iP] = Pval[iP];
             dag.eval( op_F, Bwk, Gndx, Fvar.data(), BFval.data(), *neX, Xvar.data(), BXval.data(), nP, Pvar.data(), BPval.data() );
           }
@@ -1035,7 +1126,7 @@ WORKER_SNOPT::callback
             BFval[iF].diff( iF, *neF );
           // Gather derivatives
           for( int ie=0; ie<*neG; ie++ ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG_CALLBACK
+#ifdef CANON__NLPSLV_SNOPT_DEBUG_CALLBACK
             std::cout << "NLPSLV::G[" << iGfun[ie] << "," << jGvar[ie] << "] = " << BXval[ jGvar[ie]-1 ].d( iGfun[ie]-1 ) << std::endl;
 #endif
             G[ie] = BXval[ jGvar[ie]-1 ].d( iGfun[ie]-1 ); // SNOPT alters jGvar and iGfun
@@ -1047,7 +1138,7 @@ WORKER_SNOPT::callback
         case NLPSLV_SNOPT::Options::BSYM:
           if( nP ) dag.eval( op_G, dwk, *neG, Gvar.data(), G, *neX, Xvar.data(), X, nP, Pvar.data(), Pval.data() );
           else     dag.eval( op_G, dwk, *neG, Gvar.data(), G, *neX, Xvar.data(), X );
-#ifdef MC__NLPSLV_SNOPT_DEBUG_CALLBACK
+#ifdef CANON__NLPSLV_SNOPT_DEBUG_CALLBACK
           for( int ie=0; ie<*neG; ie++ )
             std::cout << "NLPSLV::G[" << iGfun[ie] << "," << jGvar[ie] << "] = " << G[ie] << std::endl;
 #endif
@@ -1076,7 +1167,7 @@ WORKER_SNOPT::feasible
 {
   double maxinfeas = 0.;
   for( int i=0; i<nX; i++ ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << "X[" << i << "]: " << Xlow[i] << " <= " << solution.x[i] << " <= " << Xupp[i] << std::endl;
 #endif
     maxinfeas = Xlow[i] - solution.x[i];
@@ -1098,7 +1189,7 @@ WORKER_SNOPT::feasible
   }
   for( int i=0; i<nF; i++ ){
     if( i == ObjRow ) continue;      
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << "F[" << i << "]: " << Flow[i] << " <= " << solution.f[i] << " <= " << Fupp[i] << std::endl;
 #endif
     maxinfeas = Flow[i] - solution.f[i];
@@ -1124,7 +1215,7 @@ WORKER_SNOPT::stationary
         if( nP ) dag.eval( op_G, dwk, nG, Gvar.data(), Gval.data(), nX, Xvar.data(), solution.x.data(),
                            nP, Pvar.data(), solution.p.data() );
         else     dag.eval( op_G, dwk, nG, Gvar.data(), Gval.data(), nX, Xvar.data(), solution.x.data() );  
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
         for( int ie=0; ie<nG; ie++ )
           std::cout << "  G[" << iGfun[ie] << "," << jGvar[ie] << "] = " << Gval[ie] << std::endl;
 #endif
@@ -1133,7 +1224,7 @@ WORKER_SNOPT::stationary
       // Compute forward numeric derivative
       case NLPSLV_SNOPT::Options::FAD:
         FXval.resize( nX );
-        // Initialize participating variables in fadbad::F<double>
+        // Initialize participating variables in FADType<double>
         for( int iX=0; iX<nX; ++iX ){
           FXval[iX] = solution.x[iX];
           FXval[iX].diff( iX, nX );
@@ -1141,9 +1232,10 @@ WORKER_SNOPT::stationary
         FFval.resize( nF );
         if( nP ){
           FPval.resize( nP );
-          // Initialize parameters in fadbad::F<double>
+          // Initialize parameters in FADType<double>
           for( int iP=0; iP<nP; ++iP ) FPval[iP] = solution.p[iP];
-          dag.eval( op_F, Fwk, Gndx, Fvar.data(), FFval.data(), nX, Xvar.data(), FXval.data(), nP, Pvar.data(), FPval.data() );
+          dag.eval( op_F, Fwk, Gndx, Fvar.data(), FFval.data(), nX, Xvar.data(), FXval.data(),
+                    nP, Pvar.data(), FPval.data() );
         }
         else{
           dag.eval( op_F, Fwk, Gndx, Fvar.data(), FFval.data(), nX, Xvar.data(), FXval.data() );
@@ -1151,8 +1243,9 @@ WORKER_SNOPT::stationary
 
         // Gather derivatives
         for( int ie=0; ie<nG; ie++ ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG
-          std::cout << "  G[" << iGfun[ie] << "," << jGvar[ie] << "] = " << FFval[ iGfun[ie] ].d( jGvar[ie] ) << std::endl;
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+          std::cout << "  G[" << iGfun[ie] << "," << jGvar[ie] << "] = "
+                    << FFval[ iGfun[ie] ].d( jGvar[ie] ) << std::endl;
 #endif
           Gval[ie] = FFval[ iGfun[ie] ].d( jGvar[ie] );
         }
@@ -1161,15 +1254,16 @@ WORKER_SNOPT::stationary
       // Compute backward numeric derivative
       case NLPSLV_SNOPT::Options::BAD:
         BXval.resize( nX );
-        // Initialize participating variables in fadbad::B<double>
+        // Initialize participating variables in BADType<double>
         for( int iX=0; iX<nX; ++iX )
           BXval[iX] = solution.x[iX];
         BFval.resize( nF );
         if( nP ){
           BPval.resize( nP );
-          // Initialize parameters in fadbad::B<double>
+          // Initialize parameters in BADType<double>
           for( int iP=0; iP<nP; ++iP ) BPval[iP] = solution.p[iP];
-          dag.eval( op_F, Bwk, Gndx, Fvar.data(), BFval.data(), nX, Xvar.data(), BXval.data(), nP, Pvar.data(), BPval.data() );
+          dag.eval( op_F, Bwk, Gndx, Fvar.data(), BFval.data(), nX, Xvar.data(), BXval.data(),
+                    nP, Pvar.data(), BPval.data() );
         }
         else{
           dag.eval( op_F, Bwk, Gndx, Fvar.data(), BFval.data(), nX, Xvar.data(), BXval.data() );
@@ -1179,8 +1273,9 @@ WORKER_SNOPT::stationary
           BFval[iF].diff( iF, nF );
         // Gather derivatives
         for( int ie=0; ie<nG; ie++ ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG
-          std::cout << "  G[" << iGfun[ie] << "," << jGvar[ie] << "] = " << BXval[ jGvar[ie] ].d( iGfun[ie] ) << std::endl;
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+          std::cout << "  G[" << iGfun[ie] << "," << jGvar[ie] << "] = "
+                    << BXval[ jGvar[ie] ].d( iGfun[ie] ) << std::endl;
 #endif
           Gval[ie] = BXval[ jGvar[ie] ].d( iGfun[ie] );
         }
@@ -1201,7 +1296,7 @@ WORKER_SNOPT::stationary
   for( int ie=0; ie<nA; ie++ )
     gradL[jAvar[ie]] += Aval[ie] * solution.uf[iAfun[ie]];
   for( int i=0; i<nX; i++ ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << "  gradL[" << i << "] : " << gradL[i] << " = 0" << std::endl;
 #endif
     if( std::fabs( gradL[i] ) > GRADTOL ) return false;
@@ -1216,7 +1311,7 @@ WORKER_SNOPT::correction
 {
   double costcorr = 0.;
   for( int i=0; i<nX; i++ ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << "X[" << i << "]: " << Xlow[i] << " <= " << solution.x[i] << " <= " << Xupp[i] << std::endl;
 #endif
     costcorr += std::max( Xlow[i] - solution.x[i], 0. ) * solution.ux[i];
@@ -1236,7 +1331,7 @@ WORKER_SNOPT::correction
   }
   for( int i=0; i<nF; i++ ){
     if( i == ObjRow ) continue;      
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << "F[" << i << "]: " << Flow[i] << " <= " << solution.f[i] << " <= " << Fupp[i] << std::endl;
 #endif
     costcorr += std::max( Flow[i] - solution.f[i], 0. ) * solution.uf[i];
@@ -1246,13 +1341,13 @@ WORKER_SNOPT::correction
   return costcorr;
 }
 
-
+/*
 inline
 void
 NLPSLV_SNOPT::_set_gradient
 ()
 {
-#ifdef MC__NLPSLV_SNOPT_TRACE
+#ifdef CANON__NLPSLV_SNOPT_TRACE
   std::cout << "entering: _set_gradient" << std::endl;
 #endif
 
@@ -1271,7 +1366,7 @@ NLPSLV_SNOPT::_set_gradient
       _iAfun.push_back( iF );
       _jAvar.push_back( std::get<2>(_Fgrad)[k] );
       _Avar.push_back( std::get<3>(_Fgrad)[k] );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
       auto sgA = _dag->subgraph( 1, &_Avar.back() );
       std::vector<FFExpr> exA = FFExpr::subgraph( _dag, sgA ); 
       std::cout << "  _Avar[" << _iAfun.back() << "," << _jAvar.back() << "] = " << _Avar.back() << " = " << exA[0] << std::endl;
@@ -1279,6 +1374,12 @@ NLPSLV_SNOPT::_set_gradient
     }
   }
   _nA = _Avar.size();
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  std::cout << "_dag = " << _dag << std::endl;
+  std::cout << "_nA = " << _nA << std::endl;
+  _dag->output( _dag->subgraph( _Avar ) );
+  { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
+#endif
 
   // sparse nonlinear function gradients
   _iGfun.clear(); _jGvar.clear(); _Gvar.clear(); 
@@ -1294,7 +1395,7 @@ NLPSLV_SNOPT::_set_gradient
       _iGfun.push_back( iF );
       _jGvar.push_back( std::get<2>(_Fgrad)[k] );
       _Gvar.push_back( std::get<3>(_Fgrad)[k] );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
        std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "] = " << _Gvar.back() << std::endl;
 #endif
     }
@@ -1308,7 +1409,7 @@ NLPSLV_SNOPT::_set_gradient
           if( !_Fdep[iF].dep( _Xvar[iX].id().second ).first ) continue;
           _iGfun.push_back( iF );
           _jGvar.push_back( iX );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
           std::cout << "  _Gvar[" << iF << "," << iX << "]" << std::endl;
 #endif
         }
@@ -1320,15 +1421,240 @@ NLPSLV_SNOPT::_set_gradient
   _nG = _jGvar.size();
   _cleanup_gradient();
 
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
   std::cout << "_dag = " << _dag << std::endl;
   std::cout << "_nG = " << _nG << std::endl;
   _dag->output( _dag->subgraph( _Gvar ) );
   { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
 #endif
-#ifdef MC__NLPSLV_SNOPT_TRACE
+#ifdef CANON__NLPSLV_SNOPT_TRACE
   std::cout << "exiting: _set_gradient" << std::endl;
 #endif
+}
+*/
+
+inline
+bool
+NLPSLV_SNOPT::_set_gradient_rowwise
+()
+{
+#ifdef CANON__NLPSLV_SNOPT_TRACE
+  std::cout << "entering: _set_gradient_rowwise" << std::endl;
+#endif
+
+  // sparse linear function gradients
+  _iAfun.clear(); _jAvar.clear(); _Avar.clear(); 
+  for( auto const& iF : _Andx ){
+    _cleanup_gradient();
+    try{
+      switch( options.GRADMETH ){
+        default:
+        case Options::FSYM: _Fgrad = _dag->SFAD( 1, &_Fvar[iF], _nX, _Xvar.data() ); break;
+        case Options::BSYM: _Fgrad = _dag->SBAD( 1, &_Fvar[iF], _nX, _Xvar.data() ); break;
+      }
+    }
+    catch(...){
+      return false;
+    }
+
+    // Gather derivative expressions
+    for( unsigned k=0; k<std::get<0>(_Fgrad); ++k ){
+      _iAfun.push_back( iF );
+      _jAvar.push_back( std::get<2>(_Fgrad)[k] );
+      _Avar.push_back( std::get<3>(_Fgrad)[k] );
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+      auto sgA = _dag->subgraph( 1, &_Avar.back() );
+      std::vector<FFExpr> exA = FFExpr::subgraph( _dag, sgA ); 
+      std::cout << "  _Avar[" << _iAfun.back() << "," << _jAvar.back() << "] = " << _Avar.back() << " = " << exA[0] << std::endl;
+#endif
+    }
+  }
+  _nA = _Avar.size();
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  std::cout << "_dag = " << _dag << std::endl;
+  std::cout << "_nA = " << _nA << std::endl;
+  _dag->output( _dag->subgraph( _Avar ) );
+  { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
+#endif
+
+  // sparse nonlinear function gradients
+  _iGfun.clear(); _jGvar.clear(); _Gvar.clear(); 
+  for( auto const& iF : _Gndx ){
+    _cleanup_gradient();
+    try{
+      switch( options.GRADMETH ){
+        case Options::FSYM: _Fgrad = _dag->SFAD( 1, &_Fvar[iF], _nX, _Xvar.data() ); break;
+        case Options::BSYM: _Fgrad = _dag->SBAD( 1, &_Fvar[iF], _nX, _Xvar.data() ); break;
+        default: break;
+      }
+    }
+    catch(...){
+      return false;
+    }
+
+    // Gather derivative expressions
+    for( unsigned k=0; k<std::get<0>(_Fgrad); ++k ){
+      _iGfun.push_back( iF );
+      _jGvar.push_back( std::get<2>(_Fgrad)[k] );
+      _Gvar.push_back( std::get<3>(_Fgrad)[k] );
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+       std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "] = " << _Gvar.back() << std::endl;
+#endif
+    }
+
+    // Gather derivative entries for numerical-gradient modes.  In symbolic
+    // modes, the entries have already been gathered from _Fgrad above.
+    switch( options.GRADMETH ){
+      case Options::FAD:
+      case Options::BAD:
+      case Options::FD:
+        for( size_t iX=0; iX<_nX; ++iX ){
+          if( !_Fdep[iF].dep( _Xvar[iX].id().second ).first ) continue;
+          _iGfun.push_back( iF );
+          _jGvar.push_back( iX );
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+          std::cout << "  _Gvar[" << iF << "," << iX << "]" << std::endl;
+#endif
+        }
+        break;
+
+      case Options::FSYM:
+      case Options::BSYM:
+        break;
+
+      default:
+        return false;
+    }
+  }
+  _nG = _jGvar.size();
+  _cleanup_gradient();
+
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  std::cout << "_dag = " << _dag << std::endl;
+  std::cout << "_nG = " << _nG << std::endl;
+  _dag->output( _dag->subgraph( _Gvar ) );
+  { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
+#endif
+#ifdef CANON__NLPSLV_SNOPT_TRACE
+  std::cout << "exiting: _set_gradient" << std::endl;
+#endif
+  return true;
+}
+
+inline
+bool
+NLPSLV_SNOPT::_set_gradient_batchwise
+()
+{
+#ifdef CANON__NLPSLV_SNOPT_TRACE
+  std::cout << "entering: _set_gradient_batchwise" << std::endl;
+#endif
+
+  // sparse linear function gradients
+  _iAfun.clear(); _jAvar.clear(); _Avar.clear(); 
+  _cleanup_gradient();
+  try{
+    switch( options.GRADMETH ){
+      default:
+      case Options::FSYM:
+        _Fgrad = _dag->SFAD( _Andx, _Fvar.data(), _nX, _Xvar.data() );
+        break;
+        
+      case Options::BSYM:
+        _Fgrad = _dag->SBAD( _Andx, _Fvar.data(), _nX, _Xvar.data() );
+        break;
+    }
+  }
+  
+  catch(...){
+    return false;
+  }
+
+  auto const& [nA, rowA, colA, varA] = _Fgrad;
+  _nA = nA;
+  _iAfun.reserve( _nA );
+  _jAvar.reserve( _nA );
+  _Avar.reserve( _nA );
+  for( size_t k = 0; k < _nA; ++k ){
+    _iAfun.push_back( rowA[k] );
+    _jAvar.push_back( colA[k] );
+    _Avar.push_back( varA[k] );
+  }
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  std::cout << "_dag = " << _dag << std::endl;
+  std::cout << "_nA = " << _nA << std::endl;
+  auto sgA = _dag->subgraph( _Avar );
+  std::vector<FFExpr> exA = FFExpr::subgraph( _dag, sgA );
+  for( size_t k=0; k < _nA; ++k )
+    std::cout << "  _Avar[" << _iAfun[k] << "," << _jAvar[k] << "] = " << _Avar[k] << " = " << exA[k] << std::endl;
+  { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
+#endif
+
+  // sparse nonllinear function gradients
+  _iGfun.clear(); _jGvar.clear(); _Gvar.clear(); 
+  _cleanup_gradient();
+  try{
+    switch( options.GRADMETH ){
+      case Options::FAD:
+      case Options::BAD:
+      case Options::FD:
+        for( auto const& iF : _Gndx ){
+          for( size_t iX=0; iX<_nX; ++iX ){
+            if( !_Fdep[iF].dep( _Xvar[iX].id().second ).first ) continue;
+            _iGfun.push_back( iF );
+            _jGvar.push_back( iX );
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+            std::cout << "  _Gvar[" << iF << "," << iX << "]" << std::endl;
+#endif
+          }
+        }
+        _nG = _jGvar.size();
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+        std::cout << "_dag = " << _dag << std::endl;
+        std::cout << "_nG = " << _nG << std::endl;
+        { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
+#endif
+        return true;
+
+      case Options::FSYM:
+        _Fgrad = _dag->SFAD( _Gndx, _Fvar.data(), _nX, _Xvar.data() );
+        break;
+        
+      case Options::BSYM:
+        _Fgrad = _dag->SBAD( _Gndx, _Fvar.data(), _nX, _Xvar.data() );
+        break;
+
+      default:
+        return false;
+    }
+  }
+  
+  catch(...){
+    return false;
+  }
+
+  auto const& [nG, rowG, colG, varG] = _Fgrad;
+  _nG = nG;
+  _iGfun.reserve( _nG );
+  _jGvar.reserve( _nG );
+  _Gvar.reserve( _nG );
+  for( size_t k = 0; k < _nG; ++k ){
+    _iGfun.push_back( rowG[k] );
+    _jGvar.push_back( colG[k] );
+    _Gvar.push_back( varG[k] );
+  }
+
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  std::cout << "_nG = " << _nG << std::endl;
+  auto sgG = _dag->subgraph( _Gvar );
+  std::vector<FFExpr> exG = FFExpr::subgraph( _dag, sgG );
+  for( size_t k=0; k < _nG; ++k )
+    std::cout << "  _Gvar[" << _iGfun[k] << "," << _jGvar[k] << "] = " << _Gvar[k] << " = " << exG[k] << std::endl;
+  { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
+#endif
+
+  _cleanup_gradient();
+  return true;
 }
 
 inline
@@ -1350,7 +1676,7 @@ NLPSLV_SNOPT::_add_gradient
       _iAfun.push_back( ndxF );
       _jAvar.push_back( std::get<2>(_Fgrad)[k] );
       _Avar.push_back( std::get<3>(_Fgrad)[k] );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
       std::cout << "  _Avar[" << ndxF << "," << _jAvar.back() << "] = " << _Avar.back() << std::endl;
 #endif
     }
@@ -1371,7 +1697,7 @@ NLPSLV_SNOPT::_add_gradient
       _iGfun.push_back( ndxF );
       _jGvar.push_back( std::get<2>(_Fgrad)[k] );
       _Gvar.push_back( std::get<3>(_Fgrad)[k] );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
        std::cout << "  _Gvar[" << ndxF << "," << _jGvar.back() << "] = " << _Gvar.back() << std::endl;
 #endif
     }
@@ -1385,7 +1711,7 @@ NLPSLV_SNOPT::_add_gradient
           if( !_Fdep[ndxF].dep( _Xvar[iX].id().second ).first ) continue;
           _iGfun.push_back( ndxF );
           _jGvar.push_back( iX );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
           std::cout << "  _Gvar[" << ndxF << "," << iX << "]" << std::endl;
 #endif
         }
@@ -1394,7 +1720,8 @@ NLPSLV_SNOPT::_add_gradient
       default:
         break;
     }
-    _nG = _Gvar.size();
+    _nG = _jGvar.size();
+    _cleanup_gradient();
     return true;
   }
   
@@ -1403,64 +1730,137 @@ NLPSLV_SNOPT::_add_gradient
 
 inline
 bool
-NLPSLV_SNOPT::setup
-()
+NLPSLV_SNOPT::deep_copy_from
+( NLPSLV_SNOPT const& src, FFGraph& dag )
 {
-#ifdef MC__NLPSLV_SNOPT_DEBUG
-  std::cout << "DAG: " << _dag << std::endl;
-  std::cout << "_Pvar:";
+  if( this == &src || !src._issetup ) return false;
+
+  _cleanup_gradient();
+  for( auto && th : _worker ) delete th;
+  _worker.clear();
+
+  BASE_NLP::set( src ); // shallow underlying copy
+  //this->ModelReader::_varini = src.ModelReader::_varini;
+  options    = src.options;
+
+  _dag = &dag;
+
+  _nP        = src._nP;
+  _Pdep      = src._Pdep;
+  _Pvar.resize( _nP );
+  if( _nP ) _dag->insert( src._dag, _nP, src._Pvar.data(), _Pvar.data() );
+
+  _nX        = src._nX;
+  _Xdep      = src._Xdep;
+  _Xlow      = src._Xlow;
+  _Xupp      = src._Xupp;
+  _Xini      = src._Xini;
+  _Xvar.resize( _nX );
+  if( _nX ) _dag->insert( src._dag, _nX, src._Xvar.data(), _Xvar.data() );
+
+  _nF        = src._nF;
+  _Fdep      = src._Fdep;
+  _Flow      = src._Flow;
+  _Fupp      = src._Fupp;
+  _Fvar.resize( _nF );
+  if( _nF ) _dag->insert( src._dag, _nF, src._Fvar.data(), _Fvar.data() );
+
+  _iStart    = src._iStart;
+  _ObjDir    = src._ObjDir;
+  _ObjRow    = src._ObjRow;
+  _ObjMul    = src._ObjMul;
+
+  _nA        = src._nA;
+  _iAfun     = src._iAfun;
+  _jAvar     = src._jAvar;
+  _Andx      = src._Andx;
+  _Avar.resize( _nA );
+  if( _nA ) _dag->insert( src._dag, _nA, src._Avar.data(), _Avar.data() );
+
+  _nG        = src._nG;
+  _iGfun     = src._iGfun;
+  _jGvar     = src._jGvar;
+  _Gndx      = src._Gndx;
+  _Gvar.resize( src._Gvar.size() );
+  if( !_Gvar.empty() )
+    _dag->insert( src._dag, _Gvar.size(), src._Gvar.data(), _Gvar.data() );
+
+  _Fgrad = {0, nullptr, nullptr, nullptr};
+  
+  _recModel  = src._recModel;
+  if( _recModel ){
+    _recObjDir = src._recObjDir;
+    _recObjRow = src._recObjRow;
+    _recObjMul = src._recObjMul;
+
+    _recnF     = src._recnF;
+    _recFdep   = src._recFdep;
+    _recFlow   = src._recFlow;
+    _recFupp   = src._recFupp;
+    _recFvar.resize( _recnF );
+    if( _recnF )
+      _dag->insert( src._dag, _recnF, src._recFvar.data(), _recFvar.data() );
+
+    _recnA     = src._recnA;
+    _reciAfun  = src._reciAfun;
+    _recjAvar  = src._recjAvar;
+    _recAndx   = src._recAndx;
+    _recAvar.resize( src._recAvar.size() );
+    if( src._recAvar.size() )
+      _dag->insert( src._dag, src._recAvar.size(), src._recAvar.data(), _recAvar.data() );
+
+    _recnG     = src._recnG;
+    _reciGfun  = src._reciGfun;
+    _recjGvar  = src._recjGvar;
+    _recGndx   = src._recGndx;
+    _recGvar.resize( src._recGvar.size() );
+    if( src._recGvar.size() )
+      _dag->insert( src._dag, src._recGvar.size(), src._recGvar.data(), _recGvar.data() );
+  }
+  
+  _solution.reset();
+  if( _iusr && src._iusr ) _iusr[0] = src._iusr[0];
+
+  _issetup = true;
+
+  //std::cout << "NLPSLV_SNOPT::deep_copy_from::_dag = " << _dag << std::endl;
+  return true;
+}
+
+inline
+bool
+NLPSLV_SNOPT::setup
+( FFGraph* dag )
+{
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  std::cout << "DAG: " << BASE_NLP::_dag << std::endl;
+  std::cout << "Pvar:";
   for( auto p : _par ) std::cout << " " << p; 
   std::cout << std::endl;
 #endif
 
-  // full set of parameters
-  _Pvar = _par;
-  _nP = _Pvar.size();
+  // parameters
+  std::vector<FFVar> Pvar = _par;
+  _nP = Pvar.size();
 
-  // set dependencies of parameters
-  // std::cout << "nP:" << _nP << std::endl;
-  if( _nP ) _Pdep.assign( _nP, 0. );
-  else      _Pdep.clear();
-
-  // full set of decision variables
-  _Xvar = _var;
-  _nX = _Xvar.size();
-  _X0.resize( _nX, FFVar(_dag,0.) );
-
-  // set dependencies of decision variables
-  _Xdep.resize( _nX );
-  for( size_t i=0; i<_nX; ++i )
-    _Xdep[i].indep( _Xvar[i].id().second );
-  
-  // full set of variable initial values from GAMS
-#if defined (MC__WITH_GAMS)
-  _Xini = _varini;
-#else
-  _Xini.clear();
-#endif
-
-  // full set of variable bounds
+  // decision variables
   _Xlow = _varlb;
   _Xupp = _varub;
+  _Xini = ModelReader::_varini;
+  std::vector<FFVar> Xvar = _var;
+  _nX = Xvar.size();
 
   // full set of nonlinear functions (cost, constraints & equations)
-  _Fvar.clear(); _Fvar.reserve( std::get<0>(_ctr).size()+1 );
+  std::vector<FFVar> Fvar; Fvar.reserve( std::get<0>(_ctr).size()+1 );
   _Flow.clear(); _Flow.reserve( std::get<0>(_ctr).size()+1 );
   _Fupp.clear(); _Fupp.reserve( std::get<0>(_ctr).size()+1 );
   
   int ndxF = 0;
-  //FFDep depF;
   if( std::get<0>(_obj).size() ){   // First, cost function
-    _Fvar.push_back( std::get<1>(_obj)[0] );
+    Fvar.push_back( std::get<1>(_obj)[0] );
     _ObjDir = (std::get<0>(_obj)[0]==BASE_OPT::MIN? -1: 1 );
     _ObjRow = ndxF;
     _ObjMul = -1.;
-    //_dag->eval( 1, &_Fvar[ndxF], &_Fdep[ndxF], _nX, _Xvar.data(), _Xdep.data(), _nP, _Pvar.data(), _Pdep.data() ); 
-    //_Fdep.push_back( depF );
-    //if( _Fdep[ndxF].worst() > FFDep::L )
-    //  _Gndx.insert( ndxF );
-    //else
-    //  _Andx.insert( ndxF );
     _Flow.push_back( -BASE_OPT::INF );
     _Fupp.push_back(  BASE_OPT::INF );
   }
@@ -1473,13 +1873,7 @@ NLPSLV_SNOPT::setup
   for( unsigned i=0; i<std::get<0>(_ctr).size(); i++ ){ // Then, regular constraints
     if( std::get<3>(_ctr)[i] ) continue; // ignore if redundant
     ++ndxF;
-    _Fvar.push_back( std::get<1>(_ctr)[i] );
-    //_dag->eval( 1, &_Fvar[ndxF], &depF, _nX, _Xvar.data(), _Xdep.data(), _nP, _Pvar.data(), _Pdep.data() ); 
-    //_Fdep.push_back( depF );
-    //if( _Fdep[ndxF].worst() > FFDep::L )
-    //  _Gndx.insert( ndxF );
-    //else
-    //  _Andx.insert( ndxF );
+    Fvar.push_back( std::get<1>(_ctr)[i] );
     switch( std::get<0>(_ctr)[i] ){
       case BASE_OPT::EQ: _Flow.push_back( 0. );             _Fupp.push_back( 0. );            break;
       case BASE_OPT::LE: _Flow.push_back( -BASE_OPT::INF ); _Fupp.push_back( 0. );            break;
@@ -1487,22 +1881,62 @@ NLPSLV_SNOPT::setup
     }
   }
 
-  _nF = _Fvar.size();
-#ifdef MC__NLPSLV_SNOPT_DEBUG
-  assert( (int)_nF == ndxF+1 );// && _nF == _Gndx.size()+_Andx.size() );
+  _nF = Fvar.size();
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  assert( static_cast<int>(_nF) == ndxF+1 );
 #endif
 
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
   auto sgF = _dag->subgraph( _nF, _Fvar.data() );
   std::vector<FFExpr> exF = FFExpr::subgraph( _dag, sgF ); 
   for( size_t i=0; i<_nF; ++i )
     std::cout << "F[" << i << "] = " << exF[i] << std::endl;
 #endif
 
+  // set local DAG
+  //if( _dag && _owndag ) delete _dag;
+  if( dag ){
+    //_owndag = false;
+    _dag = dag;
+    _Pvar.resize( _nP );
+    _dag->insert( BASE_NLP::_dag, _nP, Pvar.data(), _Pvar.data() );
+    _Xvar.resize( _nX );
+    _dag->insert( BASE_NLP::_dag, _nX, Xvar.data(), _Xvar.data() );
+    _Fvar.resize( _nF );
+    _dag->insert( BASE_NLP::_dag, _nF, Fvar.data(), _Fvar.data() );
+  }
+  else{
+    //_dag = new FFGraph;
+    //_owndag = true;
+    _dag = BASE_NLP::_dag;
+    std::swap( Pvar, _Pvar );
+    std::swap( Xvar, _Xvar );
+    std::swap( Fvar, _Fvar );
+  }
 
-  // propagate dependencies
-  _Fdep.resize( std::get<0>(_ctr).size()+1 );
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
+  std::cout << "_dag = " << _dag << std::endl;
+  std::cout << "_nP = " << _nP << std::endl;
+  std::cout << "_nX = " << _nX << std::endl;
+  std::cout << "_nF = " << _nF << std::endl;
+  _dag->output( _dag->subgraph( _nF, _Fvar.data() ) );
+  { int dum; std::cout << "ENTER <1> TO CONTINUE"; std::cin >> dum; }
+#endif
+
+  // set dependencies
+  if( _nP ) _Pdep.assign( _nP, 0. );
+  else      _Pdep.clear();
+
+  _Xdep.resize( _nX );
+  for( size_t i=0; i<_nX; ++i )
+    _Xdep[i].indep( _Xvar[i].id().second );
+
+  _Fdep.resize( _nF ); // one per function: lazy objective/constraints insert and append to it
   _dag->eval( _nF, _Fvar.data(), _Fdep.data(), _nX, _Xvar.data(), _Xdep.data(), _nP, _Pvar.data(), _Pdep.data() ); 
+  
+  // set gradients
+  _Andx.clear();
+  _Gndx.clear();
   for( size_t i=0; i<_nF; ++i ){
     if( _Fdep[i].worst() > FFDep::L )
       _Gndx.insert( i );
@@ -1510,8 +1944,17 @@ NLPSLV_SNOPT::setup
       _Andx.insert( i ); 
   }
 
-  _set_gradient();
+  if( options.GRADBATCH ){
+    if( !_set_gradient_batchwise() ) return false;
+  }
+  else{
+    if( !_set_gradient_rowwise() )   return false;
+  }
+
   _recModel = false;
+  _issetup = true;
+  
+  //std::cout << "NLPSLV_SNOPT::setup::_dag = " << _dag << std::endl;
   return true;
 }
 
@@ -1526,6 +1969,7 @@ NLPSLV_SNOPT::_record_model
   _recObjRow = _ObjRow;
   _recObjMul = _ObjMul;
   _recFvar   = _Fvar;
+  _recFdep   = _Fdep;
   _recFlow   = _Flow;
   _recFupp   = _Fupp;
   _recnF     = _nF;
@@ -1555,6 +1999,7 @@ NLPSLV_SNOPT::restore_model
   _ObjRow = _recObjRow;
   _ObjMul = _recObjMul;
   _Fvar.swap( _recFvar );
+  _Fdep.swap( _recFdep );
   _Flow.swap( _recFlow );
   _Fupp.swap( _recFupp );
   _nF = _recnF;
@@ -1578,6 +2023,8 @@ bool
 NLPSLV_SNOPT::set_obj_lazy
 ( BASE_OPT::t_OBJ const& type, FFVar const& obj )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   // Keep track of original model 
   //if( _recModel && _Fvar[_ObjRow] == obj
   // && (type == BASE_OPT::MIN? _ObjDir == -1: _ObjDir == 1) ) return false;
@@ -1595,6 +2042,14 @@ NLPSLV_SNOPT::set_obj_lazy
     _Fdep.insert( _Fdep.begin(), dep );
     _Flow.insert( _Flow.begin(), -BASE_OPT::INF );
     _Fupp.insert( _Fupp.begin(),  BASE_OPT::INF );
+    // Shift the row indices of the existing functions
+    std::set<unsigned> Andx, Gndx;
+    for( auto const& i : _Andx ) Andx.insert( i+1 );
+    for( auto const& i : _Gndx ) Gndx.insert( i+1 );
+    _Andx.swap( Andx );
+    _Gndx.swap( Gndx );
+    for( auto& i : _iAfun ) ++i;
+    for( auto& i : _iGfun ) ++i;
   }
   else{
     _Fvar[_ObjRow] = obj;
@@ -1652,6 +2107,8 @@ bool
 NLPSLV_SNOPT::add_ctr_lazy
 ( BASE_OPT::t_CTR const type, FFVar const& ctr )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   // Keep track of original model 
   _record_model();
 
@@ -1684,13 +2141,47 @@ int
 NLPSLV_SNOPT::_set_options
 ( WORKER_SNOPT* th )
 {
+  th->snOptA.setProbName ( "CANON" );
+
   _iusr[0] = ( options.GRADMETH == Options::FD ? 1 : 0 );
   th->snOptA.setUserI( _iusr, 1 );
-  th->snOptA.setPrintFile( options.LOGFILE.c_str(), 21 );
 
   int error = 0;
-  //if( th->snOptA.setIntParameter ( "Print file ",                   0 )                                         ) error++;
-  if( th->snOptA.setIntParameter ( "Summary file",                 options.DISPLEVEL>0? 6: 0 )                   ) error++;
+
+  // 1. Handle File Output (If a file name is actually provided)
+  if ( !options.LOGFILE.empty() ) {
+    th->snOptA.setPrintFile( options.LOGFILE.c_str(), 21 );
+    if( th->snOptA.setIntParameter( "Print file", 21 ) ) error++;
+  } else {
+    // If no file is specified, suppress file output
+    if( th->snOptA.setIntParameter( "Print file", 0 ) ) error++;
+  }
+
+  // 2. Handle Screen Output based on DISPLEVEL
+  // Level 0: Silent
+  // Level 1: Summary on screen
+  // Level 2: Detailed Print on screen (Overrides file if LOGFILE is empty)
+  if ( options.DISPLEVEL <= 0 ) {
+    if( th->snOptA.setIntParameter( "Summary file", 0 ) ) error++;
+    if( th->snOptA.setIntParameter( "Major print level", 0 ) ) error++;
+    if( th->snOptA.setIntParameter( "Minor print level", 0 ) ) error++;
+  } 
+  else if ( options.DISPLEVEL == 1 ) {
+    if( th->snOptA.setIntParameter( "Summary file", 6 ) ) error++; // 6 is stdout
+    if( th->snOptA.setIntParameter( "Major print level", 1 ) ) error++;
+  } 
+  else { // DISPLEVEL >= 2
+    if( th->snOptA.setIntParameter( "Summary file", 0 ) ) error++; // Turn off summary to avoid clutter
+    if ( options.LOGFILE.empty() ) {
+      // If no file was set, route the detailed Print File to the screen
+      if( th->snOptA.setIntParameter( "Print file", 6 ) ) error++; 
+    }
+    // Crank up verbosity (prints Jacobian info, detailed optimality, etc.)
+    if( th->snOptA.setIntParameter( "Major print level", 11 ) ) error++;
+    if( th->snOptA.setIntParameter( "Minor print level", 1 ) ) error++;
+  }
+  
+  // 3. Handle Rest of the Options
   if( th->snOptA.setIntParameter ( "Major Iterations limit",       options.MAXITER>0? options.MAXITER:0 )        ) error++;
   if( th->snOptA.setIntParameter ( "Minor Iterations limit",       options.QPMAXITER>0? options.QPMAXITER: 500)  ) error++;
   if( th->snOptA.setIntParameter ( "Verify level",                 options.GRADCHECK? 3: -1 )                    ) error++;
@@ -1732,7 +2223,7 @@ NLPSLV_SNOPT::_set_options
     if( th->snOptA.setParameter( "Maximize" ) )       error++;  
   }
 
-#ifdef MC__NLPSLV_SNOPT_CHECK
+#ifdef CANON__NLPSLV_SNOPT_CHECK
   assert( !error );
 #endif
   return error;
@@ -1782,6 +2273,8 @@ int
 NLPSLV_SNOPT::solve
 ( double const* Xini, T const* Xbnd, double const* Pval, bool const warm )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   std::vector<double> Xlow, Xupp;
   if( Xbnd ){
     Xlow.resize(_nX);
@@ -1800,6 +2293,7 @@ NLPSLV_SNOPT::solve
 ( double const* Xini, double const* Xlow, double const* Xupp, double const* Pval,
   bool const warm )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
 /*
   std::vector<double> Fval(_nF);
   _dag->output( _dag->subgraph( _nF, _Fvar.data() ) );
@@ -1819,7 +2313,11 @@ NLPSLV_SNOPT::solve
   _resize_workers( noth );
   _set_worker( _worker[th] );
   _set_options( _worker[th] );
-  _worker[th]->update( _nF, _Flow.data(), _Fupp.data(), _nX, Xlow, Xupp, _nP, Pval, _ObjRow, _nA );
+  // With FEASPB, the objective is passed to SNOPT as a free row rather than as the
+  // objective row, as for a model without objective: the problem is the same for SNOPT
+  // ("Feasible point" ignores the objective), and the objective is evaluated at the solution
+  int const ObjRow = ( options.FEASPB? -1: _ObjRow );
+  _worker[th]->update( _nF, _Flow.data(), _Fupp.data(), _nX, Xlow, Xupp, _nP, Pval, ObjRow, _nA );
 
 /*
   _worker[th]->dag.output( _worker[th]->dag.subgraph( _nF, _worker[th]->Fvar.data() ) );
@@ -1829,19 +2327,21 @@ NLPSLV_SNOPT::solve
   { int dum; std::cout << "Paused"; std::cin >> dum; }
 */    
   // Run NLP solver
-  _iStart = ( warm? WARM: COLD );
   int stat;
-  _worker[th]->registration();
-  _worker[th]->initialize( _nF, _nX, !Xini && !_Xini.empty()? _Xini.data(): Xini, false );
-  _worker[th]->solve( stat, _iStart, _nF, _nX, _ObjRow, _nA, _nG );
-  _worker[th]->finalize( stat, _ObjRow, _ObjMul );
+  { // the worker is registered for this scope, on top of the worker of an enclosing solve if
+    // any (an NLP model whose functions hold an operation mc::FFNLPSLV)
+    WORKER_SNOPT::Registration const reg( _worker[th] );
+    _iStart = ( _worker[th]->initialize( _nF, _nX, !Xini && !_Xini.empty()? _Xini.data(): Xini, warm )?
+                WARM: COLD );
+    _worker[th]->solve( stat, _iStart, _nF, _nX, ObjRow, _nA, _nG );
+    _worker[th]->finalize( stat, _ObjRow, _ObjMul, options.FEASPB || !_ObjDir );
+  }
   _solution = _worker[th]->solution;
-  _worker[th]->unregistration();
  
   return stat;
 }
 
-#ifdef MC__USE_SOBOL
+#ifdef CANON__USE_SOBOL
 template <typename T>
 inline
 int
@@ -1849,6 +2349,8 @@ NLPSLV_SNOPT::solve
 ( size_t const NSAM, T const* Xbnd, double const* Pval, bool const* logscal,
   bool const DISP )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   std::vector<double> Xlow(_nX), Xupp(_nX);
   for( size_t i=0; i<_nX; i++ ){
     Xlow[i] = Op<T>::l( Xbnd[i] );
@@ -1863,13 +2365,16 @@ NLPSLV_SNOPT::solve
 ( size_t const NSAM, double const* Xlow, double const* Xupp, double const* Pval,
   bool const* logscal, bool const DISP )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   // Set workers
   const size_t NOTHREADS = ( options.MAXTHREAD>0? options.MAXTHREAD: std::thread::hardware_concurrency() );
   _resize_workers( NOTHREADS );
   for( size_t th=0; th<NOTHREADS; th++ ){
     _set_options( _worker[th] );
     _set_worker( _worker[th] );
-    _worker[th]->update( _nF, _Flow.data(), _Fupp.data(), _nX, Xlow, Xupp, _nP, Pval, _ObjRow, _nA );
+    _worker[th]->update( _nF, _Flow.data(), _Fupp.data(), _nX, Xlow, Xupp, _nP, Pval,
+                         options.FEASPB? -1: _ObjRow, _nA ); // as in solve
 
   }
   std::vector<std::thread> vth( NOTHREADS-1 ); // Main threads also solves some NLPs
@@ -1892,33 +2397,25 @@ NLPSLV_SNOPT::solve
   //_worker[0]->snOptA.setIntParameter ( "Summary file ", 6 );
   _mssolve( 0, NOTHREADS, NSAM, logscal, DISP, feasible[0], solution[0] ); 
 
-  bool found = false;
-  if( feasible[0] ){
-    _solution = solution[0];
-    if( options.FEASPB || !_ObjDir )
-      return _solution.stat;
-    found = true;
-  }
-
-  // Join all the threads to the main one
-  for( size_t th=1; th<NOTHREADS; th++ ){
+  // Join all the threads to the main one -- all of them, before returning: destroying
+  // a joinable std::thread calls std::terminate
+  for( size_t th=1; th<NOTHREADS; th++ )
     vth[th-1].join();
-    if( feasible[th] ){
-      if( !found ){
-        _solution = solution[th];
-        found = true;
-        continue;
-      }
-      if( options.FEASPB || !_ObjDir ){
-        _solution = solution[th];
-        return _solution.stat;
-      }
-      else if( _ObjDir == -1 && solution[th].f[_ObjRow] < _solution.f[_ObjRow] ){
-        _solution = solution[th];
-      }
-      else if( _ObjDir == 1  && solution[th].f[_ObjRow] > _solution.f[_ObjRow] ){
-        _solution = solution[th];
-      }
+
+  // Select the best feasible solution, or the first feasible one for a feasibility problem
+  bool found = false;
+  for( size_t th=0; th<NOTHREADS; th++ ){
+    if( !feasible[th] ) continue;
+    if( !found ){
+      _solution = solution[th];
+      found = true;
+      if( options.FEASPB || !_ObjDir ) break;
+    }
+    else if( _ObjDir == -1 && solution[th].f[_ObjRow] < _solution.f[_ObjRow] ){
+      _solution = solution[th];
+    }
+    else if( _ObjDir == 1  && solution[th].f[_ObjRow] > _solution.f[_ObjRow] ){
+      _solution = solution[th];
     }
   }
 
@@ -1942,13 +2439,13 @@ NLPSLV_SNOPT::_mssolve
   gen.engine().seed( th );
   
   // Run multistart
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
   std::cout << "Thread #" << th << std::endl;
 #endif
   int stat;
-  _worker[th]->registration();
+  WORKER_SNOPT::Registration const reg( _worker[th] );
   for( size_t k=th; k<NSAM && userclock()<_worker[th]->tMAX; k+=NOTHREADS ){
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << "**** k = " << k << std::endl;
 #endif
 
@@ -1960,18 +2457,18 @@ NLPSLV_SNOPT::_mssolve
       else
         Xini[i] = std::exp( std::log(_worker[th]->Xlow[i]) + ( std::log(_worker[th]->Xupp[i]) - std::log(_worker[th]->Xlow[i]) ) * vSAM[i] );
         //Xini[i] = std::exp( Op<T>::l(Op<T>::log(Xbnd[i])) + Op<T>::diam(Op<T>::log(Xbnd[i])) * vSAM[i] );
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
       std::cout << "  " << Xini[i];
 #endif
     }
-#ifdef MC__NLPSLV_SNOPT_DEBUG
+#ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << std::endl;
 #endif
 
     // Set initial point and run NLP solver
     _worker[th]->initialize( _nF, _nX, Xini.data(), false );
-    _worker[th]->solve( stat, _iStart, _nF, _nX, _ObjRow, _nA, _nG );
-    _worker[th]->finalize( stat, _ObjRow, _ObjMul );    
+    _worker[th]->solve( stat, _iStart, _nF, _nX, options.FEASPB? -1: _ObjRow, _nA, _nG );
+    _worker[th]->finalize( stat, _ObjRow, _ObjMul, options.FEASPB || !_ObjDir );
 
     // Test for feasibility and improvement
     if( !_worker[th]->feasible( options.FEASTOL, _nP, _nX, _nF, _ObjRow, _nA ) ){
@@ -1982,6 +2479,7 @@ NLPSLV_SNOPT::_mssolve
       if( DISP ) std::cout << "*";
       if( options.FEASPB || !_ObjDir ){
         solution = _worker[th]->solution;
+        feasible = true;
         break;
       }
       else if( !feasible ){
@@ -1999,88 +2497,227 @@ NLPSLV_SNOPT::_mssolve
     // Advance quasi-random counter
     gen.engine().discard( (NOTHREADS-1) * _nX );
   }
-
-  _worker[th]->unregistration();
 }
 #endif
 
 inline
 bool
 NLPSLV_SNOPT::is_feasible
-( const double*x, const double CTRTOL )
+( double const& CTRTOL, double const* x, double const* p )
 {
   if( !x ) return false;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
 
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _set_worker( _worker[th] );
-  _worker[th]->solution.x.assign( x, x+_nX );
-  bool feas = _worker[th]->feasible( CTRTOL, _nP, _nX, _nF, _ObjRow, _nA );
-  _solution = _worker[th]->solution;
-  return feas;
+  // Variable bound check
+  for( size_t i=0; i<_nX; i++ ){
+    if( _Xlow[i] - x[i] > CTRTOL ) return false;
+    if( x[i] - _Xupp[i] > CTRTOL ) return false;
+  }
+
+  // Evaluate full function vector directly — no worker needed
+  std::vector<double> _f( _nF );
+  try{
+    if( _nP && p )
+      _dag->eval( _nF, _Fvar.data(), _f.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+    else
+      _dag->eval( _nF, _Fvar.data(), _f.data(), _nX, _Xvar.data(), x );
+  }
+  catch(...){ return false; }
+
+  // Constraint bound check
+  for( size_t i=0; i<_nF; i++ ){
+    if( (int)i == _ObjRow ) continue;
+    if( _Flow[i] - _f[i] > CTRTOL ) return false;
+    if( _f[i] - _Fupp[i] > CTRTOL ) return false;
+  }
+
+  return true;
 }
 
 inline
 bool
 NLPSLV_SNOPT::is_feasible
-( const double CTRTOL )
+( double const& CTRTOL )
 {
   if( _solution.x.empty() ) return false;
-  
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _worker[th]->solution = _solution;
-  bool feas = _worker[th]->feasible( CTRTOL, _nP, _nX, _nF, _ObjRow, _nA );
-  _solution = _worker[th]->solution;
-  return feas;
+  return is_feasible( CTRTOL, _solution.x.data(),
+                      _nP && !_solution.p.empty()? _solution.p.data(): nullptr );
 }
 
 inline
 bool
 NLPSLV_SNOPT::is_stationary
-( const double*x, const double*ux, const double*uf, const double GRADTOL )
+( double const& GRADTOL, double const* x, double const* ux, double const* uf, double const* p )
 {
-  if( _solution.x.empty() ) return false;
-  
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _set_worker( _worker[th] );
-  _worker[th]->solution.x.assign( x, x+_nX );
-  _worker[th]->solution.ux.assign( ux, ux+_nX );
-  _worker[th]->solution.uf.assign( uf, uf+_nF );
-  return _worker[th]->stationary( GRADTOL, _nP, _nX, _nF, _nA, _nG );
+  if( !x || !ux || !uf ) return false;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
+  // Evaluate nonlinear constraint derivatives directly — no worker needed
+  std::vector<double> Gval( _nG );
+  try{
+    switch( options.GRADMETH ){
+      case Options::BSYM:
+      case Options::FSYM:
+        if( _nP && p )
+          _dag->eval( _nG, _Gvar.data(), Gval.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+        else
+          _dag->eval( _nG, _Gvar.data(), Gval.data(), _nX, _Xvar.data(), x );
+        break;
+      case Options::FAD:{
+        std::vector<FADType<double>> FXval( _nX ), FFval( _nF );
+        for( size_t iX=0; iX<_nX; ++iX ){ FXval[iX] = x[iX]; FXval[iX].diff( iX, _nX ); }
+        if( _nP && p ){
+          std::vector<FADType<double>> FPval( _nP );
+          for( size_t iP=0; iP<_nP; ++iP ) FPval[iP] = p[iP];
+          _dag->eval( _Gndx, _Fvar.data(), FFval.data(), _nX, _Xvar.data(), FXval.data(), _nP, _Pvar.data(), FPval.data() );
+        }
+        else
+          _dag->eval( _Gndx, _Fvar.data(), FFval.data(), _nX, _Xvar.data(), FXval.data() );
+        for( size_t ie=0; ie<_nG; ie++ )
+          Gval[ie] = FFval[ _iGfun[ie] ].d( _jGvar[ie] );
+        break;
+      }
+      case Options::BAD:{
+        std::vector<BADType<double>> BXval( _nX ), BFval( _nF );
+        for( size_t iX=0; iX<_nX; ++iX ) BXval[iX] = x[iX];
+        std::vector<BADType<double>> Bwk;
+        if( _nP && p ){
+          std::vector<BADType<double>> BPval( _nP );
+          for( size_t iP=0; iP<_nP; ++iP ) BPval[iP] = p[iP];
+          _dag->eval( Bwk, _Gndx, _Fvar.data(), BFval.data(), _nX, _Xvar.data(), BXval.data(), _nP, _Pvar.data(), BPval.data() );
+        }
+        else
+          _dag->eval( Bwk, _Gndx, _Fvar.data(), BFval.data(), _nX, _Xvar.data(), BXval.data() );
+        Bwk.clear();
+        for( auto const& iF : _Gndx ) BFval[iF].diff( iF, _nF );
+        for( size_t ie=0; ie<_nG; ie++ )
+          Gval[ie] = BXval[ _jGvar[ie] ].d( _iGfun[ie] );
+        break;
+      }
+      case Options::FD:{
+        // Central differences with step eps^(1/3)(1+|x|), or one-sided inwards with step
+        // eps^(1/2)(1+|x|) next to a bound, so the functions are evaluated within the bounds
+        double const eps = std::numeric_limits<double>::epsilon();
+        std::vector<double> xp( x, x+_nX ), Fa( _nF ), Fb( _nF );
+        std::vector<std::vector<size_t>> col( _nX );
+        for( size_t ie=0; ie<_nG; ie++ ) col[ _jGvar[ie] ].push_back( ie );
+        auto F = [&]( std::vector<double>& Fx ){
+          if( _nP && p ) _dag->eval( _nF, _Fvar.data(), Fx.data(), _nX, _Xvar.data(), xp.data(), _nP, _Pvar.data(), p );
+          else           _dag->eval( _nF, _Fvar.data(), Fx.data(), _nX, _Xvar.data(), xp.data() );
+        };
+        for( size_t i=0; i<_nX; i++ ){
+          if( col[i].empty() ) continue;
+          double const hc = std::cbrt( eps ) * ( 1. + std::fabs( x[i] ) );
+          double const hs = std::sqrt( eps ) * ( 1. + std::fabs( x[i] ) );
+          double xa = x[i] + hc, xb = x[i] - hc;
+          if( xa > _Xupp[i] || xb < _Xlow[i] ){
+            if     ( x[i] + hs <= _Xupp[i] ){ xa = x[i] + hs; xb = x[i]; }
+            else if( x[i] - hs >= _Xlow[i] ){ xa = x[i];      xb = x[i] - hs; }
+          }
+          xp[i] = xa; F( Fa );
+          xp[i] = xb; F( Fb );
+          xp[i] = x[i];
+          for( auto ie : col[i] ) Gval[ie] = ( Fa[ _iGfun[ie] ] - Fb[ _iGfun[ie] ] ) / ( xa - xb );
+        }
+        break;
+      }
+      default:
+        throw Exceptions( Exceptions::INTERN );
+    }
+  }
+  catch(...){ return false; }
+
+  // Evaluate linear constraint derivatives (constant — stored as FFVar in _Avar,
+  // but their values at any x are just the coefficients; evaluate at x to get them)
+  std::vector<double> Aval( _nA, 0. );
+  if( _nA ){
+    try{
+      if( _nP && p )
+        _dag->eval( _nA, _Avar.data(), Aval.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+      else
+        _dag->eval( _nA, _Avar.data(), Aval.data(), _nX, _Xvar.data(), x );
+    }
+    catch(...){ return false; }
+  }
+
+  // Lagrangian gradient: ux + Jg^T * uf
+  std::vector<double> gradL( ux, ux+_nX );
+  for( size_t ie=0; ie<_nG; ie++ )
+    gradL[_jGvar[ie]] += Gval[ie] * uf[_iGfun[ie]];
+  for( size_t ie=0; ie<_nA; ie++ )
+    gradL[_jAvar[ie]] += Aval[ie] * uf[_iAfun[ie]];
+    
+  for( size_t i=0; i<_nX; i++ )
+    if( std::fabs( gradL[i] ) > GRADTOL ) return false;
+  return true;
 }
 
 inline
 bool
 NLPSLV_SNOPT::is_stationary
-( const double GRADTOL )
+( double const& GRADTOL )
 {
-  if( _solution.x.empty() ) return false;
-  
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _worker[th]->solution = _solution;
-  return _worker[th]->stationary( GRADTOL, _nP, _nX, _nF, _nA, _nG );
+  if( _solution.x.empty() || _solution.ux.empty() || _solution.uf.empty() ) return false;
+  return is_stationary( GRADTOL, _solution.x.data(), _solution.ux.data(), _solution.uf.data(),
+                        _nP && !_solution.p.empty()? _solution.p.data(): nullptr );
+}
+
+inline
+double
+NLPSLV_SNOPT::cost_value
+( double const* x, double const* p )
+{
+  if( !x ) return std::numeric_limits<double>::quiet_NaN();;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
+  if( _ObjRow == -1 ) return std::numeric_limits<double>::quiet_NaN();
+
+  // Evaluate cost function
+  try{
+    double obj;
+    if( _nP && p )
+      _dag->eval( 1, _Fvar.data()+_ObjRow, &obj, _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+    else
+      _dag->eval( 1, _Fvar.data()+_ObjRow, &obj, _nX, _Xvar.data(), x );
+    return obj;
+  }
+  catch(...){
+    return std::numeric_limits<double>::quiet_NaN();
+  }
 }
 
 inline
 double
 NLPSLV_SNOPT::cost_correction
-( const double*x, const double*ux, const double*uf )
+( double const* x, double const* ux, double const* uf, double const* p )
 {
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _set_worker( _worker[th] );
-  _worker[th]->solution.x.assign( x, x+_nX );
-  _worker[th]->solution.ux.assign( ux, ux+_nX );
-  _worker[th]->solution.uf.assign( uf, uf+_nF );
-  return _worker[th]->correction( _nP, _nX, _nF, _ObjRow, _nA );
+  if( !x || !ux || !uf ) return 0.;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
+  // Variable bound correction terms
+  double costcorr = 0.;
+  for( size_t i=0; i<_nX; i++ ){
+    costcorr += std::max( _Xlow[i] - x[i], 0. ) * ux[i];
+    costcorr -= std::max( x[i] - _Xupp[i], 0. ) * ux[i];
+  }
+
+  // Evaluate full function vector directly — no worker needed
+  std::vector<double> Fval( _nF );
+  try{
+    if( _nP && p )
+      _dag->eval( _nF, _Fvar.data(), Fval.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+    else
+      _dag->eval( _nF, _Fvar.data(), Fval.data(), _nX, _Xvar.data(), x );
+  }
+  catch(...){ return costcorr; }
+
+  // Constraint bound correction terms
+  for( size_t i=0; i<_nF; i++ ){
+    if( (int)i == _ObjRow ) continue;
+    costcorr += std::max( _Flow[i] - Fval[i], 0. ) * uf[i];
+    costcorr -= std::max( Fval[i] - _Fupp[i], 0. ) * uf[i];
+  }
+  return costcorr;
 }
 
 inline
@@ -2088,11 +2725,9 @@ double
 NLPSLV_SNOPT::cost_correction
 ()
 {
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _worker[th]->solution = _solution;
-  return _worker[th]->correction( _nP, _nX, _nF, _ObjRow, _nA );
+  if( _solution.x.empty() || _solution.ux.empty() || _solution.uf.empty() ) return 0.;
+  return cost_correction( _solution.x.data(), _solution.ux.data(), _solution.uf.data(),
+                          _nP && !_solution.p.empty()? _solution.p.data(): nullptr );
 }
 } // end namescape mc
 

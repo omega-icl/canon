@@ -4,10 +4,14 @@
 #include <fstream>
 #include <iomanip>
 #include "interval.hpp"
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   #include "nlpslv_snopt.hpp"
-#elif  MC__USE_IPOPT
+#elif  CANON__USE_IPOPT
   #include "nlpslv_ipopt.hpp"
+#endif
+
+#if !defined(CANON__USE_SNOPT) && !defined(CANON__USE_IPOPT)
+  #error "Define at least one of CANON__USE_SNOPT / CANON__USE_IPOPT"
 #endif
 
 // Kun He, Menglong Huangn, Chenkai Yang
@@ -26,7 +30,7 @@ int main()
   mc::FFVar P[NP], &L = P[0], *X = P+1, *Y = X+N;
   for( unsigned i=0; i<NP; i++ ) P[i].set( &DAG );
 
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   mc::NLPSLV_SNOPT* NLP = new mc::NLPSLV_SNOPT;
   NLP->options.DISPLEVEL = 1;
   NLP->options.MAXITER   = 200;
@@ -35,7 +39,7 @@ int main()
   NLP->options.GRADMETH  = mc::NLPSLV_SNOPT::Options::FSYM;
   NLP->options.GRADCHECK = false;
   NLP->options.MAXTHREAD = 8;
-#else
+#elif  CANON__USE_IPOPT
   mc::NLPSLV_IPOPT* NLP = new mc::NLPSLV_IPOPT;
   NLP->options.DISPLEVEL = 5;
   NLP->options.MAXITER   = 5000;
@@ -87,7 +91,7 @@ int main()
   std::cout << "STATIONARY: " << NLP->is_stationary( 1e-7 ) << std::endl;
 
   NLP->options.DISPLEVEL = 0;
-  for( NLP->options.MAXTHREAD = 16; NLP->options.MAXTHREAD <= 16; NLP->options.MAXTHREAD*=2 ){
+  for( NLP->options.MAXTHREAD = 1; NLP->options.MAXTHREAD <= 16; NLP->options.MAXTHREAD*=2 ){
     double tStart = mc::userclock();
     NLP->solve( 1000 );
     std::cout << "MULTISTART ON " << NLP->options.MAXTHREAD << " THREADS: " << mc::userclock()-tStart << " CPU-sec\n";

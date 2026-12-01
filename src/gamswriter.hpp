@@ -1,9 +1,10 @@
-// Copyright (C) 2022 Benoit Chachuat, Imperial College London.
+// Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
-#ifndef MC__GAMSWRITER_HPP
-#define MC__GAMSWRITER_HPP
+#ifndef CANON__GAMSWRITER_HPP
+#define CANON__GAMSWRITER_HPP
 
 #include <stdexcept>
 #include <cassert>
@@ -13,7 +14,7 @@
 #include "polimage.hpp"
 #include "ffexpr.hpp"
 
-//#define MC__GAMSWRITER_DEBUG
+//#define CANON__GAMSWRITER_DEBUG
 
 namespace mc
 {
@@ -43,6 +44,9 @@ protected:
 
   //! @brief Model type
   MODELTYPE _type;
+
+  //! @brief Presence of nonsmoothness (min/max/abs)
+  bool _nonsmooth;
 
   //! @brief Objective direction
   t_OBJ _DirObj;
@@ -98,7 +102,9 @@ public:
   GAMSWRITER
     ()
     : _VarObj( "objvar" ), _EqnCnt( 0 ), _POLenv( nullptr )
-    {}
+    {
+      reset();
+    }
 
   //! @brief Destructor
   virtual ~GAMSWRITER()
@@ -187,6 +193,7 @@ GAMSWRITER<T>::reset
 ()
 {
   _type = LIN;
+  _nonsmooth = false;
   _EqnCnt = 0;
   _CVarDec.clear(); _CVarDec.str("");
   _BVarDec.clear(); _BVarDec.str("");
@@ -217,7 +224,7 @@ GAMSWRITER<T>::write
   switch( _type ){
     case LIN  : type = (_BVarDec.tellp()>0||_IVarDec.tellp()>0? "MIP"  : "LP") ; break;
     case QUAD : type = (_BVarDec.tellp()>0||_IVarDec.tellp()>0? "MIQCP": "QCP"); break;
-    case NLIN : type = (_BVarDec.tellp()>0||_IVarDec.tellp()>0? "MINLP": "NLP"); break;
+    case NLIN : type = (_BVarDec.tellp()>0||_IVarDec.tellp()>0? "MINLP": (_nonsmooth? "DNLP": "NLP") ); break;
   };
 
   // Write GAMS model to file
@@ -375,9 +382,19 @@ GAMSWRITER<T>::set_functions
   _GAMSvar.resize( nVar );
   FFExpr::options.LANG = FFExpr::Options::GAMS;
   for( unsigned int i=0; i<nVar; i++ ) _GAMSvar[i].set( Var[i] );
-  pDAG->eval( nFun, Fun, _GAMSfun.data(), nVar, Var, _GAMSvar.data() );
+  auto sgFun = pDAG->subgraph( nFun, Fun );
+  pDAG->eval( sgFun, nFun, Fun, _GAMSfun.data(), nVar, Var, _GAMSvar.data() );
 
-#ifdef MC__GAMSWRITER_DEBUG
+  _nonsmooth = false;
+  for( auto const& op : sgFun.l_op ){
+    if( op->type != FFOp::FABS && op->type != FFOp::MAXF
+     && op->type != FFOp::MINF && op->type != FFOp::FSTEP )
+      continue;
+    _nonsmooth = true;
+    break;
+  }
+
+#ifdef CANON__GAMSWRITER_DEBUG
   for( unsigned int i=0; i<nFun; i++ ){
     pDAG->output( pDAG->subgraph( 1, &Fun[i] ) );    
     std::cout << "Expression of F[" << i << "]: " << _GAMSfun[i] << std::endl;
@@ -441,11 +458,11 @@ GAMSWRITER<T>::set_cuts
   // Add cuts into GAMS model
   _POLenv = env;
   for( auto && pcut : _POLenv->Cuts() ){
-#ifdef MC__GAMSWRITER_DEBUG
+#ifdef CANON__GAMSWRITER_DEBUG
     std::cout << *pcut << std::endl;
 #endif
     _add_cut( pcut );
-#ifdef MC__GAMSWRITER_DEBUG
+#ifdef CANON__GAMSWRITER_DEBUG
     std::cout << "VARIABLE " << _VarObj << ";" << std::endl;
     std::cout << "VARIABLES " << _CVarDec.str() << ";" << std::endl << std::endl;
     std::cout << "BINARY VARIABLES " << _BVarDec.str() << ";" << std::endl << std::endl;
@@ -678,6 +695,7 @@ GAMSWRITER<T>::_add_cut
 
         case FFOp::FABS:
           _EqnDef << pCut->var()[0].name() << " =E= ABS(" << pCut->var()[1].name() << ");" << std::endl;
+          _nonsmooth = true;
           break;
 
         case FFOp::MINF:
@@ -688,6 +706,7 @@ GAMSWRITER<T>::_add_cut
             for( unsigned k=2; k<pCut->nvar(); ++k )
               _EqnDef << "," << pCut->var()[k].name();
           _EqnDef << ");" << std::endl;
+          _nonsmooth = true;
           break;
 
         case FFOp::MAXF:
@@ -698,6 +717,7 @@ GAMSWRITER<T>::_add_cut
             for( unsigned k=2; k<pCut->nvar(); ++k )
               _EqnDef << "," << pCut->var()[k].name();
           _EqnDef << ");" << std::endl;
+          _nonsmooth = true;
           break;
 
         default:

@@ -22,30 +22,27 @@
  #endif
 #endif
 
-#ifdef MC__USE_SNOPT
-  #include "nlpslv_snopt.hpp"
-  typedef mc::NLPSLV_SNOPT NLPSLV;
-#elif  MC__USE_IPOPT
-  #include "nlpslv_ipopt.hpp"
-  typedef mc::NLPSLV_IPOPT NLPSLV;
-#endif
-typedef mc::BASE_NLP  BASE;
-
-#ifdef MC__USE_GUROBI
- #include "mipslv_gurobi.hpp"
- typedef mc::MIPSLV_GUROBI<I> MIPSLV;
-#elif  MC__USE_CPLEX
- #include "mipslv_cplex.hpp"
- typedef mc::MIPSLV_CPLEX<I> MIPSLV;
-#endif
-
+// mc::MINLPSLV selects its local NLP solver (mc::NLPSLV) and its MIP solver (mc::MIPSLV) at
+// run time, through options.NLPSLV.SOLVER and options.MIPSLV.SOLVER. The classes NLPSLV.Options
+// and MIPSLV.Options of these options are bound in nlpslv.cpp and mipslv.cpp, which must be
+// registered before this binder
 #include "minlpslv.hpp"
-typedef mc::MINLPSLV<I,NLPSLV,MIPSLV> MINLPSLV;
+typedef mc::BASE_NLP     BASE;
+typedef mc::MINLPSLV<I>  MINLPSLV;
 
 namespace py = pybind11;
 
 void mc_minlpslv( py::module_ &m )
 {
+
+// MINLPSLV exceptions (incomplete setup, undefined parameter values, ...) raise RuntimeError, as
+// do those of the NLP and MIP solvers (solver not available in this build, ...)
+py::register_exception_translator(
+  []( std::exception_ptr p ){
+    try{ if( p ) std::rethrow_exception( p ); }
+    catch( MINLPSLV::Exceptions& e ){ PyErr_SetString( PyExc_RuntimeError, e.what().c_str() ); }
+  }
+);
 
 py::class_<MINLPSLV,BASE> pyMINLPSLV( m, "MINLPSLV", py::multiple_inheritance() );
 
@@ -53,24 +50,20 @@ pyMINLPSLV
  .def(
    py::init<>()
  )
- .def_readwrite( 
-   "options",
-   &MINLPSLV::options
- )
-#if defined( MC__WITH_GAMS )
+#if defined( CANON__WITH_GAMS ) || defined( MC__WITH_GAMS ) || defined( CANON__WITH_MP ) || defined( CANON__WITH_AMPL )
  .def(
    "read",
    []( MINLPSLV& self, std::string const& filename, bool const init )
      { return self.read( filename, init ); },
    py::arg("file"),
    py::arg("init")=true,
-   "read optimization model from GAMS file"
- )   
+   "read optimization model from file: GAMS model (.gms) with CANON__WITH_GAMS, AMPL .nl file with CANON__WITH_MP, AMPL .mod file with CANON__WITH_AMPL (the AMPL executable; environment variable AMPL_EXE to override it); returns False if the file cannot be read"
+ )
 #endif
  .def(
    "setup",
    []( MINLPSLV& self ){ self.setup(); },
-   "setup optimization model"
+   "setup optimization model, with the NLP solver options.NLPSLV.SOLVER; raises RuntimeError if that solver is not available in this build or cannot handle the model"
  )
  .def(
    "solve",
@@ -78,7 +71,7 @@ pyMINLPSLV
      { return self.optimize( xini.data(), nullptr, pval.data() ); },
    py::arg("ini")=std::vector<double>(),
    py::arg("par")=std::vector<double>(),
-   "solve optimization model using local search"
+   "solve optimization model using local search, with the MIP solver options.MIPSLV.SOLVER; raises RuntimeError if that solver is needed and not available in this build"
  )
  .def_property_readonly(
    "solution",
@@ -91,12 +84,6 @@ pyMINLPSLV
    []( MINLPSLV& self, double const& tol ){ return self.is_feasible( tol ); },
    py::return_value_policy::reference_internal,
    "test feasibility of optimization model solution"
- )
- .def_property_readonly(
-   "status",
-   []( MINLPSLV const& self ){ return self.get_status(); },
-   py::return_value_policy::reference_internal,
-   "status of optimization model solution"
  )
 ;
 
@@ -111,6 +98,21 @@ py::enum_<MINLPSLV::STATUS>(pyMINLPSLV, "STATUS")
 ;
 
 py::class_<MINLPSLV::Options> pyMINLPSLVOptions( pyMINLPSLV, "Options" );
+
+// After MINLPSLV.STATUS and MINLPSLV.Options are registered: the signature of a property is written when it is
+// defined, with the C++ name of a type that pybind11 does not know yet
+pyMINLPSLV
+ .def_readwrite(
+   "options",
+   &MINLPSLV::options
+ )
+ .def_property_readonly(
+   "status",
+   []( MINLPSLV const& self ){ return self.get_status(); },
+   py::return_value_policy::reference_internal,
+   "status of optimization model solution"
+ )
+;
 
 pyMINLPSLVOptions
  .def( py::init<>() )
@@ -129,10 +131,13 @@ pyMINLPSLVOptions
  .def_readwrite( "CPTHRES",     &MINLPSLV::Options::CPTHRES,    "Minimal improvement threshold for constraint propagation iteration [Default: 0.]" )
  .def_readwrite( "PENSOFT",     &MINLPSLV::Options::PENSOFT,    "Penalty weight in soft constraints [Default: 1e3 ]" )
  .def_readwrite( "MSLOC",       &MINLPSLV::Options::MSLOC,      "Number of multistart local search [Default: 8]" )
- .def_readwrite( "TIMELIMIT",   &MINLPSLV::Options::TIMELIMIT,  "Maximum run-time (in seconds) [Default: 600]" )
+ .def_readwrite( "TIMELIMIT",   &MINLPSLV::Options::TIMELIMIT,  "Maximum run-time of a solve (in seconds), setup included [Default: 600]" )
  .def_readwrite( "DISPLEVEL",   &MINLPSLV::Options::DISPLEVEL,  "Display level during solve [Default: 1]" )
- .def_readwrite( "NLPSLV",      &MINLPSLV::Options::NLPSLV,     "NLP local solver options" )
- .def_readwrite( "MIPSLV",      &MINLPSLV::Options::MIPSLV,     "MIP master solver options" )
+ .def_readwrite( "SBBTHREADS",  &MINLPSLV::Options::SBBTHREADS, "Number of worker threads in the BB algorithm [Default: 1]" )
+ .def_readwrite( "SBBLAZYPRUNE",&MINLPSLV::Options::SBBLAZYPRUNE, "Lazy pruning of nodes in the parallel BB algorithm [Default: true]" )
+ .def_readwrite( "SBBDISPFREQ", &MINLPSLV::Options::SBBDISPFREQ, "Minimum interval (in seconds) between progress displays in the BB algorithm [Default: 0=every node]" )
+ .def_readwrite( "NLPSLV",      &MINLPSLV::Options::NLPSLV,     "NLP local solver options (NLPSLV.Options), including the solver NLPSLV.SOLVER used at the next setup" )
+ .def_readwrite( "MIPSLV",      &MINLPSLV::Options::MIPSLV,     "MIP master solver options (MIPSLV.Options), including the solver MIPSLV.SOLVER used at the next solve" )
  .def_readwrite( "POLIMG",      &MINLPSLV::Options::POLIMG,     "Polyhedral relaxation options" )
 ;
 

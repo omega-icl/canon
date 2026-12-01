@@ -1,9 +1,13 @@
-#define USE_PROFIL
-#undef  MC__MINLGO_PREPROCESS_DEBUG
-#undef  MC__MINLPBND_DEBUG_SCQ
-#undef  MC__MINLPBND_SHOW_REDUC
-#undef  MC__MINLPBND_SHOW_BREAKPTS
-#undef  MC__SQUAD_DEBUG_CHECK
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
+#undef  CANON__MINLGO_PREPROCESS_DEBUG
+#undef  CANON__MINLPBND_DEBUG_SCQ
+#undef  CANON__MINLPBND_SHOW_REDUC
+#undef  CANON__MINLPBND_SHOW_BREAKPTS
+#undef  CANON__SQUAD_DEBUG_CHECK
 
 #include <iostream>
 #include <fstream>
@@ -33,24 +37,11 @@
  #endif
 #endif
 
-#ifdef MC__USE_GUROBI
- #include "mipslv_gurobi.hpp"
- typedef mc::MIPSLV_GUROBI<I> MIP;
-#elif  MC__USE_CPLEX
- #include "mipslv_cplex.hpp"
- typedef mc::MIPSLV_CPLEX<I> MIP;
-#endif
-
-#ifdef MC__USE_SNOPT
- #include "nlpslv_snopt.hpp"
- typedef mc::NLPSLV_SNOPT NLP;
-#elif  MC__USE_IPOPT
- #include "nlpslv_ipopt.hpp"
- typedef mc::NLPSLV_IPOPT NLP;
-#endif
-
+// The NLP and MIP solvers are selected at run time, among those compiled in: see the keys
+// MIPSOLVER and NLPSOLVER of the option file
 #include "minlgo.hpp"
-mc::MINLGO<I,NLP,MIP> MINLP;
+typedef mc::MINLGO<I> MINLGO;
+MINLGO MINLP;
 
 static
 void
@@ -59,7 +50,7 @@ signalHandler
 {
   std::cout << "Interrupt signal (" << signum << ") received.\n";
   MINLP.interrupt();
-  exit( signum );  
+  exit( signum );
 }
 
 static
@@ -67,8 +58,10 @@ std::string header_usage
 ( std::string exec )
 {
   std::ostringstream os;
-  os << "Usage: " << exec << " [OPTION]... GAMSFILE" << std::endl
-     << "Run global optimizer CANON on model GAMSFILE." << std::endl
+  os << "Usage: " << exec << " [OPTION]... MODELFILE" << std::endl
+     << "Run global optimizer CANON on model MODELFILE (GAMS model .gms, or AMPL model .mod or .nl)." << std::endl
+     << "The solver options below may also be given on the command line as --KEY VALUE, where" << std::endl
+     << "they take precedence over the option file." << std::endl
      << std::endl
      << "Mandatory arguments to long options are mandatory for short options too";
   return os.str();
@@ -81,20 +74,19 @@ int main
 
   ////////////////////////////////////////////////////////////
   // PARSE COMMAND LINE
-  opt::options_description cli_main( header_usage( argv[0] ) ); 
+  opt::options_description cli_main( header_usage( argv[0] ) );
   cli_main.add_options()
     ( "option-file,o", opt::value<std::string>(), "load option file" )
-    ( "gams-verbose,v", "verbose GAMS reader" )
+    ( "gams-verbose,v", "verbose model reader" )
     ( "help,h", "display help and exit" )
     ;
 
-  std::string GAMSFILE;
   opt::options_description cli_hidden;
   cli_hidden.add_options()
-    ( "gams-model", opt::value<std::string>(&GAMSFILE), "load GAMS file" )
+    ( "gams-model", opt::value<std::string>(), "load model file" )
     ;
 
-  opt::options_description const& cli_user = MINLP.options.user_options(); 
+  opt::options_description const& cli_user = MINLP.options.user_options();
 
   opt::options_description cli_all;
   cli_all.add( cli_main );
@@ -104,44 +96,49 @@ int main
   opt::positional_options_description cli_pos;
   cli_pos.add( "gams-model", -1 );
 
+  // The values of the solver options are set below, after those of the option file
   opt::variables_map map_main;
   try{
     opt::store( opt::command_line_parser( argc, argv ).options( cli_all ).positional( cli_pos ).run(),
                 map_main);
-    opt::notify( map_main );
   }
-  catch( const opt::required_option& e ){
+  catch( const opt::error& e ){
     std::cerr << "Error: " << e.what() << std::endl;
-    return mc::MINLGO<I,NLP,MIP>::STATUS::ABORTED;
+    return MINLGO::STATUS::ABORTED;
   }
 
   if( map_main.count( "help" ) )
   {
     std::cout << cli_main << std::endl
               << cli_user << std::endl;
-    return mc::MINLGO<I,NLP,MIP>::STATUS::SUCCESSFUL;
+    return MINLGO::STATUS::SUCCESSFUL;
   }
 
   if( !map_main.count( "gams-model" ) )
   {
-    std::cerr << "Error: GAMS file missing" << std::endl;
-    return mc::MINLGO<I,NLP,MIP>::STATUS::ABORTED;
+    std::cerr << "Error: model file missing" << std::endl;
+    return MINLGO::STATUS::ABORTED;
   }
+  std::string const MODELFILE = map_main["gams-model"].as<std::string>();
 
   ////////////////////////////////////////////////////////////
-  // PARSE OPTION FILE
+  // PARSE OPTION FILE, THEN THE OPTIONS OF THE COMMAND LINE
   std::ofstream logfile;
   if( map_main.count( "option-file" ) )
   {
     std::string optionfilename = map_main["option-file"].as<std::string>();
-    if( !MINLP.options.read( optionfilename, logfile ) ){
+    if( !MINLP.options.read( optionfilename, logfile, std::cerr, &map_main ) ){
       std::cerr << "# Exit: Error loading option file " << optionfilename << std::endl;
-      return mc::MINLGO<I,NLP,MIP>::STATUS::ABORTED;
+      return MINLGO::STATUS::ABORTED;
     }
   }
-  
+  else if( !MINLP.options.set( map_main, std::cerr ) ){
+    std::cerr << "# Exit: Error in the options of the command line" << std::endl;
+    return MINLGO::STATUS::ABORTED;
+  }
+
   ////////////////////////////////////////////////////////////
-  std::cout << "# USING INTERVAL LIBRARY: "; 
+  std::cout << "# USING INTERVAL LIBRARY: ";
 #ifdef MC__USE_PROFIL
   std::cout << "PROFIL/BIAS " << std::endl << std::endl;
 #else
@@ -156,51 +153,84 @@ int main
  #endif
 #endif
 
-  ////////////////////////////////////////////////////////////
-  // READ GAMS MODEL
-  std::cout << "# READING GAMS MODEL..." << std::endl;
-  if( !MINLP.read( GAMSFILE, map_main.count( "gams-verbose" ) ) ){
-    std::cerr << "# Exit: Error reading GAMS file" << std::endl;
-    return mc::MINLGO<I,NLP,MIP>::STATUS::ABORTED;
+  int flag = MINLGO::STATUS::ABORTED;
+  try{
+    ////////////////////////////////////////////////////////////
+    // READ MODEL
+    std::cout << "# READING MODEL..." << std::endl;
+    if( !MINLP.read( MODELFILE, false, map_main.count( "gams-verbose" ) ) ){
+      std::cerr << "# Exit: Error reading model file" << std::endl;
+      return MINLGO::STATUS::ABORTED;
+    }
+
+    ////////////////////////////////////////////////////////////
+    // SET-UP AND PRESOLVE MODEL
+    std::cout << "# SETTING UP MODEL IN CANON..." << std::endl;
+    MINLP.setup();
+    std::ostream& os = logfile.is_open()? logfile: std::cout;
+    std::cout << "# PRESOLVING MODEL IN CANON..." << std::endl;
+    flag = MINLP.presolve( nullptr, nullptr, nullptr, os );
+    switch( flag ){
+//      case MINLGO::STATUS::INFEASIBLE:
+//        if( logfile.is_open() ) logfile.close();
+//        std::cerr << "# Exit: model was proven infeasible during preprocessing" << std::endl;
+//        return flag;
+//      case MINLGO::STATUS::UNBOUNDED:
+//        if( logfile.is_open() ) logfile.close();
+//        std::cerr << "# Exit: model could not be bounded during preprocessing" << std::endl;
+//        return flag;
+      case MINLGO::STATUS::INTERRUPTED:
+        if( logfile.is_open() ) logfile.close();
+        std::cerr << "# Exit: model preprocessing was interrupted" << std::endl;
+        return flag;
+      case MINLGO::STATUS::FAILED:
+      case MINLGO::STATUS::ABORTED:
+        if( logfile.is_open() ) logfile.close();
+        std::cerr << "# Exit: model preprocessing failed" << std::endl;
+        return flag;
+      default:
+        break;
+    }
+
+    ////////////////////////////////////////////////////////////
+    // EXPORT/OPTIMIZE MODEL
+    flag = MINLGO::STATUS::SUCCESSFUL;
+    if( !MINLP.GAMSexport( false, os ) )
+      flag = MINLP.optimize( os );
+    if( MINLP.options.DISPLEVEL >= 1 )
+      MINLP.stats.display();
   }
 
-  ////////////////////////////////////////////////////////////
-  // SET-UP AND PRESOLVE GAMS MODEL
-  std::cout << "# SETTING UP MODEL IN CANON..." << std::endl;
-  MINLP.setup();
-  std::ostream& os = logfile.is_open()? logfile: std::cout;
-  std::cout << "# PRESOLVING MODEL IN CANON..." << std::endl;
-  int flag = MINLP.presolve( nullptr, nullptr, nullptr, os ); 
-  switch( flag ){
-//    case mc::MINLGO<I,NLP,MIP>::STATUS::INFEASIBLE:
-//      if( logfile.is_open() ) logfile.close();
-//      std::cerr << "# Exit: GAMS model was proven infeasible during preprocessing" << std::endl;
-//      return flag;
-//    case mc::MINLGO<I,NLP,MIP>::STATUS::UNBOUNDED:
-//      if( logfile.is_open() ) logfile.close();
-//      std::cerr << "# Exit: GAMS model could not be bounded during preprocessing" << std::endl;
-//      return flag;
-    case mc::MINLGO<I,NLP,MIP>::STATUS::INTERRUPTED:
-      if( logfile.is_open() ) logfile.close();
-      std::cerr << "# Exit: GAMS model preprocessing was interrupted" << std::endl;
-      return flag;
-    case mc::MINLGO<I,NLP,MIP>::STATUS::FAILED:
-    case mc::MINLGO<I,NLP,MIP>::STATUS::ABORTED:
-      if( logfile.is_open() ) logfile.close();
-      std::cerr << "# Exit: GAMS model preprocessing failed" << std::endl;
-      return flag;
-    default:
-      break;
+  // A solver that is not compiled in, a strategy that the MIP solver cannot run, ...
+  catch( MINLGO::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    flag = MINLGO::STATUS::ABORTED;
   }
-
-  ////////////////////////////////////////////////////////////
-  // EXPORT/OPTIMIZE GAMS MODEL
-  flag = mc::MINLGO<I,NLP,MIP>::STATUS::SUCCESSFUL;
-  if( !MINLP.GAMSexport( false, os ) )
-    flag = MINLP.optimize( os ); 
-  if( MINLP.options.DISPLEVEL >= 1 )
-    MINLP.stats.display();
+  catch( MINLGO::MIP::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    flag = MINLGO::STATUS::ABORTED;
+  }
+  catch( MINLGO::NLP::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    flag = MINLGO::STATUS::ABORTED;
+  }
+  catch( mc::MINLPSLV<I>::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    flag = MINLGO::STATUS::ABORTED;
+  }
+  catch( mc::MINLPREF<I>::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    flag = MINLGO::STATUS::ABORTED;
+  }
+  catch( mc::ModelReader::Exceptions& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    flag = MINLGO::STATUS::ABORTED;
+  }
+  catch( std::exception const& e ){
+    std::cerr << "# Exit: " << e.what() << std::endl;
+    flag = MINLGO::STATUS::ABORTED;
+  }
 
   if( logfile.is_open() ) logfile.close();
-  return flag;  
+  return flag;
 }

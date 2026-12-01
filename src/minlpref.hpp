@@ -1,13 +1,13 @@
 // Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
 /*!
 \page page_MINLPREF Reformulating Factorable Mixed-Integer Nonlinear Programs using MC++
 \author Benoit Chachuat <tt>(b.chachuat@imperial.ac.uk)</tt>
-\version 2.0
-\date 2023
-\bug No known bugs.
+\version 5
+\date 2026
 
 Consider a nonlinear optimization problem in the form:
 \f{align*}
@@ -95,13 +95,17 @@ Other options can be modified to tailor the relaxations, tune the MIP solver, se
 
 //- Enable RLT cuts in addition to quadratization
 
-#ifndef MC__MINLPREF_HPP
-#define MC__MINLPREF_HPP
+#ifndef CANON__MINLPREF_HPP
+#define CANON__MINLPREF_HPP
 
 #include <stdexcept>
 #include <chrono>
 #include <functional>
+#include <sstream>
+#include <cmath>
+#include <limits>
 
+#include "ffdagext.hpp"
 #include "squad.hpp"
 #include "selim.hpp"
 #include "sred.hpp"
@@ -109,10 +113,10 @@ Other options can be modified to tailor the relaxations, tune the MIP solver, se
 #include "base_nlp.hpp"
 #include "aebnd.hpp"
 #include "gamswriter.hpp"
-#include "gamsio.hpp"
+#include "reader.hpp"
 
-//#undef MC__MINLPREF_DEBUG
-//#define MC__MINLPREF_DEBUG_LIFT
+//#undef CANON__MINLPREF_DEBUG
+//#define CANON__MINLPREF_DEBUG_LIFT
 
 namespace mc
 {
@@ -124,12 +128,8 @@ namespace mc
 ////////////////////////////////////////////////////////////////////////
 template < typename T >
 class MINLPREF
-#if defined (MC__WITH_GAMS)
-: protected virtual GAMSIO,
-  public virtual BASE_NLP
-#else
-: public virtual BASE_NLP
-#endif
+: protected virtual  ModelReader,
+  public virtual     BASE_NLP
 {
 public:
 
@@ -147,9 +147,10 @@ public:
   typedef SPoly< mc::FFVar const*, mc::lt_FFVar > t_ffpoly;
   typedef SRed< mc::FFVar const*, mc::lt_FFVar > t_red;
 
-  typedef SLiftEnv t_lift;
-  typedef SElimEnv t_elim;
-  typedef AEBND<T> t_aebnd;
+  typedef SLiftEnv    t_lift;
+  typedef FFDAGEXT<T> t_dagext;
+  typedef SElimEnv    t_elim;
+  typedef AEBND<T>    t_aebnd;
 
   using BASE_NLP::dag;
   using BASE_NLP::set_dag;
@@ -169,9 +170,7 @@ public:
   using BASE_NLP::set_obj;
   using BASE_NLP::add_ctr;
 
-#if defined (MC__WITH_GAMS)
-  using GAMSIO::read;
-#endif
+  using ModelReader::read;
 
 protected:
 
@@ -187,214 +186,293 @@ protected:
   using BASE_NLP::_ctr;
   using BASE_NLP::_nco;
 
-#if defined (MC__WITH_GAMS)
-  using GAMSIO::_varini;
-#endif
-
 protected:
 
-  //! @brief local copy of DAG (overides BASE_AE::_dag)
-  FFGraph*                  _dag;
+  //! @brief local copy of DAG (overides BASE_NLP::_dag)
+  FFGraph*                    _dag;
 
   //! @brief environment for expression elimination
-  t_elim                    _SEenv;
+  t_elim                      _SEenv;
   //! @brief environment for expression lift
-  t_lift                    _SLenv;
+  t_lift                      _SLenv;
   //! @brief environment for sparse quadratic form
-  t_quad                    _SQenv;
+  t_quad                      _SQenv;
   //! @brief environment for redundant constraints
-  t_red                     _SRenv;
+  t_red                       _SRenv;
   //! @brief environment for algebraic equation bounding
-  t_aebnd                   _AEBND;
+  t_aebnd                     _AEBND;
 
   //! @brief number of parameters in model
-  unsigned                  _nP;
+  unsigned                    _nP;
   //! @brief vector of parameters in DAG
-  std::vector<FFVar>        _Pvar;
+  std::vector<FFVar>          _Pvar;
+  //! @brief vector of parameter dependencies
+  std::vector<FFDep>          _Pdep;
+  //! @brief vector of parameter values
+  std::vector<double>         _Pval;
+  //! @brief vector of parameter bounds
+  std::vector<T>              _Pbnd;
 
   //! @brief number of decision variables in model after reformulation
-  unsigned                  _nX;
+  unsigned                    _nX;
   //! @brief number of original decision variables in model (excl. multipliers)
-  unsigned                  _nX0;
+  unsigned                    _nX0;
   //! @brief number of decision variables in model before reformulation
-  unsigned                  _nX1;
+  unsigned                    _nX1;
   //! @brief vector of decision variables in DAG
-  std::vector<FFVar>        _Xvar;
+  std::vector<FFVar>          _Xvar;
   //! @brief vector of decision variables dependencies
-  std::vector<FFDep>        _Xdep;
+  std::vector<FFDep>          _Xdep;
   //! @brief vector of decision variable levels (size _nX0)
-  std::vector<double>       _Xini;
+  std::vector<double>         _Xini;
   //! @brief vector of decision variable lower bounds
-  std::vector<double>       _Xlow;
+  std::vector<double>         _Xlow;
   //! @brief vector of decision variable upper bounds
-  std::vector<double>       _Xupp;
+  std::vector<double>         _Xupp;
   //! @brief vector of variable bounds
-  std::vector<T>            _Xbnd;
+  std::vector<T>              _Xbnd;
   //! @brief vector of decision variable types
-  std::vector<unsigned>     _Xtyp;
+  std::vector<unsigned>       _Xtyp;
   //! @brief subset of variables in linear expressions
-  std::set<unsigned>        _Xlin;
+  std::set<unsigned>          _Xlin;
   //! @brief subset of variables in quadratic expressions
-  std::set<unsigned>        _Xquad;
+  std::set<unsigned>          _Xquad;
   //! @brief subset of variables in polynomial expressions
-  std::set<unsigned>        _Xpol;
+  std::set<unsigned>          _Xpol;
   //! @brief subset of variables in general expressions
-  std::set<unsigned>        _Xgal;
+  std::set<unsigned>          _Xgal;
   //! @brief objective variable
-  FFVar                     _Xobj;
-  //! @brief Map of lifted expressions in terms of original variables
+  //FFVar                     _Xobj;
+  //! @brief Map of lifted variables and corresponding expressions in terms of original variables
   std::map< unsigned, FFVar > _Xlift;
-  //! @brief Map of eliminated variables from original variables
-  std::set< unsigned >      _Xelim;
+  //! @brief Map of eliminated variables and corresponding expressions in terms of original variables
+  std::map< unsigned, FFVar > _Xelim;
+  //! @brief Set of reduced-space variables (complement to _Xelim)
+  std::set< unsigned >        _Xred;
 
   //! @brief number of functions (objective and constraints) in model
-  unsigned                  _nF;
+  unsigned                    _nF;
   //! @brief vector of functions in DAG
-  std::vector<FFVar>        _Fvar;  
+  std::vector<FFVar>          _Fvar;  
   //! @brief vector of functions dependencies
-  std::vector<FFDep>        _Fdep;
+  std::vector<FFDep>          _Fdep;
   //! @brief vector of function lower bounds
-  std::vector<double>       _Flow;
+  std::vector<double>         _Flow;
   //! @brief vector of function upper bounds
-  std::vector<double>       _Fupp;
+  std::vector<double>         _Fupp;
   //! @brief vector of function bounds
-  std::vector<T>            _Fbnd;
+  std::vector<T>              _Fbnd;
   //! @brief vector of function subgraphs
-  std::vector<FFSubgraph>   _Fops;
+  std::vector<FFSubgraph>     _Fops;
   //! @brief all function subgraphs
-  FFSubgraph                _Fallops;
+  FFSubgraph                  _Fallops;
   //! @brief subset of linear functions
-  std::set<unsigned>        _Flin;
+  std::set<unsigned>          _Flin;
   //! @brief subset of quadratic functions
-  std::set<unsigned>        _Fquad;
+  std::set<unsigned>          _Fquad;
   //! @brief subset of polynomial functions
-  std::set<unsigned>        _Fpol;
+  std::set<unsigned>          _Fpol;
   //! @brief subset of general functions
-  std::set<unsigned>        _Fgal;
+  std::set<unsigned>          _Fgal;
   //! @brief subset of nonlinear functions
-  std::set<unsigned>        _Fnlin;
+  std::set<unsigned>          _Fnlin;
   //! @brief subset of equality-constrained functions
-  std::set<unsigned>        _Fctreq;
+  std::set<unsigned>          _Fctreq;
+  //! @brief functions whose quadratic forms are in _SQenv, in the order of _SQenv.MatFct()
+  std::set<unsigned>          _Fsquad;
   
   //! @brief Interval representation of 'unbounded' variables
-  T                         _IINF;
+  T                           _IINF;
   //! @brief Storage vector for constraint propagation in interval arithmetic
-  std::vector<T>            _CPbnd;
+  std::vector<T>              _CPbnd;
   //! @brief Storage vector for interval arithmetic
-  std::vector<T>            _Iwk;
+  std::vector<T>              _Iwk;
   //! @brief Storage vector for real arithmetic
-  std::vector<double>       _dwk;
+  std::vector<double>         _dwk;
 
   //! @brief Worst dependence type in participating expressions
-  FFDep::TYPE               _pbclass;
+  FFDep::TYPE                 _pbclass;
   //! @brief Flag for setup function
-  bool                      _issetup;
+  bool                        _issetup;
   //! @brief Flag for MIP problem
-  bool                      _ismip;
+  bool                        _ismip;
   //! @brief Flag indicating subgraphs needing updating
-  bool                      _sgupdt;
+  bool                        _sgupdt;
   //! @brief Direction of optimization (-1: MIN, 0: FEAS; 1: MAX)
-  int                       _objsense;
+  int                         _objsense;
 
   //! @brief independent indices in elimination
-  std::vector<unsigned>     _ndxIndep;
+  std::vector<unsigned>       _ndxIndep;
   //! @brief dependent and constraint indices in elimination
   std::vector<std::pair<unsigned,unsigned>> _ndxDep;
   //! @brief Storage vector for independent variables in elimination
-  std::vector<T>            _bndIndep;
+  std::vector<T>              _bndIndep;
   //! @brief Storage vector for dependent variables in elimination
-  std::vector<T>            _bndDep;
+  std::vector<T>              _bndDep;
   
   //! @brief Storage vector for polynomial variables in flattening
-  std::vector<t_ffpoly>     _SPXvar;
+  std::vector<t_ffpoly>       _SPXvar;
   //! @brief Storage vector for polynomial functions in flattening
-  std::vector<t_ffpoly>     _SPFvar;
+  std::vector<t_ffpoly>       _SPFvar;
+  //! @brief Status of the triangular system in _AEBND after the last search for invertible constraints
+  typename t_aebnd::STATUS    _AEstat;
 
 public:
 
   //! @brief Constructor
   MINLPREF
     ()
-    : _dag(nullptr), _nX(0), _nX0(0), _nX1(0), _nF(0), _issetup(false)
+    : _dag( nullptr ),
+      _nP( 0 ),
+      _nX( 0 ),
+      _nX0( 0 ),
+      _nX1( 0 ),
+      _nF( 0 ),
+      _issetup( false ),
+      _AEstat( t_aebnd::FAILURE )
     {}
 
   //! @brief Destructor
   virtual ~MINLPREF
     ()
-    { delete _dag; }
+    {
+      // Release the MIP solvers (e.g. their licence) of the reformulation environments first
+      _SEenv.release_mip();
+      _SQenv.release_mip();
+      _SRenv.release_mip();
+      delete _dag;
+    }
+
+  //! @brief Deep-copy current reformulated MINLP state from another MINLPREF
+  void deep_copy_from
+    ( MINLPREF<T> const& src, std::ostream& os=std::cout );
 
   //! @brief MINLPREF options
   struct Options
   {
-    //! @brief Constructor
-    Options():
-      CPMAX(20), CPTHRES(1e-10),
-      DISCRELIM(false), INVBNDGS(false), INVKEEPLIN(false), REDELIM(false),
-      QUADOPTIM(false), PSDQUADCUTS(0), DCQUADCUTS(false), 
-      NCOCUTS(false), NCOADIFF(FSA), TIMELIMIT(6e2), DISPLEVEL(1),
-      SELIM(), SLIFT(), SQUAD(), SRED(), AEBND()
-      { SLIFT.LIFTDIV          = 0;
+    //! @brief Reset options
+    void reset
+      ()
+      {
+        CPMAX                  = 20;
+        CPTHRES                = 1e-10;
+
+        NCOCUTS                = false;
+        NCOADIFF               = FSA;
+
+        TIMELIMIT              = 6e2;
+        DISPLEVEL              = 1;
+
+        ELIMDISCR              = false;
+        ELIMGSBND              = false;
+        ELIMLINCTR             = false;
+        ELIMLINPREF            = true;
+        ELIMVARKEEP.clear();
+        SELIM.reset();
+        SELIM.MIPSLV.DISPLEVEL = 0;
+        SELIM.MIPSLV.TIMELIMIT = TIMELIMIT;
+        OPELIM.reset();
+
+        SLIFT.reset();
+        SLIFT.LIFTDIV          = 0;
         SLIFT.LIFTIPOW         = 0;
         SLIFT.KEEPFACT         = 1;
-        SELIM.MIPDISPLEVEL     = 0;
-        SELIM.MIPTIMELIMIT     = TIMELIMIT;
+
+        QUADOPTIM              = false;
+        PSDQUADCUTS            = 0;
+        DCQUADCUTS             = false;
+        DCQUADTOL              = 1e-12;
+        DCQUADMAXRATIO         = 1e1;
+        SQUAD.reset();
         SQUAD.BASIS            = t_quad::Options::MONOM;
         SQUAD.ORDER            = t_quad::Options::INC;
         SQUAD.REDUC            = 0;
-        SQUAD.MIPDISPLEVEL     = 0;
-        SQUAD.MIPTIMELIMIT     = TIMELIMIT;
+        SQUAD.MIPSLV.DISPLEVEL = 0;
+        SQUAD.MIPSLV.TIMELIMIT = TIMELIMIT;
+
+        REDELIM                = false;
+        REDDIVCHK              = true;
+        SRED.reset();
         SRED.ORDER             = 1;
         SRED.DISPLEVEL         = 0;
-        SRED.MIPDISPLEVEL      = 0;
-        SRED.MIPTIMELIMIT      = TIMELIMIT;
+        SRED.MIPSLV.DISPLEVEL  = 0;
+        SRED.MIPSLV.TIMELIMIT  = TIMELIMIT;
+
+        AEBND                  = typename t_aebnd::Options();
         AEBND.BOUNDER          = t_aebnd::Options::ALGORITHM::GS;
         AEBND.BLKDEC           = t_aebnd::Options::DECOMPOSITION::RECUR;
-        AEBND.DISPLEVEL        = 0; }
+        AEBND.DISPLEVEL        = 0;
+      }
+
+    //! @brief Constructor
+    Options()
+      { reset(); }
+
     //! @brief Assignment operator
-    Options& operator= ( Options const& opt ){
+    Options& operator=
+      ( Options const& opt )
+      {
         CPMAX         = opt.CPMAX;
         CPTHRES       = opt.CPTHRES;
-        DISCRELIM     = opt.DISCRELIM;
-        INVBNDGS      = opt.INVBNDGS;
-        INVKEEPLIN    = opt.INVKEEPLIN;
+        ELIMDISCR     = opt.ELIMDISCR;
+        ELIMLINCTR    = opt.ELIMLINCTR;
+        ELIMLINPREF   = opt.ELIMLINPREF;
+        ELIMGSBND     = opt.ELIMGSBND;
+        ELIMVARKEEP   = opt.ELIMVARKEEP;
         REDELIM       = opt.REDELIM;
+        REDDIVCHK     = opt.REDDIVCHK;
 	QUADOPTIM     = opt.QUADOPTIM;
         PSDQUADCUTS   = opt.PSDQUADCUTS;
         DCQUADCUTS    = opt.DCQUADCUTS;
+        DCQUADTOL     = opt.DCQUADTOL;
+        DCQUADMAXRATIO= opt.DCQUADMAXRATIO;
         NCOCUTS       = opt.NCOCUTS;
         NCOADIFF      = opt.NCOADIFF;
         TIMELIMIT     = opt.TIMELIMIT;
         DISPLEVEL     = opt.DISPLEVEL;
         SELIM         = opt.SELIM;
+        OPELIM        = opt.OPELIM;
         SLIFT         = opt.SLIFT;
         SQUAD         = opt.SQUAD;
         SRED          = opt.SRED;
         AEBND         = opt.AEBND;
         return *this ;
       }
+
     //! @brief Sensitivity strategy
     enum SENS{
       FSA=0,      //!< Forward sensitivity analysis
       ASA         //!< Adjoint sensitivity analysis
     };
+
     //! @brief Maximum rounds of constraint propagation
     unsigned CPMAX;
     //! @brief Threshold for repeating constraint propagation (minimum relative reduction in any variable)
     double CPTHRES;
-    //! @brief Whether to exclude discrete (binary/integer) variables from the elimination search
-    bool DISCRELIM;
-    //! @brief Whether to bound eliminated variables and check invertibility using interval Gauss-Siedel method
-    bool INVBNDGS;
-    //! @brief Whether to keep auxiliary linear variables for enforcing eliminated variable bounds
-    bool INVKEEPLIN;
+    //! @brief Whether to include discrete (binary/integer) variables in elimination search
+    bool ELIMDISCR;
+    //! @brief Whether to include linear constraints in reduced-space subexpressions
+    bool ELIMLINCTR;
+    //! @brief Whether to prefer, among the eliminations of as many variables, the variables that participate linearly in all the functions of the model (objective and constraints), and their elimination through linear equality constraints. The eliminations are selected by a single MIP (see mc::SElimEnv) that maximizes the number of variables eliminated first; the preference only decides between selections of the same size, through a variable weight slightly below one for a variable that is nonlinear in some function and a small penalty for each nonlinear equality constraint used. A linear substitution leaves the nonlinear terms of the model as they are, whereas a variable that enters nonlinear terms is replaced there by an expression in several variables, and a variable eliminated through a nonlinear constraint brings nonlinear terms wherever it appears; both weaken the relaxations of a reduced-space search and add variables to branch on. Without this preference, the choice among selections of the same size is left to the MIP solver and may differ from one solver to another
+    bool ELIMLINPREF;
+    //! @brief Whether to bound eliminated variables and check invertibility using interval Gauss-Siedel method. A variable is eliminated only if its inverted constraint has a unique solution over the variable ranges; this refuses the inverses that are not unique, and those through a divider whose range contains zero (e.g. p = (3A+B)/(Px+Py) with Px, Py >= 0), which would lose the points where the divider vanishes and whose relaxation fails in every box that holds them
+    bool ELIMGSBND;
+    //! @brief Set of DAG variable names to exclude from elimination
+    std::set<std::string> ELIMVARKEEP;
     //! @brief Whether to eliminate monomials through exact linearization from reduction constraints
     bool REDELIM;
+    //! @brief Whether to exclude the variables whose range contains zero from the dividers in the search for reduction constraints, when divisions are enabled with SRED.NODIV false. A reduction constraint obtained with a division is only implied by the constraints where the divider does not vanish; without this check, the solutions where a divider is zero may be lost. The range of a variable is given by its bounds, tightened by the last bound propagation if any
+    bool REDDIVCHK;
     //! @brief Whether to minimize the number of auxiliary variables in quadratisation using MIP
     bool QUADOPTIM;
     //! @brief Whether to add PSD cuts within quadratisation (0: none; 1: 2-by-2; >1: 3-by-3)
     unsigned PSDQUADCUTS;
-    //! @brief Whether to add DC cuts within quadratisation
+    //! @brief Whether to add DC cuts within quadratisation, from the eigenvalue decomposition of the quadratic forms
     bool DCQUADCUTS;
+    //! @brief Relative tolerance on the eigenvalues in the DC cuts: an eigen-term whose eigenvalue is smaller in magnitude than this tolerance times the largest eigenvalue magnitude of its quadratic form is not given an auxiliary variable and cuts for its square; the range of the term goes into the right-hand side of the DC cut instead, which remains valid. All the eigen-terms are kept with 0
+    double DCQUADTOL;
+    //! @brief Maximal width of the terms of the DC cuts relative to the quadratic form: a quadratic form gets no DC cuts if one of its retained eigen-terms, its eigenvalue times its square, varies over a range wider than this ratio times the range of the form. Such a decomposition cancels out widely varying terms: its cuts are hardly tighter than the bounds of the form, while their auxiliary variables, with ranges up to the square of those of the monomials, make the relaxation badly scaled. No limit with BASE_OPT::INF
+    double DCQUADMAXRATIO;
     //! @brief Whether to add NCO cuts
     bool NCOCUTS;
     //! @brief NCO method
@@ -405,6 +483,8 @@ public:
     int DISPLEVEL;
     //! @brief SElimEnv options for variable elimination
     typename t_elim::Options SELIM;
+    //! @brief FFDAGEXT options for reduced-space relaxation
+    typename t_dagext::Options OPELIM;
     //! @brief SLiftEnv options for expression lifting
     typename t_lift::Options SLIFT;
     //! @brief SQuad options for quadratization of sparse polynomial expressions
@@ -413,6 +493,7 @@ public:
     typename t_red::Options  SRED;
     //! @brief AEBND options for implicit equation bounds
     typename t_aebnd::Options AEBND;
+
     //! @brief Display
     void display
       ( std::ostream&out=std::cout ) const;
@@ -426,6 +507,7 @@ public:
     enum TYPE{
       MULTOBJ=1,	//!< Optimization problem may not have more than one objective functions
       SETUP,		//!< Incomplete setup before a solve
+      PARAM,	        //!< Undefined parameter values
       INTERN=-33	//!< Internal error
     };
     //! @brief Constructor for error <a>ierr</a>
@@ -439,6 +521,8 @@ public:
         return "MINLPREF::Exceptions  Model with multiple objectives not allowed";
       case SETUP:
         return "MINLPREF::Exceptions  Incomplete setup before a solve";
+      case PARAM:
+        return "MINLPREF::Exceptions  Undefined parameter values";
       case INTERN: default:
         return "MINLPREF::Exceptions  Internal error";
       }
@@ -457,31 +541,64 @@ public:
     const
     { return _pbclass; }
 
+  //! @brief Whether the functions of the reformulated model hold an mc::FFDAGEXT operation: in the model as it was given, or after eliminate_invertible_constraints, which holds the functions of the reduced model in one. The relaxation of such an operation depends on the ranges of its operands only: breakpoints do not refine it
+  bool contains_dagext
+    ()
+    const
+    { if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+      for( auto const& Op : _dag->subgraph( _Fvar ).l_op )
+        if( Op->type == FFOp::EXTERN && dynamic_cast<t_dagext const*>( Op ) ) return true;
+      return false; }
+
   //! @brief Get pointer to DAG
   FFGraph* dag
     ()
     const
     { return _dag; }
 
-  //! @brief Get vector of DAG variables
+  //! @brief Get vector of all variables
   std::vector<FFVar> const& variables
     ()
     const
     { return _Xvar; }
 
-  //! @brief Get vector of DAG variables
+  //! @brief Get map of lifted variables
   std::map<unsigned,FFVar> const& lifted_variables
     ()
     const
     { return _Xlift; }
 
-  //! @brief Get vector of DAG functions
+  //! @brief Get set of eliminated variables
+  std::map<unsigned,FFVar> const& eliminated_variables
+    ()
+    const
+    { return _Xelim; }
+
+  //! @brief Get set of reduced-space variables: the variables that remain after eliminate_invertible_constraints (complement of the eliminated variables); empty before an elimination
+  std::set<unsigned> const& reduced_variables
+    ()
+    const
+    { return _Xred; }
+
+  //! @brief Get the invertible constraints selected by the last call of eliminate_invertible_constraints: pairs of a variable and of the function through which it can be eliminated (indices in the variables and in the functions at that call), in the order of elimination. With options.ELIMGSBND, an elimination whose inverse is not proven unique is refused afterwards: the variables eliminated are those of eliminated_variables
+  std::vector<std::pair<unsigned,unsigned>> const& invertible_constraints
+    ()
+    const
+    { return _ndxDep; }
+
+  //! @brief Get vector of all functions
   std::vector<FFVar> const& functions
     ()
     const
     { return _Fvar; }
 
-  //! @brief Get vector of variable bounds
+  //! @brief Get vector of parameters in the DAG of the reformulated model, which the functions and the expressions of the lifted variables may depend on
+  std::vector<FFVar> const& parameters
+    ()
+    const
+    { return _Pvar; }
+
+  //! @brief Get vector of initial variable values
   std::vector<double> const& variable_initials
     ()
     const
@@ -490,6 +607,10 @@ public:
   //! @brief Update variable initial values
   //bool update_initials
   //  ( double const* Xini, std::ostream& os );
+
+  //! @brief Update constant parameter values in model
+  void update_parameters
+    ( double const* Pval );
 
   //! @brief Get vector of variable bounds
   std::vector<T> const& variable_bounds
@@ -503,21 +624,45 @@ public:
     const
     { return _Fbnd; }
 
+  //! @brief Get the lower end of the range each function is constrained to: -BASE_OPT::INF for the objective (function 0) and for a constraint without lower end
+  std::vector<double> const& function_range_lower
+    ()
+    const
+    { return _Flow; }
+
+  //! @brief Get the upper end of the range each function is constrained to: BASE_OPT::INF for the objective (function 0) and for a constraint without upper end
+  std::vector<double> const& function_range_upper
+    ()
+    const
+    { return _Fupp; }
+
+  //! @brief Widen the range each constraint function is held in by <a>tol</a> at each finite end (the objective, function 0, is left alone). An equality so widened is no longer used as one, e.g. for elimination or reduction constraints: widen after these
+  void widen_function_ranges
+    ( double const& tol )
+    {
+      for( unsigned j=1; j<_nF; j++ ){
+        if( _Flow[j] > -0.999*BASE_OPT::INF ) _Flow[j] -= tol;
+        if( _Fupp[j] <  0.999*BASE_OPT::INF ) _Fupp[j] += tol;
+        if( j < _Fbnd.size() ) _Fbnd[j] = T( _Flow[j], _Fupp[j] );
+      }
+      _sgupdt = true;
+    }
+
   //! @brief Update variable and function bounds
   bool update_bounds
-    ( T const* X=nullptr, double const* Finc=nullptr, bool const resetbnd=true,
-      std::ostream& os=std::cout );
+    ( T const* X=nullptr, double const* Pval=nullptr, double const* Finc=nullptr,
+      bool const resetbnd=true, std::ostream& os=std::cout );
 
   //! @brief Propagate bounds, starting with variable subdomain <a>X</a>, for the incumbent value <a>Finc</a>, and using the options specified in <a>MINLPREF::Options::CPMAX</a> and <a>MINLPREF::Options::CPTHRES</a> -- returns updated variable bounds <a>X</a>
   bool propagate_bounds
-    ( T const* X=nullptr, double const* Finc=nullptr, const bool resetbnd=true,
-      std::ostream& os=std::cout );
+    ( T const* X=nullptr, double const* Pval=nullptr, double const* Finc=nullptr,
+      const bool resetbnd=true, std::ostream& os=std::cout );
 
   //! @brief Lift polynomial subexpressions in cost and constraints
   bool lift_polynomial_subexpressions
     ( bool const add2dag, std::ostream& os=std::cout );
 
-  //! @brief Flatten linear cost and constraint functions
+  //! @brief Flatten linear cost and constraint functions. In this and the next two methods, parameters are treated like coefficients: a function is expanded in the variables, with coefficients that are polynomials in the parameters. A function that is not polynomial in the parameters is left as it is. Returns false if no function was flattened
   bool flatten_linear_functions
     ( bool const add2dag );
 
@@ -529,15 +674,15 @@ public:
   bool flatten_polynomial_functions
     ( bool const add2dag );
 
-  //! @brief Quadratize polynomial subexpressions in cost and constraints
+  //! @brief Quadratize polynomial subexpressions in cost and constraints. Parameters are treated like coefficients (see mc::SQuad::set_parameter): they give rise to no auxiliary variable, and the quadratic reformulation holds for all their values. A function that is not polynomial in the parameters is left as it is
   bool quadratize_polynomial_functions
     ( bool const add2dag, std::ostream& os=std::cout );
 
-  //! @brief Append reduction polynomial constraints
+  //! @brief Append reduction polynomial constraints. Parameters are treated like coefficients (see mc::SRed::set_parameter): the reduction constraints hold for all their values and may have coefficients that depend on them
   bool append_reduction_constraints
     ( bool const add2dag, std::ostream& os=std::cout );
 
-  //! @brief Eliminate variables from invertible equality constraints
+  //! @brief Detect and eliminate variables from invertible equality constraints. Without <a>add2dag</a>, the eliminations are only searched for (see invertible_constraints) and the model is unchanged. Returns false if no invertible constraint is found or, with <a>add2dag</a>, if no variable is eliminated, in which case the model is unchanged too
   bool eliminate_invertible_constraints
     ( bool const add2dag, std::ostream& os=std::cout );
 
@@ -569,6 +714,34 @@ protected:
 
   //! @brief Time point to enable TIMELIMIT option
   std::chrono::time_point<std::chrono::system_clock> _tstart;
+
+  //! @brief Key of parameter <a>ip</a> in the polynomials in indexed variables passed to the quadratization, where the variables have their index in _Xvar: counted down from the largest index, so that it never collides with a variable added later
+  static unsigned _parkey
+    ( unsigned const ip )
+    { return std::numeric_limits<unsigned>::max() - ip; }
+
+  //! @brief DAG expression of the parameter monomial <a>parmon</a> of a quadratic form (see mc::SQuad::ParFct), in the keys of _parkey
+  FFVar _parmon_expr
+    ( t_mon const& parmon )
+    const
+    {
+      FFVar expr( 1e0 );
+      for( auto const& [key,ord] : parmon.expr )
+        expr *= pow( _Pvar.at( std::numeric_limits<unsigned>::max() - key ), (int)ord );
+      return expr;
+    }
+
+  //! @brief Value of the parameter monomial <a>parmon</a> of a quadratic form at the current parameter values
+  double _parmon_value
+    ( t_mon const& parmon )
+    const
+    {
+      if( parmon.tord && _Pval.size() != _nP ) throw Exceptions( Exceptions::PARAM );
+      double val = 1e0;
+      for( auto const& [key,ord] : parmon.expr )
+        val *= std::pow( _Pval.at( std::numeric_limits<unsigned>::max() - key ), (int)ord );
+      return val;
+    }
 
 private:
 
@@ -605,9 +778,9 @@ private:
   void _set_subgraph
     ( std::ostream& os = std::cout );
 
-  //! @brief Flatten subset of functions in DAG
+  //! @brief Flatten subset of functions in DAG: the functions <a>Fndx</a> are expanded as sparse polynomials in the variables and the parameters (_SPFvar), where the parameters end up in the coefficients, and substituted in the DAG if <a>add2dag</a>. A function that is not polynomial, e.g. in the parameters, is left as it is. Returns false if no function could be flattened; the functions flattened are returned in <a>Fdone</a> if given
   bool _flatten_functions
-    ( std::set<unsigned> const& Fndx, bool const add2dag );
+    ( std::set<unsigned> const& Fndx, bool const add2dag, std::set<unsigned>* Fdone=nullptr );
 
   //! @brief Create DAG variable for given sparse polynomial
   FFVar _insert_ffpol
@@ -634,6 +807,20 @@ private:
     ( t_mon const& mon, int const BASIS )
     const;
 
+  //! @brief Create DAG expression of given high-order monomial
+  FFVar const* _insert_monexpr
+    ( t_mon const& mon, int const BASIS )
+    const;
+
+  //! @brief Terms of a quadratic form in DAG variables: coefficients by pair of variables (the second one void in a linear term)
+  typedef std::map< std::pair<FFVar::pt_idVar,FFVar::pt_idVar>, double > t_quadterms;
+
+  //! @brief Terms <a>terms</a> and constant <a>cst</a> of the quadratic form <a>quad</a> once its monomials are replaced by the DAG variables in <a>mapmon</a>, without the terms that cancel out -- returns false if a monomial is not in <a>mapmon</a>
+  bool _terms_quad
+    ( t_quad::map_SQuad const& quad, std::map< t_mon, FFVar, lt_mon > const& mapmon,
+      t_quadterms& terms, double& cst )
+    const;
+
   //! @brief Search for invertible equality constraints and form correspond triangular constraint subsystem
   void _search_invertible_constraints
     ( std::ostream& os );
@@ -646,12 +833,139 @@ private:
   unsigned _search_reduction_constraints
     ( std::set<unsigned> Ftpol, std::ostream& os );
 
-  //! @brief Private methods to block default compiler methods
+  //! @brief Erase the functions with indices in <a>Fndx</a> (and their bounds), and update the
+  //!        indices of quadratized functions accordingly
+  void _erase_functions
+    ( std::set<unsigned> const& Fndx );
+
+protected:
+
+  //! @brief Values of all variables (size _nX) at the point <a>X</a> of the original variables
+  //!        (size _nX0), with the lifted variables computed from their expressions, the NCO
+  //!        multipliers at zero, and the parameter values <a>P</a> if any; a lifted variable whose
+  //!        expression cannot be evaluated at <a>X</a> is set to NaN
+  std::vector<double> _lifted_values
+    ( double const* X, double const* P=nullptr );
+
+private:
+
+  //! @brief Copy construction/assignment intentionally disabled; use deep_copy_from()
   MINLPREF
     ( MINLPREF<T> const& );
   MINLPREF<T>& operator=
     ( MINLPREF<T> const& );
 };
+
+template <typename T>
+inline void
+MINLPREF<T>::deep_copy_from
+( MINLPREF<T> const& src, std::ostream& os )
+{
+  if( this == &src ) return;
+  if( !src._issetup ) throw Exceptions( Exceptions::SETUP );
+  
+  options = src.options;
+
+  // Original model specification (non-owning DAG pointer copied as-is)
+  BASE_NLP::set( src );
+  ModelReader::_varini = src.ModelReader::_varini;
+
+  // Reset transient reformulation environments/caches
+  _SEenv = t_elim();
+  _SLenv = t_lift();
+  _SQenv = src._SQenv; // copy of the quadratic forms, used by MINLPBND for DRLQ relaxations
+  _SRenv = t_red();
+  //_AEBND = t_aebnd();
+  _SPXvar.clear();
+  _SPFvar.clear();
+
+  delete _dag;
+  _dag = nullptr;
+
+  _nP       = src._nP;
+  _nX       = src._nX;
+  _nX0      = src._nX0;
+  _nX1      = src._nX1;
+  _nF       = src._nF;
+  _Pval     = src._Pval;
+  _Pbnd     = src._Pbnd;
+  _Xini     = src._Xini;
+  _Xlow     = src._Xlow;
+  _Xupp     = src._Xupp;
+  _Xbnd     = src._Xbnd;
+  _Xtyp     = src._Xtyp;
+  _Xred     = src._Xred;
+  _Flow     = src._Flow;
+  _Fupp     = src._Fupp;
+  _Fbnd     = src._Fbnd;
+  _IINF     = src._IINF;
+  _CPbnd    = src._CPbnd;
+  _Iwk      = src._Iwk;
+  _dwk      = src._dwk;
+  _pbclass  = src._pbclass;
+  _issetup  = src._issetup;
+  _ismip    = src._ismip;
+  _sgupdt   = true;
+  _objsense = src._objsense;
+  _ndxIndep = src._ndxIndep;
+  _ndxDep   = src._ndxDep;
+  _bndIndep = src._bndIndep;
+  _bndDep   = src._bndDep;
+  _tstart   = src._tstart;
+  _AEstat   = src._AEstat;
+
+  _Pvar.clear();
+  _Xvar.clear();
+  _Fvar.clear();
+  _Pdep.clear();
+  _Xdep.clear();
+  _Fdep.clear();
+  _Fops.clear();
+  _Fallops = FFSubgraph();
+  _Xlift.clear();
+  _Xelim.clear();
+  _Xlin.clear(); _Xquad.clear(); _Xpol.clear(); _Xgal.clear();
+  _Flin.clear(); _Fquad.clear(); _Fpol.clear(); _Fgal.clear();
+  _Fnlin.clear(); _Fctreq.clear();
+  _Fsquad   = src._Fsquad;
+
+  if( !src._dag )
+    return;
+
+  _dag = new FFGraph;
+
+  if( _nP ){
+    _Pvar.resize( _nP );
+    _dag->insert( src._dag, _nP, src._Pvar.data(), _Pvar.data() );
+  }
+  if( _nX ){
+    _Xvar.resize( _nX );
+    _dag->insert( src._dag, _nX, src._Xvar.data(), _Xvar.data() );
+  }
+  if( _nF ){
+    _Fvar.resize( _nF );
+    _dag->insert( src._dag, _nF, src._Fvar.data(), _Fvar.data() );
+  }
+
+  for( auto const& it : src._Xlift ){
+    FFVar Fi;
+    _dag->insert( src._dag, 1, &it.second, &Fi );
+    _Xlift.insert( std::make_pair( it.first, Fi ) );
+  }
+
+  for( auto const& it : src._Xelim ){
+    FFVar Fi;
+    _dag->insert( src._dag, 1, &it.second, &Fi );
+    _Xelim.insert( std::make_pair( it.first, Fi ) );
+  }
+
+  _set_dependencies();
+  _set_variable_class();
+  _set_function_class();
+  _set_subgraph( os );
+  
+  _issetup = true;
+}
 
 template <typename T>
 inline void
@@ -675,11 +989,7 @@ MINLPREF<T>::setup
   _nX0 = Xvar.size();
 
   // full set of variable bounds and types
-#if defined (MC__WITH_GAMS)
-  _Xini = _varini;
-#else
-  _Xini.clear();
-#endif
+  _Xini = ModelReader::_varini;
   _Xlow = _varlb;
   _Xupp = _varub;
   _Xtyp = _vartyp;
@@ -718,7 +1028,7 @@ MINLPREF<T>::setup
   _dag->insert( BASE_NLP::_dag, _nX, Xvar.data(), _Xvar.data() );
   _nF = Fvar.size(); _Fvar.resize( _nF );
   _dag->insert( BASE_NLP::_dag, _nF, Fvar.data(), _Fvar.data() );
-#ifdef MC__MINLPREF_DEBUG  
+#ifdef CANON__MINLPREF_DEBUG  
   _dag->output( _dag->subgraph( 1, _Fvar.data() ), " objective" );
 #endif
 
@@ -729,9 +1039,14 @@ MINLPREF<T>::setup
   for( unsigned i=0; i<_nF; i++ ) _Fbnd[i] = T( _Flow[i], _Fupp[i] );
 
   // Identify variable and function sets and create subgraphs
-  _Xobj.set( _dag );
+  //_Xobj.set( _dag );
   _Xlift.clear();
   _Xelim.clear();
+  _Xred.clear();
+  _ndxDep.clear();
+  _ndxIndep.clear();
+  _Fsquad.clear();
+  _SQenv.reset();
   _set_dependencies();
   _set_variable_class();
   _set_function_class();
@@ -740,6 +1055,7 @@ MINLPREF<T>::setup
   //stats.reset();
   _issetup = true;
   if( options.DISPLEVEL ) _display_model( os );
+  //std::cout << *_dag;
 }
 
 template <typename T>
@@ -784,7 +1100,7 @@ MINLPREF<T>::_set_optimality_cuts
   // finally, Fritz-John cuts
   for( unsigned i=0; i<std::get<0>(_nco).size(); ++i ){
     Fvar.push_back( std::get<1>(_nco)[i] );
-#ifdef MC__MINLPREF_DEBUG_NCOCUTS
+#ifdef CANON__MINLPREF_DEBUG_NCOCUTS
     BASE_NLP::_dag->output( BASE_NLP::_dag->subgraph( 1, &Fvar.back() ), " FOR NCO" );    
 #endif
     switch( std::get<0>(_nco)[i] ){
@@ -831,13 +1147,17 @@ inline void
 MINLPREF<T>::_set_dependencies
 ()
 {
-  _Xdep.resize( _nX );
+  if( _nP ) _Pdep.assign( _nP, 0. );
+  else      _Pdep.clear();
+  
+   _Xdep.resize( _nX );
   for( unsigned i=0; i<_nX; ++i )
     _Xdep[i].indep( _Xvar[i].id().second );
 
   _Fdep.resize( _nF );
   for( unsigned i=0; i<_nF; i++ )
-    _dag->eval( 1, &_Fvar[i], &_Fdep[i], _nX, _Xvar.data(), _Xdep.data() );
+    if( _nP ) _dag->eval( 1, &_Fvar[i], &_Fdep[i], _nX, _Xvar.data(), _Xdep.data(), _nP, _Pvar.data(), _Pdep.data() );
+    else      _dag->eval( 1, &_Fvar[i], &_Fdep[i], _nX, _Xvar.data(), _Xdep.data() );
 }
 
 template <typename T>
@@ -848,7 +1168,7 @@ MINLPREF<T>::_set_variable_class
   FFDep Fworst( 0. );
   for( auto const& dep : _Fdep )
     Fworst += dep;
-#ifdef MC__MINLPREF_DEBUG
+#ifdef CANON__MINLPREF_DEBUG
   std::cout << "DEPS <- " << Fworst << std::endl;
 #endif
 
@@ -904,7 +1224,7 @@ MINLPREF<T>::_set_subgraph
 ( std::ostream& os )
 {
   if( !_sgupdt ) return;
-  if( options.DISPLEVEL )
+  if( options.DISPLEVEL > 1 )
     os << "# GENERATING EXPRESSION TREES" << std::endl;
 
   _Fops.clear();
@@ -913,7 +1233,7 @@ MINLPREF<T>::_set_subgraph
   for( auto const& [i,Fi] : _Xlift )
     _Fops.push_back( _dag->subgraph( 1, &Fi ) );
   _Fallops = _dag->subgraph( _nF, _Fvar.data() );
-#ifdef MC__MINLPREF_DEBUG  
+#ifdef CANON__MINLPREF_DEBUG  
   _dag->output( _Fallops, " FOR ALL FUNCTIONS" );    
 #endif
   _sgupdt = false;
@@ -934,7 +1254,7 @@ MINLPREF<T>::lift_polynomial_subexpressions
   _SLenv.options = options.SLIFT;
   if( options.DISPLEVEL )
     os << "# LIFTING POLYNOMIAL SUBEXPRESSIONS" << std::endl;
-#ifdef MC__MINLPREF_DEBUG_LIFT
+#ifdef CANON__MINLPREF_DEBUG_LIFT
     std::cout << std::endl << _Fnlin.size() << " NONLINEAR CONSTRAINT" << (_Fnlin.size()>1?"S:":":") << std::endl;
     auto sgExpr = _dag->subgraph( _Fnlin, _Fvar.data() );
     std::vector<double> Xval( _Xvar.size(), 0.5 ), Fval( _Fvar.size() );
@@ -949,7 +1269,7 @@ MINLPREF<T>::lift_polynomial_subexpressions
 #endif
   _SLenv.process( _Fnlin, _Fvar.data(), true );
   //_SLenv.process( _Fgal, _Fvar.data(), true );
-#ifdef MC__MINLPREF_DEBUG_LIFT
+#ifdef CANON__MINLPREF_DEBUG_LIFT
   { std::cout << _SLenv << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
 #endif
   if( !add2dag ) return true;
@@ -971,11 +1291,10 @@ MINLPREF<T>::lift_polynomial_subexpressions
   }
   
   // append auxiliary variables
-#ifdef MC__MINLPREF_DEBUG_LIFT
-    std::cout << std::endl << _SLenv.Aux().size() << " AUXILIARY VARIABLE" << (_SLenv.Aux().size()>1?"S:":":") << std::endl;
-#endif
+  if( options.DISPLEVEL > 1 )
+    os << "# " << _SLenv.Aux().size() << " AUXILIARY VARIABLE" << (_SLenv.Aux().size()>1?"S":"") << std::endl;
   for( auto const& [pAux,pVar] : _SLenv.Aux() ){
-#ifdef MC__MINLPREF_DEBUG_LIFT
+#ifdef CANON__MINLPREF_DEBUG_LIFT
     double Xliftval;
     _dag->eval( 1, pAux, &Xliftval, _Xvar.size(), _Xvar.data(), Xval.data() );
     Xval.push_back( Xliftval );
@@ -992,22 +1311,18 @@ MINLPREF<T>::lift_polynomial_subexpressions
     //_Xbnd.push_back( T( _Xlow.back(), _Xupp.back() ) );
     _Xtyp.push_back( 0 );
   }
-#ifdef MC__MINLPREF_DEBUG_LIFT
+#ifdef CANON__MINLPREF_DEBUG_LIFT
     std::cout << std::endl << _SLenv.Dep().size() << " NONLINEAR LIFTED CONSTRAINT" << (_SLenv.Dep().size()>1?"S:":":") << std::endl;
     _dag->eval( _SLenv.Dep().size(), _SLenv.Dep().data(), Fval.data(), _Xvar.size(), _Xvar.data(), Xval.data() );
     for( unsigned i=0; i<_SLenv.Dep().size(); ++i )
       std::cout << _SLenv.Dep()[i] << " = " << Fval[i] << std::endl;
 #endif
 
-  // eliminate lifted constraints that correspond to new lifted variables
-  //std::cout << "#lifted constraints corresponding to new lifted variables: " << Frem.size() << std::endl;
-  for( auto it=Frem.rbegin(); it!=Frem.rend(); ++it ){
-    unsigned const i = it->second;
-    auto itFvar = _Fvar.begin(); std::advance( itFvar, i ); _Fvar.erase( itFvar );
-    auto itFlow = _Flow.begin(); std::advance( itFlow, i ); _Flow.erase( itFlow );
-    auto itFupp = _Fupp.begin(); std::advance( itFupp, i ); _Fupp.erase( itFupp );
-    auto itFbnd = _Fbnd.begin(); std::advance( itFbnd, i ); _Fbnd.erase( itFbnd );
-  }
+  // eliminate lifted constraints that correspond to new lifted variables -- Frem is ordered by
+  // variable, so the constraint indices are collected first and erased from the last one
+  std::set<unsigned> Ferase;
+  for( auto const& [pvar,i] : Frem ) Ferase.insert( i );
+  _erase_functions( Ferase );
 
   // append auxiliary polynomial constraints
   for( auto const& poly : _SLenv.Poly() ){
@@ -1030,7 +1345,7 @@ MINLPREF<T>::lift_polynomial_subexpressions
   assert( _Fvar.size() == _Flow.size() && _Fvar.size() == _Fupp.size() ); 
   _sgupdt = true;
   _update_model();
-  update_bounds( nullptr, nullptr, false, os );
+  update_bounds( nullptr, nullptr, nullptr, false, os );
   if( options.DISPLEVEL ) _display_model( os );
   
   return true;
@@ -1039,27 +1354,48 @@ MINLPREF<T>::lift_polynomial_subexpressions
 template <typename T>
 inline bool
 MINLPREF<T>::_flatten_functions
-( std::set<unsigned> const& Fndx, bool const add2dag )
+( std::set<unsigned> const& Fndx, bool const add2dag, std::set<unsigned>* Fdone )
 {
+  if( Fdone ) Fdone->clear();
   if( Fndx.empty() ) return false;
 
   // Create vector of all semi-algebraic expressions
-  t_poly::options.BASIS = t_poly::Options::MONOM;
+  if( t_poly::options.BASIS != t_poly::Options::MONOM ) t_poly::options.BASIS = t_poly::Options::MONOM;
   _SPXvar.resize( _nX );
   for( unsigned ix=0; ix<_nX; ix++ ){
-    auto itXvar = _dag->Vars().find( &_Xvar[ix] );
-    _SPXvar[ix].var( *itXvar ); // vector _Xvar may be resized!
+    FFVar* pXvar = _dag->find_var( _Xvar[ix] );
+    _SPXvar[ix].var( pXvar ); // vector _Xvar may be resized!
   }
+  // The parameters are polynomial variables too: a function is expanded in the variables and the
+  // parameters, and the parameters end up in the coefficients of its monomials in the variables
+  std::vector<t_ffpoly> SPPvar( _nP );
+  for( unsigned ip=0; ip<_nP; ip++ )
+    SPPvar[ip].var( _dag->find_var( _Pvar[ip] ) );
   _SPFvar.resize( _nF );
+  std::set<unsigned> Fpol = Fndx;
   try{
-    _dag->eval( Fndx, _Fvar.data(), _SPFvar.data(), _nX, _Xvar.data(), _SPXvar.data() );
+    if( _nP ) _dag->eval( Fndx, _Fvar.data(), _SPFvar.data(), _nX, _Xvar.data(), _SPXvar.data(), _nP, _Pvar.data(), SPPvar.data() );
+    else      _dag->eval( Fndx, _Fvar.data(), _SPFvar.data(), _nX, _Xvar.data(), _SPXvar.data() );
   }
   catch(...){
-    // Exception caught in case of non-polynomial term
-    return false;
+    // Exception caught in case of non-polynomial term, e.g. in the parameters: the functions are
+    // then expanded one at a time, and those that are not polynomial are left as they are
+    Fpol.clear();
+    for( unsigned const& i : Fndx ){
+      try{
+        if( _nP ) _dag->eval( 1, &_Fvar[i], &_SPFvar[i], _nX, _Xvar.data(), _SPXvar.data(), _nP, _Pvar.data(), SPPvar.data() );
+        else      _dag->eval( 1, &_Fvar[i], &_SPFvar[i], _nX, _Xvar.data(), _SPXvar.data() );
+        Fpol.insert( i );
+      }
+      catch(...){
+        continue;
+      }
+    }
+    if( Fpol.empty() ) return false;
   }
-#ifdef MC__MINLPREF_DEBUG_FLATTEN
-  for( unsigned const& i : Fndx ){
+  if( Fdone ) *Fdone = Fpol;
+#ifdef CANON__MINLPREF_DEBUG_FLATTEN
+  for( unsigned const& i : Fpol ){
     std::ostringstream ostr; ostr << " of expression F[" << i << "]";
     _dag->output( _dag->subgraph( 1, &_Fvar[i] ), ostr.str() );
     std::cout << "Polynomial expression " << i << ":\n" << _SPFvar[i];
@@ -1069,9 +1405,9 @@ MINLPREF<T>::_flatten_functions
   if( !add2dag ) return true;
   
   // Substitute flattened expressions in DAG
-  for( unsigned const& i : Fndx ){
+  for( unsigned const& i : Fpol ){
     _Fvar[i] = _SLenv.insert_dag( _SPFvar[i] );
-#ifdef MC__MINLPREF_DEBUG_LIFT
+#ifdef CANON__MINLPREF_DEBUG_LIFT
     std::ostringstream ostr; ostr << " of flattened expression F[" << i << "]";
     _dag->output( _dag->subgraph( 1, &_Fvar[i] ), ostr.str() );
 #endif
@@ -1119,15 +1455,23 @@ MINLPREF<T>::quadratize_polynomial_functions
   _tstart = stats.start();
   _update_options(); // virtual function
     
-  // Flatten quadratic and polynomial expressions
-  std::set<unsigned> Ftpol = _Fpol;
-  Ftpol.insert( _Fquad.cbegin(), _Fquad.cend() );
-  if( !_flatten_functions( Ftpol, false ) ) return false;
+  // Flatten quadratic and polynomial expressions -- those that are not polynomial, e.g. in the
+  // parameters, are left as they are
+  std::set<unsigned> Fall = _Fpol, Ftpol;
+  Fall.insert( _Fquad.cbegin(), _Fquad.cend() );
+  if( !_flatten_functions( Fall, false, &Ftpol ) ) return false;
 
-  // Transform variable indexing in quadratic and polynomial expressions
+  // Transform variable indexing in quadratic and polynomial expressions. The parameters have keys
+  // of their own, and are declared as such to the quadratization: they are part of the
+  // coefficients, so that the quadratic forms hold for all their values
   std::map<FFVar const*, unsigned, lt_FFVar> FFmatch;
   unsigned ivar = 0;
   for( auto const& var : _Xvar ) FFmatch[&var] = ivar++;
+  std::set<unsigned> Pkey;
+  for( unsigned ip=0; ip<_nP; ip++ ){
+    FFmatch[&_Pvar[ip]] = _parkey( ip );
+    Pkey.insert( _parkey( ip ) );
+  }
   unsigned ifun = 0;
   std::vector<t_poly> SPol( Ftpol.size() );
   for( unsigned const& i : Ftpol ){
@@ -1141,56 +1485,117 @@ MINLPREF<T>::quadratize_polynomial_functions
   // Apply quadratisation to polynomial expressions
   _SQenv.reset();
   _SQenv.options = options.SQUAD;
+  _SQenv.set_parameter( Pkey );
   if( options.DISPLEVEL )
     os << "# PERFORMING QUADRATIC DECOMPOSITION" << std::endl;
   _SQenv.process( SPol.size(), SPol.data(), &t_poly::mapmon, t_quad::Options::MONOM );
+  _Fsquad = Ftpol;
   if( options.QUADOPTIM ){
     if( options.DISPLEVEL )
       os << "# OPTIMIZING QUADRATIC DECOMPOSITION" << std::endl;
-    _SQenv.options.MIPTIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
+    _SQenv.options.MIPSLV.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
     _SQenv.optimize( true );
   }
-#ifdef MC__MINLPREF_DEBUG_LIFT
+#ifdef CANON__MINLPREF_DEBUG_LIFT
   double viol = _SQenv.check( SPol.size(), SPol.data(), &t_poly::mapmon, t_quad::Options::MONOM );
   std::cout << "violation: " << viol << std::endl << _SQenv << std::endl;
   {std::cout << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
 #endif
   if( !add2dag ) return true;
 
+  // Lifted variables by expression: a monomial that a lifted variable already stands for, e.g. a
+  // product lifted by lift_polynomial_subexpressions, is not lifted a second time
+  std::map< FFVar::pt_idVar, unsigned > Xliftexpr;
+  for( auto const& [i,Fi] : _Xlift ) Xliftexpr.insert( std::make_pair( Fi.id(), i ) );
+
   // Add higher-order monomials in basis to DAG
   std::map< t_mon, FFVar, lt_mon > mapmon; 
   for( auto const& mon : _SQenv.SetMon() ){
     if( mon.tord == 1 ) mapmon[mon] = _Xvar[mon.expr.cbegin()->first];
     if( mon.tord <= 1 ) continue;
-    auto [pAux,pVar] = _insert_mon( mon, options.SQUAD.BASIS );
+    FFVar const* pAux = _insert_monexpr( mon, options.SQUAD.BASIS );
+    auto itlift = Xliftexpr.find( pAux->id() );
+    if( itlift != Xliftexpr.end() ){
+      mapmon[mon] = _Xvar[itlift->second];
+#ifdef CANON__MINLPBND_DEBUG_LIFT
+      std::cout << "Monomial " << mon.display(options.SQUAD.BASIS) << " is lifted variable " << _Xvar[itlift->second] << std::endl;
+#endif
+      continue;
+    }
+    FFVar Xmon( _dag );
+    FFVar const* pVar = _dag->find_var( Xmon );
+    Xliftexpr.insert( std::make_pair( pAux->id(), (unsigned)_Xvar.size() ) );
     _Xlift[_Xvar.size()] = *pAux; // <- stores monomial DAG expression
     _Xvar.push_back( *pVar );
     _Xlow.push_back( -BASE_OPT::INF );
     _Xupp.push_back(  BASE_OPT::INF );
     _Xtyp.push_back( 0 );
     mapmon[mon] = *pVar;
-#ifdef MC__MINLPBND_DEBUG_LIFT
+#ifdef CANON__MINLPBND_DEBUG_LIFT
     std::cout << "Lifted monomial " << *pVar << " := " << mon.display(options.SQUAD.BASIS) << std::endl;
     _dag->output( _dag->subgraph( 1, pAux ) );
 #endif
   }
 
-  // Substitute lifted quadratic expressions
-  unsigned iquad = 0;
+  // Substitute lifted quadratic expressions. A constraint that vanishes with the monomials replaced
+  // by lifted variables, e.g. the definition of a lifted product that is now a monomial of the
+  // quadratic forms and defined by a reduction cut below, is erased further down
+  // A function whose coefficients hold parameters has one quadratic form for each parameter
+  // monomial in its coefficients, at consecutive positions (see mc::SQuad::ParFct): it is the sum
+  // of these forms multiplied by their parameter monomials
+  std::map<unsigned,unsigned> Ftrivial; // function -> position among the quadratized functions
+  std::vector<t_quadterms> Feqterms;    // terms of the equality constraints f = 0
+  t_quadterms terms;
+  double cst = 0.;
+  auto const& ParFct = _SQenv.ParFct();
+  unsigned iquad = 0, ipol = 0;
   for( auto i : Ftpol ){
-    _Fvar[i] = _insert_quad( _SQenv.MatFct()[iquad++], mapmon );
-#ifdef MC__MINLPBND_DEBUG_LIFT
+    unsigned const iquad0 = iquad;
+    for( ; iquad < ParFct.size() && ParFct[iquad].first == ipol; ++iquad ){}
+    if( iquad == iquad0 ) throw Exceptions( Exceptions::INTERN );
+    if( iquad == iquad0+1 && !ParFct[iquad0].second.tord ){
+      // without parameter: a single quadratic form
+      if( i && _terms_quad( _SQenv.MatFct()[iquad0], mapmon, terms, cst ) ){
+        // (not the objective, nor a constant outside its bounds, which is left to make the model infeasible)
+        if( terms.empty() && cst >= _Flow[i] && cst <= _Fupp[i] )
+          Ftrivial[i] = ipol;
+        else if( cst == 0. && _Flow[i] == 0. && _Fupp[i] == 0. )
+          Feqterms.push_back( terms );
+      }
+      _Fvar[i] = _insert_quad( _SQenv.MatFct()[iquad0], mapmon );
+    }
+    else{
+      FFVar Fquad( 0. );
+      for( unsigned k=iquad0; k<iquad; ++k ){
+        if( ParFct[k].second.tord ) Fquad += _parmon_expr( ParFct[k].second ) * _insert_quad( _SQenv.MatFct()[k], mapmon );
+        else                        Fquad += _insert_quad( _SQenv.MatFct()[k], mapmon );
+      }
+      _Fvar[i] = Fquad;
+    }
+    ++ipol;
+#ifdef CANON__MINLPBND_DEBUG_LIFT
     std::ostringstream ostr; ostr << " of lifted quadratic expression F[" << i << "]";
     _dag->output( _dag->subgraph( 1, &_Fvar[i] ), ostr.str() );
 #endif
   }
   
-  // Append reduction quadratic cuts
+  // Append reduction quadratic cuts, unless a cut vanishes or repeats an equality constraint, up to
+  // its sign (e.g. the definition of a lifted product)
   for( auto const& red : _SQenv.MatRed() ){
+    if( _terms_quad( red, mapmon, terms, cst ) && cst == 0. ){
+      if( terms.empty() ) continue;
+      t_quadterms opposite( terms );
+      for( auto& [ids,coef] : opposite ) coef = -coef;
+      bool repeated = false;
+      for( auto const& eqterms : Feqterms )
+        if( eqterms == terms || eqterms == opposite ){ repeated = true; break; }
+      if( repeated ) continue;
+      Feqterms.push_back( terms );
+    }
     _Fvar.push_back( _insert_quad( red, mapmon ) );
     _Flow.push_back( 0. );
     _Fupp.push_back( 0. );
-#ifdef MC__MINLPBND_DEBUG_LIFT
+#ifdef CANON__MINLPBND_DEBUG_LIFT
     std::ostringstream ostr; ostr << " of reduction quadratic cut";
     _dag->output( _dag->subgraph( 1, &_Fvar.back() ), ostr.str() );
 #endif
@@ -1200,22 +1605,76 @@ MINLPREF<T>::quadratize_polynomial_functions
   if( options.PSDQUADCUTS ){
     _SQenv.tighten( options.PSDQUADCUTS>1? true: false );
     for( auto const& psd : _SQenv.MatPSD() ){
+      if( _terms_quad( psd, mapmon, terms, cst ) && terms.empty() && cst >= 0. ) continue;
       _Fvar.push_back( _insert_quad( psd, mapmon ) );
       _Flow.push_back( 0. );
       _Fupp.push_back( BASE_OPT::INF );
-#ifdef MC__MINLPBND_DEBUG_LIFT
+#ifdef CANON__MINLPBND_DEBUG_LIFT
       std::ostringstream ostr; ostr << " of semi-definite quadratic cut >=0";
       _dag->output( _dag->subgraph( 1, &_Fvar.back() ), ostr.str() );
 #endif
     }
   }
 
+  // Erase the constraints that vanished, with their quadratic forms, from the last one
+  for( auto it = Ftrivial.crbegin(); it != Ftrivial.crend(); ++it ){
+    auto const& [i,pos] = *it;
+    _Fvar.erase( _Fvar.begin() + i );
+    _Flow.erase( _Flow.begin() + i );
+    _Fupp.erase( _Fupp.begin() + i );
+    if( i < _Fbnd.size() ) _Fbnd.erase( _Fbnd.begin() + i );
+    _SQenv.erase_fct( pos );
+  }
+  if( !Ftrivial.empty() ){
+    std::set<unsigned> Fsquad;
+    for( unsigned const& j : _Fsquad ){
+      if( Ftrivial.count( j ) ) continue;
+      unsigned shift = 0;
+      for( auto const& [i,pos] : Ftrivial ) if( i < j ) ++shift;
+      Fsquad.insert( j - shift );
+    }
+    _Fsquad.swap( Fsquad );
+  }
+
   // update variable and function size and type
   _sgupdt = true;
   _update_model();
-  update_bounds( nullptr, nullptr, false, os );
+  update_bounds( nullptr, nullptr, nullptr, false, os );
   if( options.DISPLEVEL ) _display_model( os );
   
+  return true;
+}
+
+template <typename T>
+inline
+bool
+MINLPREF<T>::_terms_quad
+( t_quad::map_SQuad const& quad, std::map< t_mon, FFVar, lt_mon > const& mapmon,
+  t_quadterms& terms, double& cst )
+const
+{
+  // Coefficients of the terms in the DAG variables that stand for the monomials: constant,
+  // linear (variable, void), square or bilinear (variable, variable)
+  typedef FFVar::pt_idVar t_id;
+  t_id const none( FFVar::CINT, -1 );
+  terms.clear();
+  cst = 0.;
+  for( auto const& [ijmon,coef] : quad ){
+    t_mon const* mon1 = ijmon.first;
+    t_mon const* mon2 = ijmon.second;
+    if( !mon1->tord && !mon2->tord ){ cst += coef; continue; }
+    if( !mon1->tord ) std::swap( mon1, mon2 );
+    auto it1 = mapmon.find( *mon1 );
+    if( it1 == mapmon.end() ) return false;
+    if( !mon2->tord ){ terms[ std::make_pair( it1->second.id(), none ) ] += coef; continue; }
+    auto it2 = mapmon.find( *mon2 );
+    if( it2 == mapmon.end() ) return false;
+    t_id id1 = it1->second.id(), id2 = it2->second.id();
+    if( id2 < id1 ) std::swap( id1, id2 );
+    terms[ std::make_pair( id1, id2 ) ] += coef;
+  }
+  for( auto it = terms.begin(); it != terms.end(); )
+    it = ( it->second == 0.? terms.erase( it ): std::next( it ) );
   return true;
 }
 
@@ -1227,7 +1686,9 @@ MINLPREF<T>::_insert_ffpol
 const
 {
   FFVar varpol( 0. );
+#ifdef CANON__MINLPREF_DEBUG_RED
   std::cout << "inserting: " << pol.display( pol.mapmon(), pol.options.BASIS, pol.options.DISPLEN, true ) << std::endl;
+#endif
   for( auto const& [mon,coef] : pol.mapmon() ){
     if( mon.tord ){
       auto [pAux,pVar] = _insert_ffmon( mon, pol.options.BASIS, true );
@@ -1260,18 +1721,18 @@ const
       break;
     }
   }
-#ifdef MC__MINLPBND_DEBUG_RED
+#ifdef CANON__MINLPBND_DEBUG_RED
   std::ostringstream ostr; ostr << " of lifted monomial";
   _dag->output( _dag->subgraph( 1, &Xlift ), ostr.str() );
 #endif
-  auto itXlift = _dag->Vars().find( &Xlift );
-  assert( itXlift != _dag->Vars().end() );
-  if( noaux ) return std::make_pair( *itXlift, nullptr );
+  FFVar* pXlift = _dag->find_var( Xlift );
+  assert( pXlift != nullptr );
+  if( noaux ) return std::make_pair( pXlift, nullptr );
 
   // define power monomial variable
   FFVar Xmon( _dag );
-  auto itXmon = _dag->Vars().find( &Xmon );
-  return std::make_pair( *itXlift, *itXmon );
+  FFVar* pXmon = _dag->find_var( Xmon );
+  return std::make_pair( pXlift, pXmon );
 }
 
 template <typename T>
@@ -1286,19 +1747,19 @@ const
     if( !ijmon.first->tord && !ijmon.second->tord )
       varpol += coef;
     else if( !ijmon.first->tord ){
-#ifdef MC__MINLPBND_DEBUG_LIFT
+#ifdef CANON__MINLPBND_DEBUG_LIFT
       assert( mapmon.count( *ijmon.second ) );
 #endif
       varpol += coef * mapmon[*ijmon.second];
     }
     else if( ijmon.first == ijmon.second ){
-#ifdef MC__MINLPBND_DEBUG_LIFT
+#ifdef CANON__MINLPBND_DEBUG_LIFT
       assert( mapmon.count( *ijmon.first ) );
 #endif
       varpol += coef * sqr( mapmon[*ijmon.second] );
     }
     else{
-#ifdef MC__MINLPBND_DEBUG_LIFT
+#ifdef CANON__MINLPBND_DEBUG_LIFT
       assert( mapmon.count( *ijmon.first ) && mapmon.count( *ijmon.second ) );
 #endif
       varpol += coef * ( mapmon[*ijmon.first] * mapmon[*ijmon.second] );
@@ -1311,6 +1772,23 @@ template <typename T>
 inline
 std::pair< FFVar const*, FFVar const* >
 MINLPREF<T>::_insert_mon
+( t_mon const& mon, int const BASIS )
+const
+{
+  // define power monomial expression
+  FFVar const* pXlift = _insert_monexpr( mon, BASIS );
+
+  // define power monomial variable
+  FFVar Xmon( _dag );
+  FFVar* pXmon = _dag->find_var( Xmon );
+
+  return std::make_pair( pXlift, pXmon );
+}
+
+template <typename T>
+inline
+FFVar const*
+MINLPREF<T>::_insert_monexpr
 ( t_mon const& mon, int const BASIS )
 const
 {
@@ -1328,13 +1806,7 @@ const
       break;
     }
   }
-  auto itXlift = _dag->Vars().find( &Xlift );
-
-  // define power monomial variable
-  FFVar Xmon( _dag );
-  auto itXmon = _dag->Vars().find( &Xmon );
-
-  return std::make_pair( *itXlift, *itXmon );
+  return _dag->find_var( Xlift );
 }
 
 template <typename T>
@@ -1375,11 +1847,11 @@ MINLPREF<T>::update_initials
   for( auto const& [i,Fi] : _Xlift ){
     try{
       double Xi;
-#ifdef MC__MINLPREF_DEBUG_BOUNDS
+#ifdef CANON__MINLPREF_DEBUG_BOUNDS
       _dag->output( _dag->subgraph( 1, &Fi ), " FOR LIFTED VARIABLE" );    
 #endif
       _dag->eval( _Fops.at(_nF+j), _dwk, 1, &Fi, &Xi, _nX1, _Xvar.data(), _Xini.data() );
-#ifdef MC__MINLPREF_DEBUG_INITIALS
+#ifdef CANON__MINLPREF_DEBUG_INITIALS
       std::cout << "Xini[ " << i << "] = " << Xi << std::endl;
 #endif
     }
@@ -1397,10 +1869,11 @@ MINLPREF<T>::update_initials
 template <typename T>
 inline bool
 MINLPREF<T>::update_bounds
-( T const* X, double const* Finc, bool const resetbnd, std::ostream& os )
+( T const* X, double const* Pval, double const* Finc, bool const resetbnd, std::ostream& os )
 {
   if( !_issetup ) throw Exceptions( Exceptions::SETUP );
   _update_options(); // virtual function
+  update_parameters( Pval );
 
   // Variable bounds
   unsigned const nX0 = _Xbnd.size();
@@ -1415,26 +1888,32 @@ MINLPREF<T>::update_bounds
   // Update subgraphs 
   _set_subgraph( os );
   
-  // Bound propagation for lifted variables
+  // Bound propagation for lifted variables, in increasing index order: the expression of a lifted
+  // variable may depend on other lifted variables with lower indices, whose bounds are then updated
   unsigned j=0; 
   for( auto const& [i,Fi] : _Xlift ){
+    FFSubgraph& sgi = _Fops.at(_nF+j++); // subgraph of current lifted variable
+    if( _nP && _Pbnd.size() != _nP ) continue; // parameter values not set yet
     try{
       T Xi;
-#ifdef MC__MINLPREF_DEBUG_BOUNDS
+#ifdef CANON__MINLPREF_DEBUG_BOUNDS
       _dag->output( _dag->subgraph( 1, &Fi ), " FOR LIFTED VARIABLE" );    
 #endif
-      _dag->eval( _Fops.at(_nF+j), _Iwk, 1, &Fi, &Xi, _nX1, _Xvar.data(), _Xbnd.data() );
-#ifdef MC__MINLPREF_DEBUG_BOUNDS
+      if( _nP )
+        _dag->eval( sgi, _Iwk, 1, &Fi, &Xi, _nX, _Xvar.data(), _Xbnd.data(),
+                    _nP, _Pvar.data(), _Pbnd.data() );
+      else
+        _dag->eval( sgi, _Iwk, 1, &Fi, &Xi, _nX, _Xvar.data(), _Xbnd.data() );
+#ifdef CANON__MINLPREF_DEBUG_BOUNDS
       std::cout << "Xbnd[ " << i << "] = " << _Xbnd[i] << std::endl;
       std::cout << "Xprop[ " << i << "] = " << Xi << std::endl;
 #endif
       if( !Op<T>::inter( _Xbnd[i], Xi, _Xbnd[i] ) ) return false;
     }
     catch(...){
-      // No cut added for function #j in case DAG evaluation failed
+      // Bounds of lifted variable unchanged in case DAG evaluation failed
       continue;
     }
-    j++;
   }
 
   // Function bounds
@@ -1458,49 +1937,82 @@ int
 MINLPREF<T>::_propagate_bounds
 ()
 {
-#ifdef MC__MINLPREF_DEBUG_CP
+#ifdef CANON__MINLPREF_DEBUG_CP
   _dag->output( _Fallops );
 #endif
   
   // Apply constraint propagation
   //auto tstart = stats.start();
-  int flag = _dag->reval( _Fallops, _CPbnd, _nF, _Fvar.data(), _Fbnd.data(), _nX, _Xvar.data(),
-                          _Xbnd.data(), _IINF, options.CPMAX, options.CPTHRES );
+  int flag = 0;
+  if( _nP )
+    flag = _dag->reval( _Fallops, _CPbnd, _nF, _Fvar.data(), _Fbnd.data(), _nX, _Xvar.data(),
+                        _Xbnd.data(), _nP, _Pvar.data(), _Pbnd.data(), _IINF, options.CPMAX,
+                        options.CPTHRES );
+  else
+    flag = _dag->reval( _Fallops, _CPbnd, _nF, _Fvar.data(), _Fbnd.data(), _nX, _Xvar.data(),
+                        _Xbnd.data(), _IINF, options.CPMAX, options.CPTHRES );
+  //std::cout << "flag = " << flag << std::endl;
   //stats.walltime_cprop += stats.walltime( tstart );
   
-#ifdef MC__MINLPREF_DEBUG_CP
+#ifdef CANON__MINLPREF_DEBUG_CP
   std::cout << "\nReduced Box:\n";
   int i=0;
   for( auto const& bnd : _CPbnd )
     std::cout << "WK[" << i++ << "] = " << bnd << std::endl;
 #endif
 
-  // Round binary and integer variables accordingly
-  for( unsigned ix=0; ix<_nX; ++ix )
-    if( _Xtyp[ix] > 0 ) _Xbnd[ix] = T( std::ceil( Op<T>::l(_Xbnd[ix]) ), std::floor( Op<T>::u(_Xbnd[ix]) ) );
+  if( flag < 0 ) return flag;
+
+  // Round binary and integer variables accordingly -- infeasible if no integer value is left
+  for( unsigned ix=0; ix<_nX; ++ix ){
+    if( _Xtyp[ix] == 0 ) continue;
+    double const xL = std::ceil( Op<T>::l(_Xbnd[ix]) ), xU = std::floor( Op<T>::u(_Xbnd[ix]) );
+    if( xL > xU ) return -1;
+    _Xbnd[ix] = T( xL, xU );
+  }
 
   return flag;
 }
 
 template <typename T>
 inline
+void
+MINLPREF<T>::update_parameters
+( double const* Pval )
+{
+  // Update parameter values
+  if( Pval ){
+    _Pval.assign( Pval, Pval+_nP );
+    _Pbnd.assign( Pval, Pval+_nP );
+  }
+  
+#ifdef CANON__MINLPSLV_DEBUG
+  for( size_t i=0; !Pvar.empty() && i<_nP; i++ )
+    std::cout << "  Pval[" << i << "] = " << Pval[i] << std::endl;
+#endif
+}
+
+template <typename T>
+inline
 bool
 MINLPREF<T>::propagate_bounds
-( T const* X, double const* Finc, const bool resetbnd, std::ostream& os )
+( T const* X, double const* Pval, double const* Finc, const bool resetbnd, std::ostream& os )
 {
-  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
-  _update_options(); // virtual function
+  //if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+  //_update_options(); // virtual function
+  //_update_parameters( Pval );
 
   // Update variable bounds
-  if( !update_bounds( X, Finc, resetbnd, os ) ){
-    std::cout << std::endl << "# MODEL FOUND INFEASIBLE" << std::endl;
+  if( !update_bounds( X, Pval, Finc, resetbnd, os ) ){
+    if( options.DISPLEVEL )
+      os << "# BOUND PROPAGATION: MODEL FOUND INFEASIBLE" << std::endl;
     return false;
   }
 
   int cpred = _propagate_bounds();
   if( cpred < 0 ){
-    std::cout << std::endl << "# MODEL FOUND INFEASIBLE (ROUND " << -cpred << ")" << std::endl;
-    { int dum; std::cout << "PAUSED - ENTER 1 to CONTINUE"; std::cin >> dum; } 
+    if( options.DISPLEVEL )
+      os << "# BOUND PROPAGATION: MODEL FOUND INFEASIBLE (ROUND " << -cpred << ")" << std::endl;
     return false;
   }
   if( options.DISPLEVEL )
@@ -1514,37 +2026,73 @@ void
 MINLPREF<T>::_search_invertible_constraints
 ( std::ostream& os )
 {
-  if( _Fctreq.empty() ) return;
+  // Nothing selected without equality constraints
+  _ndxDep.clear();
+  _ndxIndep.clear();
+  if( _Fctreq.empty() ){
+    _SEenv.set( _dag );
+    return;
+  }
   
   // Set negative weight to discrete variable to prevent their elimination
-  std::map<FFVar const*,double,lt_FFVar> wVar;
-  if( !options.DISCRELIM )
+  std::map<FFVar,double,lt_FFVar> weiVar;
+  if( !options.ELIMDISCR )
     for( unsigned i=0; i<_nX; ++i )
-      if( _Xtyp[i] > 0 ) wVar[&_Xvar[i]] = -1.;
+      if( _Xtyp[i] > 0 ) weiVar[_Xvar[i]] = -1.;
 
+  // Set negative weight to user-specified variables to prevent their elimination
+  if( !options.ELIMVARKEEP.empty() ){
+    for( unsigned i=0; i<_nX; ++i ){
+      std::ostringstream oss;
+      oss << _Xvar[i];
+      if( options.ELIMVARKEEP.count( oss.str() ) )
+        weiVar[_Xvar[i]] = -1.;
+    }
+  }
+
+  // Preference among the eliminations of as many variables: a weight just below one for a variable
+  // that participates nonlinearly in some function of the model, and a small penalty for the use of
+  // a nonlinear constraint. All the penalties together stay below one, the weight of a variable, so
+  // that the number of variables eliminated comes first
+  std::map<FFVar,double,lt_FFVar> weiCtr;
+  if( options.ELIMLINPREF ){
+    double const penalty = 1. / ( 2.*_nX + 1. );
+    for( unsigned i=0; i<_nX; ++i )
+      if( !_Xlin.count( i ) && !weiVar.count( _Xvar[i] ) ) weiVar[_Xvar[i]] = 1. - penalty;
+    for( unsigned const& j : _Fctreq )
+      if( !_Flin.count( j ) ) weiCtr[_Fvar[j]] = -penalty;
+  }
+
+  // Selection of the eliminations, all inversion types together, by a single MIP
   _SEenv.set( _dag );
   _SEenv.options = options.SELIM;
-  _SEenv.options.MIPTIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
-  _SEenv.process( _Fctreq, _Fvar.data(), wVar );//, true );
-#ifdef MC__MINLPREF_DEBUG_ELIM
-  { std::cout << _SEenv << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
-#endif
-  auto const& [vVar,vCtr,vAux] = _SEenv.VarElim();
-  unsigned const nDep = vVar.size();
+  _SEenv.options.MIPSLV.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
+  _SEenv.process( _Fctreq, _Fvar.data(), weiVar, std::map<FFVar,FFVar,lt_FFVar>(), true, weiCtr );
+
+  if( options.DISPLEVEL )
+    os << _SEenv;
 
   // Track dependent and independent variables
+  unsigned const nDep = _SEenv.VarElim().size();
   _ndxDep.resize( nDep );
   std::set<FFVar const*, lt_FFVar> setVar;
   std::vector<FFVar> vDep( nDep ), vSys( nDep );
-  std::vector<FFVar>::const_reverse_iterator itvar=vVar.crbegin(), itctr=vCtr.crbegin();
-  std::vector<FFVar>::reverse_iterator itdep=vDep.rbegin(), itsys=vSys.rbegin();
-  std::vector<std::pair<unsigned,unsigned>>::reverse_iterator itndx=_ndxDep.rbegin(); 
-  for( ; itvar!=vVar.rend(); ++itvar, ++itctr, ++itdep, ++itsys, ++itndx ){
+
+  //auto itel = _SEenv.VarElim().crbegin();
+  //auto itdep = vDep.rbegin(), itsys = vSys.rbegin();
+  //auto itndx = _ndxDep.rbegin(); 
+  auto itel = _SEenv.VarElim().cbegin();
+  auto itdep = vDep.begin(), itsys = vSys.begin();
+  auto itndx = _ndxDep.begin(); 
+
+  //for( ; itel != _SEenv.VarElim().crend(); ++itel, ++itdep, ++itsys, ++itndx ){
+  for( ; itel != _SEenv.VarElim().cend(); ++itel, ++itdep, ++itsys, ++itndx ){
+    auto const& [pvar,pctr,paux] = *itel;
 
     // track inverted constraint in _Fvar
     auto ite = _Fctreq.cbegin();
     for( ; ite != _Fctreq.cend(); ++ite )
-      if( itctr->id().second == _Fvar[*ite].id().second ) break;
+      if( pctr->id().second == _Fvar[*ite].id().second ) break;
     assert( ite != _Fctreq.cend() );
     *itsys = _Fvar[*ite];
     itndx->second = *ite;
@@ -1552,9 +2100,8 @@ MINLPREF<T>::_search_invertible_constraints
     // track candidate variable in _Xvar
     unsigned i = 0;
     for( ; i<_nX; ++i )
-      if( itvar->id().second == _Xvar[i].id().second ) break;
+      if( pvar->id().second == _Xvar[i].id().second ) break;
     *itdep = _Xvar[i];
-    setVar.erase( &_Xvar[i] );
     itndx->first = i;
 
     // track other participating variables in _Xvar
@@ -1565,6 +2112,10 @@ MINLPREF<T>::_search_invertible_constraints
     }
   }
 
+  // remove dependent variables from participating variables -- done after the loop since the
+  // constraint of a dependent variable may involve the dependent variables of other constraints
+  for( auto const& [i,j] : _ndxDep ) setVar.erase( &_Xvar[i] );
+
   // all other participating variables in _Xvar
   _ndxIndep.clear();
   _ndxIndep.reserve( setVar.size() );
@@ -1574,7 +2125,9 @@ MINLPREF<T>::_search_invertible_constraints
     k++;
   }
 
-  // Form triangular system of invertible constraints
+  // Form triangular system of invertible constraints -- only needed to check uniqueness
+  _AEstat = t_aebnd::FAILURE;
+  if( !options.ELIMGSBND || !nDep ) return;
   _AEBND.reset_par();
   _AEBND.reset_var();
   _AEBND.set_dag( _dag );
@@ -1582,7 +2135,8 @@ MINLPREF<T>::_search_invertible_constraints
   //auto const& pVar : setVar ) _AEBND.add_var( *pVar );
   _AEBND.set_dep( vDep, vSys );
   _AEBND.options = options.AEBND;
-  _AEBND.setup( nDep, nullptr, nullptr, nullptr, os );
+  // Block ib of the system without IOR and IB corresponds to the variable _SEenv.VarElim()[ib]
+  _AEstat = _AEBND.setup( nDep, nullptr, nullptr, nullptr, os );
 }
 
 template <typename T>
@@ -1591,12 +2145,15 @@ bool
 MINLPREF<T>::_bound_invertible_constraints
 ()
 {
-  std::vector<T> _bndIndep, _bndDep;
+  if( _AEstat != t_aebnd::NORMAL ) return false;
+  _bndIndep.clear();
   _bndIndep.reserve( _ndxIndep.size() );
+  _bndDep.clear();
   _bndDep.reserve( _ndxDep.size() );
   for( auto const& ndx : _ndxIndep ) _bndIndep.push_back( _Xbnd[ndx] );
   for( auto const& [ndx,eqn] : _ndxDep ) _bndDep.push_back( _Xbnd[ndx] );
-  return( _AEBND.solve( _bndIndep.data(), _bndDep.data(), _bndDep.data() ) == t_aebnd::NORMAL );
+  std::vector<T> bndDep0 = _bndDep;
+  return( _AEBND.solve( _bndIndep.data(), _bndDep.data(), bndDep0.data() ) == t_aebnd::NORMAL );
 }
 
 template <typename T>
@@ -1611,119 +2168,184 @@ MINLPREF<T>::eliminate_invertible_constraints
   if( !_issetup ) throw Exceptions( Exceptions::SETUP );
   _tstart = stats.start();
   
-  _search_invertible_constraints( os );
+  try{
+    _search_invertible_constraints( os );
+  }
+  catch( typename t_elim::Exceptions const& e ){
+    // No elimination if the search fails -- the model is unchanged
+    if( options.DISPLEVEL )
+      os << "# ELIMINATION FAILED: " << e.what() << std::endl;
+    _ndxDep.clear();
+    _ndxIndep.clear();
+    _SEenv.set( _dag ); // discard partial results
+    return false;
+  }
+
+  if( _Fctreq.empty() || _SEenv.VarElim().empty() ){
+    if( options.DISPLEVEL )
+      os << "# NONE DETECTED" << std::endl;
+    return false;
+  }
+
+  // Search only: the selection is read from invertible_constraints, and the model is unchanged
   if( !add2dag ) return true;
-  
-  auto const& [vVar,vCtr,vAux] = _SEenv.VarElim();
-  if( _Fctreq.empty() || vVar.empty() ) return false;
 
   if( options.DISPLEVEL )
-    os << "# ELIMINATING INVERTIBLE CONSTRAINTS" << std::endl;
-  std::set<unsigned> Fremain;
-  for( unsigned j=0; j<_nF; ++j ) Fremain.insert( j );
+    os << "# ELIMINATING UP TO " << _SEenv.VarElim().size() << " VARIABLES" << std::endl;
 
   // Bound dependent variables of invertible equality constraints using Gauss-Siedel interval methods
-  if( options.INVBNDGS && !_bound_invertible_constraints() ) return false;
+  if( options.ELIMGSBND && !_bound_invertible_constraints() ){
+    if( options.DISPLEVEL )
+      os << "# NONE ELIMINATED: THE GAUSS-SEIDEL TEST OF THE INVERSES FAILED" << std::endl;
+    return false;
+  }
 
-  // iterate over set of eliminated variables
-  std::vector<FFVar>::const_reverse_iterator itvar=vVar.crbegin(), itaux=vAux.crbegin();
-  std::vector<std::pair<unsigned,unsigned>>::reverse_iterator itndx=_ndxDep.rbegin(); 
-  for( unsigned iblk=0; itvar!=vVar.rend(); ++itvar, ++itaux, ++itndx, ++iblk ){
+  // Building expressions of eliminated variables
+  std::vector<FFVar> VarEl, VarElExpr;
+  VarEl.reserve( _SEenv.VarElim().size() );
+  VarElExpr.reserve( _SEenv.VarElim().size() );
+
+  std::set<unsigned> Felim;
+  std::ostringstream orefused; // variables whose elimination is refused by the uniqueness test
+
+  auto itel = _SEenv.VarElim().cbegin();
+  auto itndx = _ndxDep.cbegin();
+  for( unsigned iblk=0; itel!=_SEenv.VarElim().cend(); ++itel, ++itndx, ++iblk ){
+    auto const& [pvar,pctr,paux] = *itel;
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+    auto sgXi = _dag->subgraph( 1, paux );
+    auto exXi = mc::FFExpr::subgraph( _dag, sgXi );
+    std::cout << *pvar << " = " << exXi[0] << std::endl;
+#endif
 
     // check uniqueness of inverted constraint for current variable ranges
-    if( options.INVBNDGS && !_AEBND.uniblk( iblk ) ) continue;
+    if( options.ELIMGSBND && !_AEBND.uniblk( iblk ) ){
+      orefused << " " << *pvar;
+      continue;
+    }
+
+    // perform composition
+    auto&& Xaux = _dag->compose( {*paux}, VarEl, VarElExpr );
 
     // track inverted variable/constraint in _Xvar and _Fvar
     auto const& [i,j] = *itndx;
 
-    // compose other constraints with *itaux instead of *itvar
-    Fremain.erase( j ); // Drop j temporarilly
-    const mc::FFVar* Fcomp = _dag->compose( Fremain, _Fvar.data(), 1, &*itvar, &*itaux );
-    for( unsigned const& j : Fremain ){
-#ifdef MC__MINLPREF_DEBUG_ELIM
-      std::ostringstream ostr;
-      ostr << " OF FUNCTION " << _Fvar[j] << " COMPOSED WITH ELIMINATED VARIABLE " << *itvar;
-      _dag->output( _dag->subgraph( 1, &Fcomp[j] ), ostr.str() );
-#endif
-      _Fvar[j] = Fcomp[j];
-    }
-    delete[] Fcomp;
-    
     // substitute equality constraint with inverted expression and corresponding bounds
     if( _Xlow[i] > -0.999*BASE_OPT::INF || _Xupp[i] < 0.999*BASE_OPT::INF ){
-      if( options.INVKEEPLIN ){
-        _Fvar[j] = *itaux - *itvar;
-        _Flow[j] = _Fupp[j] = 0;
-        _Fbnd[j] = T( 0 );
-      }
-      else{
-        _Fvar[j] = *itaux;
-        _Flow[j] = _Xlow[i];
-        _Fupp[j] = _Xupp[i];
-        _Fbnd[j] = T( _Xlow[i], _Xupp[i] );
-        _Xelim.insert( i ); // Earmark var i as eliminated
-      }
-      Fremain.insert( j ); // Reinsert j
-#ifdef MC__MINLPREF_DEBUG_ELIM
-      std::ostringstream ostr;
-      ostr << " OF ELIMINATED VARIABLE " << *itvar << " IN [" << _Xlow[i] << "," << _Xupp[i] << "]";
-      _dag->output( _dag->subgraph( 1, &*itaux ), ostr.str() );
+      _Fvar[j] = Xaux[0];
+      _Flow[j] = _Xlow[i];
+      _Fupp[j] = _Xupp[i];
+      _Fbnd[j] = T( _Xlow[i], _Xupp[i] );
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+      std::cout << "KEEPING CONSTRAINT " << _Fvar[j] << " IN " << _Fbnd[j] << std::endl;
 #endif
     }
+    else{
+      Felim.insert( j );
+    }
+
+    // Enforce eliminated variable bound through min/max
+    if( _Xlow[i] > -0.999*BASE_OPT::INF ){
+      Xaux[0] = max( Xaux[0], _Xlow[i] ); 
+    }
+    if( _Xupp[i] <  0.999*BASE_OPT::INF ){
+      Xaux[0] = min( Xaux[0], _Xupp[i] );
+    }
+
+    _Xelim[i] = Xaux[0];
+    VarEl.push_back( _Xvar[i] );
+    VarElExpr.push_back( Xaux[0] );
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+    std::ostringstream ostr;
+    ostr << " OF DEPENDENT VARIABLE " << _Xvar[i];
+    _dag->output( _dag->subgraph( Xaux ), ostr.str() );
+    { std::cout << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
+#endif
   }
 
-  // erase unused constraints and corresponding bounds
-  auto itFvar = _Fvar.begin();
-  auto itFlow = _Flow.begin();
-  auto itFupp = _Fupp.begin();
-  auto itFbnd = _Fbnd.begin();
-  for( unsigned j=0; j<_nF; ++j ){
-    if( !Fremain.count( j ) ){
-#ifdef MC__MINLPREF_DEBUG_ELIM
-      std::cout << "REMOVING CONSTRAINT " << *itFvar << std::endl;
-#endif
-      itFvar = _Fvar.erase( itFvar ); 
-      itFlow = _Flow.erase( itFlow ); 
-      itFupp = _Fupp.erase( itFupp );
-      itFbnd = _Fbnd.erase( itFbnd );
-      continue;
-    }
-#ifdef MC__MINLPREF_DEBUG_ELIM
-    std::cout << "KEEPING CONSTRAINT " << *itFvar << " IN [" << *itFlow << "," << *itFupp << "]" << std::endl;
-#endif
-    ++itFvar; ++itFlow; ++itFupp; ++itFbnd;
+  // Eliminations refused by the uniqueness test. With none left, the model is unchanged: its
+  // functions are not moved into a reduced-space operation over all the variables
+  if( options.DISPLEVEL && !orefused.str().empty() )
+    os << "# NOT ELIMINATED, INVERSE NOT PROVEN UNIQUE:" << orefused.str() << std::endl;
+  if( VarEl.empty() ){
+    if( options.DISPLEVEL )
+      os << "# NONE ELIMINATED" << std::endl;
+    return false;
   }
-/*
-  // erase unused variables and corresponding bounds
-  auto itXvar = _Xvar.begin();
-  auto itXlow = _Xlow.begin();
-  auto itXupp = _Xupp.begin();
-  auto itXbnd = _Xbnd.begin();
-  auto itXtyp = _Xtyp.begin();
-  for( unsigned i=0; i<_nX; ++i ){
-    if( Xelim.count( i ) ){
-#ifdef MC__MINLPREF_DEBUG_ELIM
-      std::cout << "REMOVING VARIABLE " << *itXvar << " IN [" << *itXlow << "," << *itXupp << "]" << std::endl;
+
+  _erase_functions( Felim );
+
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+  for( unsigned j=0; j<VarEl.size(); ++j )
+    std::cout << VarEl[j] << " >> " << VarElExpr[j] << std::endl;
 #endif
-      itXvar = _Xvar.erase( itXvar ); 
-      itXlow = _Xlow.erase( itXlow ); 
-      itXupp = _Xupp.erase( itXupp );
-      itXbnd = _Xbnd.erase( itXbnd );
-      itXtyp = _Xtyp.erase( itXtyp );
-      continue;
-    }
-#ifdef MC__MINLPREF_DEBUG_ELIM
-    std::cout << "KEEPING VARIABLE " << *itXvar << " IN [" << *itXlow << "," << *itXupp << "]" << std::endl;
-#endif
-    ++itXvar; ++itXlow; ++itXupp; ++itXbnd; ++itXtyp;
+ 
+  // Building expressions of remaining constraints
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+  for( unsigned j=0; j<_Fvar.size(); ++j ){
+    std::ostringstream ostr;
+    ostr << " OF FUNCTION " << _Fvar[j];
+    _dag->output( _dag->subgraph( {_Fvar[j]} ), ostr.str() );
+    { std::cout << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
   }
-*/
+#endif
+
+  _Fvar = _dag->compose( _Fvar, VarEl, VarElExpr );
+  _update_model(); // To reflect nonlinearity in refomulated constraints
+
+  // Update reduced variables
+  _Xred.clear();
+  for( unsigned i=0; i<_nX; ++i )
+    if( !_Xelim.count( i ) ) _Xred.insert( i );
+
+  if( options.DISPLEVEL ){
+    os << "# INDEPENDENT VARIABLES:";
+    for( auto const& i : _Xred ) 
+      os << " " << _Xvar[i] << " IN " << _Xbnd[i];
+    os << std::endl;
+  }
+
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+  for( unsigned j=0; j<_nF; ++j )
+    _dag->output( _dag->subgraph( {_Fvar[j]} ) );
+#endif
+
+  // create DAGEXT subexpression and corresponding operation FFDAGEXT
+  // exclude linear constraints from reduced space DAG if options.ELIMLINCTR=true
+  std::set<unsigned> Fall;
+  for( unsigned j=0; j<_nF; ++j ) Fall.insert( j );
+  DAGEXT<T> DAGRS( _dag, _Xred, _Xvar, (options.ELIMLINCTR? Fall: _Fnlin), _Fvar );
+
+  FFDAGEXT<T> OpRS;
+  OpRS.options = options.OPELIM;
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+  std::cout << "Options.OPELIM.RELAX = { ";
+  for( auto const & m : OpRS.options.RELAX ) std::cout << m << " ";
+  std::cout << "}\n";
+#endif
+
+  FFVar** FRS = OpRS( _Xred, _Xvar.data(), &DAGRS );
+#ifdef CANON__MINLPREF_DEBUG_ELIM
+  std::cout << std::endl;
+  for( unsigned i=0; i<DAGRS.nout(); ++i ){
+    auto sgFRSi = _dag->subgraph( 1, FRS[i] );
+    //auto exFRSi = mc::FFExpr::subgraph( _dag, sgFRSi );
+    _dag->output( sgFRSi );
+    //std::cout << "FRS[" << i << "] = " << exFRSi[0] << std::endl;
+  }  
+#endif
+
+  // substitute inverted expressions for FFDAGEXT operation outputs
+  unsigned k = 0;
+  for( unsigned const& j : (options.ELIMLINCTR? Fall: _Fnlin) )
+    _Fvar[j] = *(FRS[k++]);
+
   // update variable and function size and type
   _sgupdt = true;
-  _update_model();
+  //_update_model();
   if( options.DISPLEVEL ) _display_model( os );
 
-#ifdef MC__MINLPREF_DEBUG_ELIM
+#ifdef CANON__MINLPREF_DEBUG_ELIM
   for( unsigned i=0; i<_nX; ++i ){
     if( _Xelim.count( i ) ) continue;
     std::cout << "VARIABLE " << _Xvar[i] << " IN [" << _Xlow[i] << "," << _Xupp[i] << "]" << std::endl;
@@ -1755,14 +2377,42 @@ MINLPREF<T>::_search_reduction_constraints
 
   // Populate polynomial reduction problem and search
   _SRenv.options = options.SRED;
-  _SRenv.options.MIPTIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
+  _SRenv.options.MIPSLV.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
+
+  // A reduction constraint obtained with a division is only implied where the divider does not
+  // vanish: the variables whose range contains zero are excluded from the dividers. The range is
+  // given by the variable bounds, intersected with the bounds from the last propagation if any;
+  // a lifted variable whose bounds were not propagated is unbounded, hence excluded
+  if( !_SRenv.options.NODIV && options.REDDIVCHK ){
+    for( unsigned ix=0; ix<_nX; ix++ ){
+      double xl = _Xlow[ix], xu = _Xupp[ix];
+      if( ix < _Xbnd.size() ){
+        if( Op<T>::l(_Xbnd[ix]) > xl ) xl = Op<T>::l(_Xbnd[ix]);
+        if( Op<T>::u(_Xbnd[ix]) < xu ) xu = Op<T>::u(_Xbnd[ix]);
+      }
+      if( xl > 0. || xu < 0. ) continue;
+      FFVar const* pXvar = _dag->find_var( _Xvar[ix] );
+      if( pXvar ) _SRenv.options.NODIVVAR.insert( pXvar );
+    }
+  }
+
+  // The parameters are part of the coefficients: the reduction constraints hold for all their values
+  typename t_red::set_SVar Ppar;
+  for( unsigned ip=0; ip<_nP; ip++ ){
+    FFVar const* pPvar = _dag->find_var( _Pvar[ip] );
+    if( pPvar ) Ppar.insert( pPvar );
+  }
+  _SRenv.set_parameter( Ppar );
   _SRenv.set_monomials( Ftpol, _SPFvar.data(), &t_ffpoly::mapmon );
-  unsigned nred = _SRenv.search_reductions( Ftpoleq, _SPFvar.data(), &t_ffpoly::mapmon, options.REDELIM );
-//#ifdef MC__MINLPREF_DEBUG_RED
-  std::cout << _SRenv;
+  // with options.REDELIM, the search returns the number of linearized monomials, which may be zero
+  // with reduction constraints present: the number of reduction constraints is returned here
+  _SRenv.search_reductions( Ftpoleq, _SPFvar.data(), &t_ffpoly::mapmon, options.REDELIM );
+  if( options.DISPLEVEL > 1 )
+    os << _SRenv;
+#ifdef CANON__MINLPREF_DEBUG_RED
   {std::cout << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
-//#endif
-  return nred;
+#endif
+  return _SRenv.RedCtr().size();
 }
 
 template <typename T>
@@ -1777,10 +2427,10 @@ MINLPREF<T>::append_reduction_constraints
   if( !_issetup ) throw Exceptions( Exceptions::SETUP );
   _tstart = stats.start();
   
-  std::set<unsigned> Ftpol = _Fpol;
-  Ftpol.insert( _Fquad.cbegin(), _Fquad.cend() );
-  Ftpol.insert( _Flin.cbegin(), _Flin.cend() );
-  if( !_flatten_functions( Ftpol, false ) ) return false;
+  std::set<unsigned> Fall = _Fpol, Ftpol;
+  Fall.insert( _Fquad.cbegin(), _Fquad.cend() );
+  Fall.insert( _Flin.cbegin(), _Flin.cend() );
+  if( !_flatten_functions( Fall, false, &Ftpol ) ) return false;
 
   unsigned nred = _search_reduction_constraints( Ftpol, os );
   if( !nred || !add2dag ) return true;
@@ -1798,14 +2448,17 @@ MINLPREF<T>::append_reduction_constraints
       //_Xbnd.push_back( T( -BASE_OPT::INF, BASE_OPT::INF ) );
       _Xtyp.push_back( 0 );
       mapmonlin[&monlin] = pvarlin;
-#ifdef MC__MINLPBND_DEBUG_RED
+#ifdef CANON__MINLPBND_DEBUG_RED
       std::cout << "Linearized monomial " << *pvarlin << " := " << monlin.display(t_ffpoly::Options::MONOM) << std::endl;
       _dag->output( _dag->subgraph( 1, pauxlin ) );
 #endif
     }
 
-    // substitute auxiliary variables in existing polynomial expressions
+    // substitute auxiliary variables in existing polynomial expressions, except those multiplied
+    // or divided to obtain the reduction constraints: these are free of the linearized monomials
+    // and must be enforced as they are for the auxiliary variables to match their monomials
     for( auto const& i : Ftpol ){
+      if( _SRenv.UsedCtr().count( i ) ) continue;
       // start with substituting most complex monomial
       for( auto itmonlin=mapmonlin.rbegin(); itmonlin!=mapmonlin.rend(); ++itmonlin ){
         auto const& [pmonlin,pvarlin] = *itmonlin;
@@ -1824,21 +2477,22 @@ MINLPREF<T>::append_reduction_constraints
       }
       // substitute existing DAG expression
       _Fvar[i] = _insert_ffpol( _SPFvar[i] );
-#ifdef MC__MINLPBND_DEBUG_RED
+#ifdef CANON__MINLPBND_DEBUG_RED
       std::ostringstream ostr; ostr << " of polynomial expression F[" << i << "]";
       _dag->output( _dag->subgraph( 1, &_Fvar[i] ), ostr.str() );
 #endif
     }
 
-    // substitute auxiliary variables in reduction polynomial expressions
+    // substitute auxiliary variables in reduction polynomial expressions: only for the linearized
+    // monomials themselves, not inside their multiples, so that the reduction constraints remain
+    // linear in the auxiliary variables with constant coefficients
     _SPFvar = _SRenv.RedCtr(); // local copy
     for( unsigned i=0; i<_SPFvar.size(); ++i ){
-      // start with substituting most complex monomial
       for( auto itmonlin=mapmonlin.rbegin(); itmonlin!=mapmonlin.rend(); ++itmonlin ){
         auto const& [pmonlin,pvarlin] = *itmonlin;
         for( auto itmon=_SPFvar[i].mapmon().begin(); itmon!=_SPFvar[i].mapmon().end(); ){
           auto const& [mon,coef] = *itmon;
-          if( !pmonlin->subseteq( mon ) ){
+          if( !pmonlin->subseteq( mon ) || !mon.subseteq( *pmonlin ) ){
             ++itmon;
             continue;
           }
@@ -1853,7 +2507,7 @@ MINLPREF<T>::append_reduction_constraints
       _Fvar.push_back( _insert_ffpol( _SPFvar[i] ) );
       _Flow.push_back( 0. );
       _Fupp.push_back( 0. );
-#ifdef MC__MINLPBND_DEBUG_RED
+#ifdef CANON__MINLPBND_DEBUG_RED
       std::ostringstream ostr; ostr << " of reduction polynomial cut F[" << _Fvar.size()-1 << "]";
       _dag->output( _dag->subgraph( 1, &_Fvar.back() ), ostr.str() );
 #endif
@@ -1867,7 +2521,7 @@ MINLPREF<T>::append_reduction_constraints
       _Fvar.push_back( _insert_ffpol( red ) );
       _Flow.push_back( 0. );
       _Fupp.push_back( 0. );
-#ifdef MC__MINLPBND_DEBUG_RED
+#ifdef CANON__MINLPBND_DEBUG_RED
       std::ostringstream ostr; ostr << " of reduction polynomial cut F[" << _Fvar.size()-1 << "]";
       _dag->output( _dag->subgraph( 1, &_Fvar.back() ), ostr.str() );
 #endif
@@ -1878,7 +2532,7 @@ MINLPREF<T>::append_reduction_constraints
   assert( _Fvar.size() == _Flow.size() && _Fvar.size() == _Fupp.size() ); 
   _sgupdt = true;
   _update_model();
-  update_bounds( nullptr, nullptr, false, os );
+  update_bounds( nullptr, nullptr, nullptr, false, os );
   if( options.DISPLEVEL ) _display_model( os );
   
   return true;
@@ -1902,10 +2556,10 @@ MINLPREF<T>::export_model
   if( options.DISPLEVEL > 0 )
     os << std::endl << "# WRITING MODEL TO FILE: " << gmsfile << std::endl;
   GAMSWRITER<T> GMS;
-  typename GAMSWRITER<T>::MODELTYPE type = (_Fgal.empty()&&_Fpol.empty()?
-                                                     (_Fquad.empty()? GAMSWRITER<T>::MODELTYPE::LIN:
-                                                                      GAMSWRITER<T>::MODELTYPE::QUAD):
-                                                                      GAMSWRITER<T>::MODELTYPE::NLIN);
+  typename GAMSWRITER<T>::MODELTYPE type = (_Fgal.empty() && _Fpol.empty()?
+                                           (_Fquad.empty()? GAMSWRITER<T>::MODELTYPE::LIN:
+                                                            GAMSWRITER<T>::MODELTYPE::QUAD):
+                                                            GAMSWRITER<T>::MODELTYPE::NLIN);
 
   //for( unsigned i=0; i<_nX; i++ ){
   //  if( Xinc && i<_nX0 )
@@ -1917,35 +2571,28 @@ MINLPREF<T>::export_model
   //}
   for( unsigned i=0; i<_nX0; i++ ){
     if( _Xelim.count( i ) ) continue;
-#ifdef MC__MINLPREF_DEBUG_EXPORT
+#ifdef CANON__MINLPREF_DEBUG_EXPORT
     std::cout << "MINLPREF::export_model ** Adding original variable " << _Xvar[i] << std::endl;
 #endif
     GMS.add_variable( _Xvar[i], _Xtyp[i], &_Xbnd[i], Xstart? &Xstart[i]: nullptr );
     //std::cout << _Xvar[i] << " in " << _Xbnd[i] << std::endl;
-#ifdef MC__MINLPREF_DEBUG_INITIALS
+#ifdef CANON__MINLPREF_DEBUG_INITIALS
     if( Xstart ) std::cout << "Xstart[ " << i << "] = " << Xstart[i] << std::endl;
 #endif
   }
-  unsigned j=0; 
+  std::vector<double> Xfull;
+  if( Xstart ) Xfull = _lifted_values( Xstart, _Pval.size()==_nP? _Pval.data(): nullptr );
   for( auto const& [i,Fi] : _Xlift ){
-#ifdef MC__MINLPREF_DEBUG_EXPORT
+#ifdef CANON__MINLPREF_DEBUG_EXPORT
     std::cout << "MINLPREF::export_model ** Adding lifted variable " << _Xvar[i] << std::endl;
 #endif
-    if( !Xstart )
+    if( !Xstart || std::isnan( Xfull[i] ) )
       GMS.add_variable( _Xvar[i], _Xtyp[i], &_Xbnd[i], nullptr );
     else{
-      try{
-        double Xi;
-        _dag->eval( _Fops.at(_nF+j), _dwk, 1, &Fi, &Xi, _nX0, _Xvar.data(), Xstart );
-        GMS.add_variable( _Xvar[i], _Xtyp[i], &_Xbnd[i], &Xi );
-#ifdef MC__MINLPREF_DEBUG_INITIALS
-        std::cout << "Xstart[ " << i << "] = " << Xi << std::endl;
+      GMS.add_variable( _Xvar[i], _Xtyp[i], &_Xbnd[i], &Xfull[i] );
+#ifdef CANON__MINLPREF_DEBUG_INITIALS
+      std::cout << "Xstart[ " << i << "] = " << Xfull[i] << std::endl;
 #endif
-      }
-      catch(...){
-        GMS.add_variable( _Xvar[i], _Xtyp[i], &_Xbnd[i], nullptr );
-      }
-      j++;
     }
   }
 
@@ -1954,6 +2601,56 @@ MINLPREF<T>::export_model
   GMS.set_constraints( 0, _nF, _Fbnd.data() );
   GMS.write( gmsfile );
   return true;
+}
+
+template <typename T>
+inline
+void
+MINLPREF<T>::_erase_functions
+( std::set<unsigned> const& Fndx )
+{
+  if( Fndx.empty() ) return;
+  for( auto it = Fndx.crbegin(); it != Fndx.crend(); ++it ){
+    _Fvar.erase( _Fvar.begin() + *it );
+    _Flow.erase( _Flow.begin() + *it );
+    _Fupp.erase( _Fupp.begin() + *it );
+    if( *it < _Fbnd.size() ) _Fbnd.erase( _Fbnd.begin() + *it );
+  }
+
+  // Update indices of quadratized functions -- the quadratic forms are discarded if one of
+  // these functions is erased, as they no longer match the functions
+  std::set<unsigned> Fsquad;
+  for( unsigned const& j : _Fsquad ){
+    if( Fndx.count( j ) ){
+      Fsquad.clear();
+      _SQenv.reset();
+      break;
+    }
+    unsigned shift = 0;
+    for( unsigned const& k : Fndx ) if( k < j ) ++shift;
+    Fsquad.insert( j - shift );
+  }
+  _Fsquad.swap( Fsquad );
+}
+
+template <typename T>
+inline
+std::vector<double>
+MINLPREF<T>::_lifted_values
+( double const* X, double const* P )
+{
+  std::vector<double> Xfull( _nX, 0. );
+  for( unsigned i=0; i<_nX0; ++i ) Xfull[i] = X[i];
+  for( auto const& [i,Fi] : _Xlift ){
+    try{
+      if( _nP && P ) _dag->eval( 1, &Fi, &Xfull[i], i, _Xvar.data(), Xfull.data(), _nP, _Pvar.data(), P );
+      else           _dag->eval( 1, &Fi, &Xfull[i], i, _Xvar.data(), Xfull.data() );
+    }
+    catch(...){
+      Xfull[i] = std::numeric_limits<double>::quiet_NaN();
+    }
+  }
+  return Xfull;
 }
 
 template <typename T>
@@ -1970,8 +2667,8 @@ const
   if( NCOCUTS ){
     out << std::setw(60) << "  METHOD FOR NCO CUTS";
     switch( NCOADIFF ){
-     case FSA: out << "FSA\n";
-     case ASA: out << "ASA\n";
+     case FSA: out << "FSA\n"; break;
+     case ASA: out << "ASA\n"; break;
     }
   }
   out << std::setw(60) << "  MAXIMUM CONSTRAINT PROPAGATION LOOPS"

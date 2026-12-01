@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+# Stand-in for the AMPL executable, to test the .mod path of AMPLIO without AMPL: put it first in the PATH
+# as "ampl", with FAKE_AMPL_FIXTURES the directory of an .nl (.row, .col) file of the same base name as the .mod
+# .nl/.row/.col of a fixture with the same base name as the model (no AMPL language processing).
+import sys, re, os, shutil
+log = os.environ.get('FAKE_AMPL_LOG', '/dev/null')
+script = open(sys.argv[1]).read()
+open(log, 'a').write('ARGV %r\nSCRIPT\n%s' % (sys.argv[1:], script))
+def unq(s):  # AMPL single-quoted string
+    assert s[0] == "'" and s[-1] == "'", s
+    return s[1:-1].replace("''", "'")
+lines = [l.strip() for l in script.strip().splitlines()]
+assert lines[0] == "option auxfiles 'rc';", lines[0]
+# "option presolve 0;" comes next unless mc::AMPLIO::options.PRESOLVE is set
+k = 2 if lines[1] == "option presolve 0;" else 1
+open(log, 'a').write('PRESOLVE %s\n' % ('off' if k == 2 else 'on'))
+mm = re.fullmatch(r"model ('(?:[^']|'')*');", lines[k]); assert mm, lines[k]
+ww = re.fullmatch(r"write ('(?:[^']|'')*');", lines[k+1]); assert ww, lines[k+1]
+model, target = unq(mm.group(1)), unq(ww.group(1))
+assert target[0] == 'g', target
+stub = target[1:]
+if not os.path.exists(model):
+    print('ampl: cannot open model', model); sys.exit(2)
+fix = os.path.join(os.environ['FAKE_AMPL_FIXTURES'], os.path.splitext(os.path.basename(model))[0].replace("'", "").replace(' ', '_'))
+for ext in ('.nl', '.row', '.col'):
+    if os.path.exists(fix + ext):
+        shutil.copy(fix + ext, stub + ext)
+open(log, 'a').write('WROTE %s.nl\n' % stub)

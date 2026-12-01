@@ -1,0 +1,244 @@
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+#ifdef MC__USE_PROFIL
+ #include "mcprofil.hpp"
+ typedef INTERVAL I;
+#else
+ #ifdef MC__USE_FILIB
+  #include "mcfilib.hpp"
+  typedef filib::interval<double,filib::native_switched,filib::i_mode_extended> I;
+ #else
+  #ifdef MC__USE_BOOST
+   #include "mcboost.hpp"
+   typedef boost::numeric::interval_lib::save_state<boost::numeric::interval_lib::rounded_transc_opp<double>> T_boost_round;
+   typedef boost::numeric::interval_lib::checking_base<double> T_boost_check;
+   typedef boost::numeric::interval_lib::policies<T_boost_round,T_boost_check> T_boost_policy;
+   typedef boost::numeric::interval<double,T_boost_policy> I;
+  #else
+   #include "interval.hpp"
+   typedef mc::Interval I;
+  #endif
+ #endif
+#endif
+
+// mc::MINLGO searches for a global optimum of a factorable MINLP: local search with
+// mc::MINLPSLV and relaxations with mc::MINLPBND, whose NLP and MIP solvers are selected at run
+// time through the options. Its options hold those of MINLPSLV and MINLPBND, bound in
+// minlpslv.cpp and minlpbnd.cpp, which must be registered before this binder
+#include "minlgo.hpp"
+typedef mc::BASE_NLP   BASE;
+typedef mc::MINLGO<I>  MINLGO;
+typedef mc::MIPSLV<I>  MIPSLV;
+
+namespace py = pybind11;
+
+namespace
+{
+
+// Point, box or parameter values over the variables or parameters of the model: none if empty,
+// else of that size
+template <typename U>
+U const* values
+( std::vector<U> const& val, size_t const size, char const* what )
+{
+  if( val.empty() ) return nullptr;
+  if( val.size() != size )
+    throw std::invalid_argument( std::string( what ) + ": " + std::to_string( val.size() )
+                                 + " values given, " + std::to_string( size ) + " expected" );
+  return val.data();
+}
+
+} // end anonymous namespace
+
+void mc_minlgo( py::module_ &m )
+{
+
+// MINLGO exceptions (incomplete setup, undefined parameter values, strategy that the MIP solver
+// cannot run, ...) raise RuntimeError, as do those of the solvers it calls
+py::register_exception_translator(
+  []( std::exception_ptr p ){
+    try{ if( p ) std::rethrow_exception( p ); }
+    catch( MINLGO::Exceptions& e ){ PyErr_SetString( PyExc_RuntimeError, e.what().c_str() ); }
+  }
+);
+
+py::class_<MINLGO,BASE> pyMINLGO( m, "MINLGO", py::multiple_inheritance() );
+
+py::enum_<MINLGO::STATUS>( pyMINLGO, "STATUS" )
+ .value( "SUCCESSFUL",  MINLGO::STATUS::SUCCESSFUL,  "global solution found within tolerances" )
+ .value( "INFEASIBLE",  MINLGO::STATUS::INFEASIBLE,  "model is infeasible" )
+ .value( "UNBOUNDED",   MINLGO::STATUS::UNBOUNDED,   "model has unbounded variables participating" )
+ .value( "INTERRUPTED", MINLGO::STATUS::INTERRUPTED, "search interrupted prior to convergence (iteration or time limit)" )
+ .value( "FAILED",      MINLGO::STATUS::FAILED,      "search encountered numerical difficulties" )
+ .value( "ABORTED",     MINLGO::STATUS::ABORTED,     "critical error encountered, or no solve yet" )
+ .export_values()
+;
+
+// Options
+
+py::class_<MINLGO::Options> pyMINLGOOptions( pyMINLGO, "Options" );
+
+py::enum_<MINLGO::Options::STRATEGY_TYPE>( pyMINLGOOptions, "STRATEGY_TYPE" )
+ .value( "NCVX",  MINLGO::Options::NCVX,  "single relaxation retaining quadratic, nonlinear and disjunctive terms, solved to global optimality by the MIP solver (GUROBI only)" )
+ .value( "PWREF", MINLGO::Options::PWREF, "hierarchy of piecewise-linear relaxations refined with breakpoints" )
+ .value( "FSBB",  MINLGO::Options::FSBB,  "full-space spatial branch-and-bound" )
+ .value( "RSBB",  MINLGO::Options::RSBB,  "reduced-space spatial branch-and-bound, after elimination of variables" )
+ .export_values()
+;
+
+pyMINLGOOptions
+ .def( py::init<>() )
+ .def( py::init( []( MINLGO::Options::STRATEGY_TYPE const s ){ return new MINLGO::Options( s ); } ),
+       py::arg("STRATEGY"), "options with the defaults of global search strategy STRATEGY" )
+ .def( py::init<MINLGO::Options const&>() )
+ .def( "reset", []( MINLGO::Options& self, MINLGO::Options::STRATEGY_TYPE const s ){ self.reset( s ); },
+       py::arg_v("STRATEGY", MINLGO::Options::NCVX, "MINLGO.Options.STRATEGY_TYPE.NCVX"),
+       "reset all options to the defaults of global search strategy STRATEGY: the defaults of the other options depend on the strategy, so reset first, then modify" )
+ .def( "set_mip_solver", []( MINLGO::Options& self, MIPSLV::SOLVER_TYPE const slv ){ self.set_mip_solver( slv ); },
+       py::arg("SOLVER"),
+       "select MIP solver SOLVER (MIPSLV.SOLVER_TYPE) in every place a MIP solver is used: MINLPBND.MIPSLV, MINLPPRE.MIPSLV, MINLPSLV.MIPSLV and the reformulations" )
+ .def( "set_nlp_solver", []( MINLGO::Options& self, mc::NLPSLV::SOLVER_TYPE const slv ){ self.set_nlp_solver( slv ); },
+       py::arg("SOLVER"),
+       "select NLP solver SOLVER (NLPSLV.SOLVER) in every place an NLP solver is used: MINLPSLV.NLPSLV, the local search" )
+ .def( "read",
+       []( MINLGO::Options& self, std::string const& file ){
+         std::ostringstream os;
+         if( !self.read( file, os ) ) throw std::runtime_error( os.str() ); },
+       py::arg("file"),
+       "load option file: one KEY = VALUE per line, with sections [MINLPBND] and [MINLPSLV] (see keys). The key STRATEGY resets all options to the defaults of that strategy before the other keys are applied. Raises RuntimeError for a file that cannot be read or holds an unknown key or an invalid value" )
+ .def_property_readonly( "keys",
+       []( MINLGO::Options const& self ){ std::ostringstream os; os << self.user_options(); return os.str(); },
+       "description of the keys of the option file" )
+ .def_property_readonly( "logfile",
+       []( MINLGO::Options const& self ){ return self.logfile(); },
+       "name of the log file given by the key LOGFILE of the last option file, empty if none" )
+ .def( "__str__", []( MINLGO::Options const& self ){ std::ostringstream os; self.display( os ); return os.str(); } )
+ .def_property( "STRATEGY",
+       []( MINLGO::Options const& self ){ return (MINLGO::Options::STRATEGY_TYPE)self.STRATEGY; },
+       []( MINLGO::Options& self, MINLGO::Options::STRATEGY_TYPE const s ){ self.STRATEGY = s; },
+       "Global search strategy (STRATEGY_TYPE) [Default: NCVX]. Setting it leaves the other options as they are: use reset to take the defaults of a strategy" )
+ .def_readwrite( "GAMSEXPORT",   &MINLGO::Options::GAMSEXPORT,   "GAMS file (.gms) where the model is exported after preprocessing, see MINLGO.export [Default: none]" )
+ .def_readwrite( "PRESOLVE",     &MINLGO::Options::PRESOLVE,     "Level of preprocessing - 0: bound propagation only; 1: local search and bound tightening; 2: also a relaxation and a second local search [Default: 1]" )
+ .def_readwrite( "REFORM",       &MINLGO::Options::REFORM,       "Level of reformulation - 0: none; 1: lifting of polynomial subexpressions preserving factorization; 2: same as 1 plus quadratization; 3: same as 1 without preserving factorization; 4: same as 3 plus quadratization [Default: 2 for NCVX and PWREF, 0 for FSBB and RSBB]" )
+ .def_readwrite( "REDUCE",       &MINLGO::Options::REDUCE,       "Level of search-space reduction - 0: none; 1 or 2: bound propagation and elimination of variables through invertible equality constraints. The reduced model is held in an FFDAGEXT operation, whose relaxation depends on the variable ranges only: branching narrows it (FSBB, RSBB), but NCVX and PWREF do not refine it, and their gap may not close (optimize displays a warning) [Default: 2 for RSBB, 0 otherwise]" )
+ .def_readwrite( "REDCUTS",      &MINLGO::Options::REDCUTS,      "Whether to search and append reduction constraints (>0) [Default: 0]" )
+ .def_readwrite( "CORRINC",      &MINLGO::Options::CORRINC,      "Correct the incumbent for feasibility using multipliers [Default: True]" )
+ .def_readwrite( "INIINC",       &MINLGO::Options::INIINC,       "Initialize relaxed problem at incumbent point [Default: True]" )
+ .def_readwrite( "CUTINC",       &MINLGO::Options::CUTINC,       "Add a cut at incumbent value in relaxed problem [Default: False]" )
+ .def_readwrite( "BKPTINC",      &MINLGO::Options::BKPTINC,      "Add a breakpoint at incumbent in relaxed problem [Default: False]" )
+ .def_readwrite( "FEASTOL",      &MINLGO::Options::FEASTOL,      "Feasibility tolerance [Default: 1e-5]" )
+ .def_readwrite( "CVATOL",       &MINLGO::Options::CVATOL,       "Convergence absolute tolerance [Default: 1e-5]" )
+ .def_readwrite( "CVRTOL",       &MINLGO::Options::CVRTOL,       "Convergence relative tolerance [Default: 1e-3]" )
+ .def_readwrite( "MAXITER",      &MINLGO::Options::MAXITER,      "Maximal number of iterations (NCVX, PWREF) or nodes (FSBB, RSBB), 0 for no limit [Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB]" )
+ .def_readwrite( "TIMELIMIT",    &MINLGO::Options::TIMELIMIT,    "Maximum run time of a solve (seconds), counted from stats.walltime_all: setup (and read before it), presolve and optimize [Default: 7200]" )
+ .def_readwrite( "DISPLEVEL",    &MINLGO::Options::DISPLEVEL,    "Overall display level [Default: 1]" )
+ .def_readwrite( "PRETIMELIMIT", &MINLGO::Options::PRETIMELIMIT, "Maximum run time for preprocessing (seconds) [Default: 7200]" )
+ .def_readwrite( "SBBTHREADS",   &MINLGO::Options::SBBTHREADS,   "Number of worker threads in the branch-and-bound strategies [Default: 1]" )
+ .def_readwrite( "SBBLAZYPRUNE", &MINLGO::Options::SBBLAZYPRUNE, "Lazy pruning of nodes in parallel branch-and-bound [Default: True]" )
+ .def_readwrite( "SBBDISPFREQ",  &MINLGO::Options::SBBDISPFREQ,  "Minimum interval (in seconds) between progress displays in branch-and-bound, <=0 for every node [Default: 5]" )
+ .def_readwrite( "SBBMINDIAM",   &MINLGO::Options::SBBMINDIAM,   "Width of a continuous variable, relative to its range at the root, below which branch-and-bound no longer branches on it; a node with no variable left to branch on is left unresolved, its bound kept in the best bound, and the search ends INTERRUPTED [Default: 1e-8]" )
+ .def_readwrite( "MINLPSLV",     &MINLGO::Options::MINLPSLV,     "Options of the local search (MINLPSLV.Options), incl. the NLP solver MINLPSLV.NLPSLV.SOLVER and the MIP solver MINLPSLV.MIPSLV.SOLVER" )
+ .def_readwrite( "MINLPBND",     &MINLGO::Options::MINLPBND,     "Options of the relaxations during the global search (MINLPBND.Options), incl. the MIP solver MINLPBND.MIPSLV.SOLVER" )
+ .def_readwrite( "MINLPPRE",     &MINLGO::Options::MINLPPRE,     "Options of the relaxations during presolve (MINLPBND.Options), incl. the MIP solver MINLPPRE.MIPSLV.SOLVER" )
+;
+
+// Statistics
+
+py::class_<MINLGO::Stats> pyMINLGOStats( pyMINLGO, "Stats" );
+
+pyMINLGOStats
+ .def( "reset", []( MINLGO::Stats& self ){ self.reset(); }, "Reset statistics. The statistics are those of one solve: setup starts them anew, keeping the time of read if a model was just read, and presolve starts a new solve, keeping the time of the setup" )
+ .def( "__str__", []( MINLGO::Stats& self ){ std::ostringstream os; self.display( os ); return os.str(); } )
+ .def_property_readonly( "walltime_all",     []( MINLGO::Stats const& self ){ return self.to_time( self.walltime_all ); },     "Total wall-clock time of the solve (seconds): setup, presolve and optimize" )
+ .def_property_readonly( "walltime_setup",   []( MINLGO::Stats const& self ){ return self.to_time( self.walltime_setup ); },   "Cumulated wall-clock time of the setup (seconds)" )
+ .def_property_readonly( "walltime_preproc", []( MINLGO::Stats const& self ){ return self.to_time( self.walltime_preproc ); }, "Cumulated wall-clock time of the preprocessing (seconds)" )
+ .def_property_readonly( "walltime_slvloc",  []( MINLGO::Stats const& self ){ return self.to_time( self.walltime_slvloc ); },  "Cumulated wall-clock time of the local solver, summed over the threads (seconds)" )
+ .def_property_readonly( "walltime_slvrel",  []( MINLGO::Stats const& self ){ return self.to_time( self.walltime_slvrel ); },  "Cumulated wall-clock time of the relaxations, summed over the threads (seconds)" )
+ .def_readonly( "threads", &MINLGO::Stats::threads, "Largest number of threads used by a search, over which the times of the solvers are summed" )
+;
+
+// Solver
+
+pyMINLGO
+ .def( py::init<>() )
+ .def_readwrite( "options", &MINLGO::options )
+ .def_readonly( "stats", &MINLGO::stats )
+#if defined( CANON__WITH_GAMS ) || defined( MC__WITH_GAMS ) || defined( CANON__WITH_MP ) || defined( CANON__WITH_AMPL )
+ .def(
+   "read",
+   []( MINLGO& self, std::string const& filename, bool const init, int const disp )
+     { return self.read( filename, init, disp ); },
+   py::arg("file"),
+   py::arg("init")=false,
+   py::arg("disp")=0,
+   "read optimization model from file: GAMS model (.gms) with CANON__WITH_GAMS, AMPL .nl file with CANON__WITH_MP, AMPL .mod file with CANON__WITH_AMPL; init: whether to take the initial point of the file; returns False if the file cannot be read"
+ )
+#endif
+ .def(
+   "setup",
+   []( MINLGO& self ){ self.setup(); },
+   "setup optimization model, with the options of the local solver and of the relaxations; raises RuntimeError if the NLP solver options.MINLPSLV.NLPSLV.SOLVER is not available in this build"
+ )
+ .def(
+   "presolve",
+   []( MINLGO& self, std::vector<I> X, std::vector<double> const& ini, std::vector<double> const& par )
+     { size_t const n = self.var().size();
+       values( X, n, "X" );
+       return (MINLGO::STATUS)self.presolve( X.empty()? nullptr: X.data(), values( ini, n, "ini" ),
+                                             values( par, self.par().size(), "par" ) ); },
+   py::arg("X")=std::vector<I>(),
+   py::arg("ini")=std::vector<double>(),
+   py::arg("par")=std::vector<double>(),
+   "preprocess the model after setup, in the box X of the variables (their declared bounds if empty), from the initial point ini, with parameter values par: local search, bound tightening and reformulations, by options.PRESOLVE, REDUCE, REFORM and REDCUTS. Returns the status (MINLGO.STATUS): SUCCESSFUL, also when the incumbent is already proven globally optimal; INFEASIBLE; UNBOUNDED if variables in nonlinear terms remain unbounded; INTERRUPTED; FAILED. The tightened bounds are read from variable_bounds"
+ )
+ .def(
+   "optimize",
+   []( MINLGO& self ){ return (MINLGO::STATUS)self.optimize(); },
+   "search for a global optimum after presolve, with the strategy options.STRATEGY. Returns the status (MINLGO.STATUS). Raises RuntimeError before presolve, and for strategy NCVX with a MIP solver other than GUROBI in options.MINLPBND.MIPSLV.SOLVER. External operations in the model (FFDAGEXT, FFANN, FFKAN, ...) are relaxed by the methods in their options: all but AUX depend on the variable ranges only, which NCVX and PWREF do not refine, so that these strategies may return with a valid bound and a gap that is not closed (status INTERRUPTED); a warning is displayed for a model that holds an FFDAGEXT operation, as it was given or after the elimination of variables in presolve (options.REDUCE)"
+ )
+ .def(
+   "export",
+   []( MINLGO& self, bool const relax ){ return self.GAMSexport( relax ); },
+   py::arg("relax")=false,
+   "export the model after presolve, or its relaxation with relax, to the GAMS file options.GAMSEXPORT; returns False if that is not a .gms file name"
+ )
+ .def(
+   "interrupt",
+   []( MINLGO& self ){ self.interrupt(); },
+   "interrupt the solvers of a search in progress"
+ )
+ .def_property_readonly(
+   "status",
+   []( MINLGO const& self ){ return self.get_status(); },
+   "status after the last call to presolve or optimize (MINLGO.STATUS), ABORTED before any"
+ )
+ .def_property_readonly(
+   "incumbent",
+   []( MINLGO const& self ){ return self.get_incumbent(); },
+   py::return_value_policy::reference_internal,
+   "incumbent solution (Solution): x is empty without an incumbent"
+ )
+ .def_property_readonly(
+   "incumbent_value",
+   []( MINLGO const& self ){ return self.get_incumbent_value(); },
+   "incumbent value, including the feasibility correction with options.CORRINC; +1e30 in a minimization or -1e30 in a maximization without an incumbent"
+ )
+ .def_property_readonly(
+   "best_bound",
+   []( MINLGO const& self ){ return self.get_best_bound(); },
+   "best bound on the global optimum: a lower bound in a minimization, an upper bound in a maximization"
+ )
+ .def_property_readonly(
+   "unresolved_nodes",
+   []( MINLGO const& self ){ return self.unresolved_nodes(); },
+   "number of nodes left unresolved by the last branch-and-bound search (FSBB, RSBB): not fathomed, with no variable left to branch on (see options.SBBMINDIAM)"
+ )
+ .def_property_readonly(
+   "variable_bounds",
+   []( MINLGO const& self ){ return self.variable_bounds(); },
+   "bounds of the variables after presolve, as tightened with the incumbent value if any: they enclose the points that improve on the incumbent, not all the feasible points"
+ )
+ .def( "__str__", []( MINLGO const& self ){ std::ostringstream os; os << self; return os.str(); } )
+;
+}

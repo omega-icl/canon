@@ -1,3 +1,24 @@
+#ifdef MC__USE_PROFIL
+ #include "mcprofil.hpp"
+ typedef INTERVAL I;
+#else
+ #ifdef MC__USE_BOOST
+  #include "mcboost.hpp"
+   typedef boost::numeric::interval_lib::save_state<boost::numeric::interval_lib::rounded_transc_opp<double>> T_boost_round;
+   typedef boost::numeric::interval_lib::checking_base<double> T_boost_check;
+   typedef boost::numeric::interval_lib::policies<T_boost_round,T_boost_check> T_boost_policy;
+   typedef boost::numeric::interval<double,T_boost_policy> I;
+ #else
+  #ifdef MC__USE_FILIB
+   #include "mcfilib.hpp"
+   typedef filib::interval<double> I;
+  #else
+   #include "interval.hpp"
+   typedef mc::Interval I;
+  #endif
+ #endif
+#endif
+
 #include "minlgo.hpp"
 
 int main()
@@ -7,6 +28,7 @@ int main()
   for( unsigned i=0; i<NP; i++ ) P[i].set( &DAG );
 
   mc::MINLGO MINLP;
+  typedef mc::MINLGO<I>::Options OPT;
 
   MINLP.set_dag( &DAG );  // DAG
   MINLP.set_var( NP, P, 1, 5, 0 ); // decision variables
@@ -14,36 +36,33 @@ int main()
   MINLP.add_ctr( mc::BASE_OPT::GE,  (P[0]*P[3])*P[1]*P[2]-25 );          // constraints
   MINLP.add_ctr( mc::BASE_OPT::EQ,  sqr(P[0])+sqr(P[1])+sqr(P[2])+sqr(P[3])-40 );
 
+  // The MIP and NLP solvers are selected at run time among those compiled in, e.g.
+  //   MINLP.options.set_mip_solver( mc::MINLGO<>::MIP::HIGHS );
+  //   MINLP.options.set_nlp_solver( mc::MINLGO<>::NLP::IPOPT );
+  // after the options are reset to those of a strategy: the defaults are the first compiled in
   std::cout << MINLP;
-/*
-  // With default options: quadratisation and MIQCQP solution
-  MINLP.options.GAMSEXPORT                  = "doxydoc.gms";
-  MINLP.options.MINLPSLV.DISPLEVEL          = 1;
-  MINLP.options.MINLPBND.DISPLEVEL          = 1;
-  MINLP.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
+
+  // With default options (strategy NCVX): quadratisation and MIQCQP solution, which needs GUROBI
+  if( MINLP.options.MINLPBND.MIPSLV.SOLVER == mc::MINLGO<I>::MIP::GUROBI ){
+    //MINLP.options.GAMSEXPORT                  = "doxydoc.gms";
+    MINLP.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
+    MINLP.setup();
+    MINLP.presolve();
+    //MINLP.GAMSexport();
+    MINLP.optimize();
+    MINLP.stats.display();
+  }
+
+  // Strategy PWREF: hierarchy of piecewise-linear relaxations and MIP solutions
+  MINLP.options.reset( OPT::PWREF );
   MINLP.setup();
   MINLP.presolve();
-  MINLP.GAMSexport();
   MINLP.optimize();
   MINLP.stats.display();
 
-  // With modified options: hierarchy of piecewise-linear relaxation and MIP solution
-  MINLP.options.MAXITER                     = 10;
-  MINLP.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
-  MINLP.options.MINLPBND.POLIMG.ALLOW_QUAD  = 0;
-  MINLP.setup();
-  MINLP.presolve();
-  MINLP.optimize();
-  MINLP.stats.display();
-*/
-  // With modified options: spatial branch-and-bound
-  MINLP.options.STRATEGY                    = mc::MINLGO<>::Options::SBB;
-  MINLP.options.MAXITER                     = 0;
+  // Strategy FSBB: spatial branch-and-bound
+  MINLP.options.reset( OPT::FSBB );
   MINLP.options.MINLPBND.OBBTMAX            = 5;
-  MINLP.options.MINLPPRE.SQUAD.REDUC        = 0;
-  MINLP.options.MINLPPRE.QUADOPTIM          = 0;
-  MINLP.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
-  MINLP.options.MINLPBND.POLIMG.ALLOW_QUAD  = 0;
   MINLP.setup();
   MINLP.presolve();
   MINLP.optimize();
@@ -51,4 +70,3 @@ int main()
 
   return 0;
 }
-

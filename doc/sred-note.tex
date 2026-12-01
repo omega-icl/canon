@@ -1,0 +1,408 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\newtheorem{example}{Example}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\cM}{\mathcal{M}}
+\newcommand{\cL}{\mathcal{L}}
+\newcommand{\cP}{\mathcal{P}}
+\newcommand{\cN}{\mathcal{N}}
+\newcommand{\cT}{\mathcal{T}}
+\newcommand{\cV}{\mathcal{V}}
+\newcommand{\cR}{\mathcal{R}}
+\newcommand{\lm}{\operatorname{lm}}
+\newcommand{\spn}{\operatorname{span}}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,frame=single,
+        framesep=4pt,xleftmargin=6pt,xrightmargin=6pt,showstringspaces=false}
+
+\title{Reduction constraints for polynomial programs:\\ the SRed method and its implementation in CANON}
+\author{Technical note --- draft prepared for B.~Chachuat\\ {\small OMEGA Research Group, Imperial College London}}
+\date{22 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Reduction constraints are linear relations between the nonlinear terms of a model that are implied by its equality constraints. They were introduced by Liberti and Pantelides for linear equality constraints multiplied by variables, and they allow some bilinear terms to be removed from the model without changing its feasible set. The class \code{mc::SRed} of the CANON library searches for such constraints in polynomial programs: it multiplies polynomial equality constraints by monomials up to a chosen degree, optionally divides them, and looks for the combinations of these products that only hold monomials already present in the model. This note states the problem, describes the method in three steps (removal of products that are combinations of others, selection of the products or exhaustive search, elimination with verification) and the rule that decides which monomials the reduction constraints make redundant. It relates each step to published work, separates what is prior art from what appears to be new, and documents the implementation and the numerical evidence available so far.
+\end{abstract}
+
+\section{Introduction}
+
+Deterministic global optimization of polynomial and mixed-integer polynomial programs proceeds by branch-and-bound on relaxations in which every nonlinear monomial $x^\alpha$ is replaced by a variable $w_\alpha$, and the relation $w_\alpha = x^\alpha$ is relaxed by convex and concave estimators \citep{McCormick1976,SheraliTuncbilek1992,TawarmalaniSahinidis2002}. The quality and the size of the relaxation both depend on how many such relations there are, and on the linear relations between the variables $w_\alpha$ that the relaxation knows about. The reformulation-linearization technique (RLT) creates such relations by multiplying constraints together or by variables before linearizing \citep{SheraliAlameddine1992,SheraliAdams1999}.
+
+\citet{Liberti2004,Liberti2005} and \citet{LibertiPantelides2006} observed that, among the products of a linear equality constraint by a variable, some create no bilinear term that is not already in the model, or fewer new terms than there are products. The resulting equations, called \emph{reduction constraints}, are linear in the lifted variables, redundant for the original problem and not for its relaxation. They are also linear relations between existing bilinear terms, strong enough to make some of the definitions $w = x_j x_l$ unnecessary: the reformulated problem has more linear constraints and fewer nonconvex terms, and is exactly equivalent to the original one. Liberti called this ``linearity embedded in nonconvex programs''.
+
+The class \code{mc::SRed} of CANON\footnote{CANON and MC++ are open-source C++ libraries: \url{https://github.com/omega-icl/canon} and \url{https://github.com/omega-icl/mcpp}.} carries this idea over to polynomial programs. The constraints that are multiplied may be any polynomial equality constraints, such as the bilinear component balances of a process model; the multipliers are monomials up to a chosen degree, the \emph{order}; division by monomials may be enabled; and the search is made in one graph of all the products and of all the new monomials that they create. The purpose of this note is fourfold: to state precisely what is searched for (Section~\ref{sec:problem}); to describe how \code{SRed} searches (Section~\ref{sec:method}); to place each ingredient in the literature and say which ones go beyond it (Sections~\ref{sec:background} and~\ref{sec:extensions}); and to document the implementation (Section~\ref{sec:canon}). Appendix~\ref{sec:sources} records how each source was read, because several papers could only be consulted in part.
+
+\section{Background and related work}\label{sec:background}
+
+\subsection{Reduction constraints from linear equality constraints}\label{sec:bg-linear}
+
+Consider a problem with linear equality constraints $Ax=b$, where $A$ has $m$ rows and full row rank, and bilinear terms $w_{jl} = x_j x_l$. Multiplying $Ax=b$ by a variable $x_l$ and replacing products by lifted variables gives $A w_{\cdot l} = b\,x_l$, which is linear \citep{SheraliAlameddine1992}. \citet{Liberti2004} showed that these constraints can replace bilinear term definitions, and \citet{LibertiPantelides2006} gave the argument in the following form: with $u_j := w_{jl} - x_j x_l$, the constraints $Ax=b$ and $A w_{\cdot l} = b\,x_l$ together give $Au = 0$, so that if $u$ is forced to zero on the columns outside a nonsingular $m\times m$ block of $A$, it vanishes everywhere. Hence $m$ of the bilinear terms with $x_l$ need no definition. When not all the products $x_j x_l$ are in the model, a multiplication creates new terms, and it only pays if a set of constraints multiplied by $x_l$ holds fewer new terms than it has constraints (a \emph{valid set}). \citet{LibertiPantelides2006} find valid sets with a bipartite graph for each multiplier $x_l$: the constraints on one side, the variables that do not already form a bilinear term with $x_l$ on the other, and an edge when a variable is in a constraint. A set of $\nu$ constraint nodes adjacent to fewer than $\nu$ variable nodes is a \emph{dilation}, and dilations are found from the failed searches for augmenting paths of a matching algorithm. Their closing section notes that multiplications by different variables can share a new term, which one graph per multiplier does not see, and outlines a single graph with a node for each pair of a constraint and a multiplier. It also warns that the graph only sees the structure of the matrix: a valid set is missed when a matrix is structurally nonsingular and numerically singular.
+
+Two papers extend this to polynomial problems, still with linear equality constraints. \citet{SheraliDalkiranLiberti2012} multiply $Ax=b$ by all the monomials of degree up to $\delta-1$, where $\delta$ is the degree of the problem, and show that for a basis $B$ of $A$, the RLT identities $w_J = \prod_{j\in J} x_j$ for the monomials in the nonbasic variables alone imply the identities for all the other monomials. \citet{Cafieri2012} form the same products, define the companion system $Mz=0$ in the variables $z_J = w_J - \prod_{j\in J}x_j$, and show that the number of monomials that can be replaced equals the rank of this system. They choose which ones greedily, so as to remove the terms with the largest gap between convex and concave envelopes, and for sparse problems they state the choice of constraints and multipliers as a binary program, which they solve with matchings and dilations as above.
+
+\subsection{Products of nonlinear equality constraints}\label{sec:bg-nonlinear}
+
+Multiplying a \emph{nonlinear} polynomial equality constraint by variables is part of the RLT for polynomial programs. \citet{GonzalezRodriguez2023} recall that constraints of degree less than $\delta$ can be multiplied by variables, an enhancement that they trace back to \citet{SheraliTuncbilek1992}, and \citet{SheraliDalkiranLiberti2012} note in their introduction that nonlinear equality constraints can be multiplied by monomials in the same way as linear ones, although their results only use the linear ones. Solvers apply this with a filter on the terms that a product creates. In RAPOSa, equality constraints are multiplied by variables provided that no new RLT variable is needed and the degree stays within $\delta$ \citep{GonzalezRodriguez2023}; the effect reported is slight. GloMIQO and ANTIGONE consider the products of variables, nonlinear terms and equations, and keep those that do not introduce new nonlinear terms; products of an equality constraint by a variable or a nonlinear term are added to the model, the others are used as cutting planes \citep{MisenerFloudas2013,MisenerFloudas2014a,MisenerFloudas2014b}.\footnote{The ANTIGONE documentation distributed with GAMS states that ``RLT multiplies every pairwise combination of: variables; nonlinear terms; equations'' and that the solver ``saves the combinations that do not introduce new terms into the model formulation''; see \url{https://gams.com/52/docs/S_ANTIGONE.html}.} SCIP separates RLT cuts from products of linear constraints with bound factors \citep{Bestuzheva2024}. In the descriptions consulted, a product is retained on its own merits: products are not combined so that their new terms cancel, and no nonlinear term is removed from the model.
+
+Redundant constraints are also derived from the physics of a model. Multiplying the total balance of a mixer by a composition, or the sum of split fractions by a flow, gives the constraints that distinguish the strong formulations of pooling and of bilinear process networks \citep{QuesadaGrossmann1995,TawarmalaniSahinidis2002}. \citet{RuizGrossmann2011} generalize the practice: they obtain redundant constraints from alternative formulations of the same model, based on engineering knowledge, and refer to them as generalized reduction constraints. For the quadratic reformulation of polynomial programs in CANON, \citet{Karia2022} tested another family of redundant constraints, quadratic identities between the monomials of the reformulation, and found that adding them made the three solvers tested slower on average, which they attribute to the loss of sparsity. This is a reminder that redundant constraints are not beneficial by themselves, and one motivation for using them to \emph{remove} nonlinear terms.
+
+\subsection{Moment relaxations and polynomial algebra}\label{sec:bg-algebra}
+
+In the moment and sum-of-squares hierarchies, an equality constraint $h(x)=0$ enters through its multiples: the relaxation of a given order holds the linearization of $h(x)\,x^\alpha = 0$ for all the monomials $x^\alpha$ up to a degree fixed by the order, that is, a truncation of the ideal generated by the equality constraints \citep{Lasserre2001,Laurent2009}. \citet{PenaVeraZuluaga2008} propose a generic transformation by which solution schemes for problems without equality constraints handle problems with them; as described by \citet{GhaddarVeraAnjos2016}, each equality constraint is multiplied by an arbitrary polynomial of bounded degree in the resulting certificates of nonnegativity.
+
+The closest counterpart of the problem studied here is in \citet{VoMuramatsuKojima2008}. To reduce the size of a semidefinite relaxation whose moment matrix is indexed by a set $S$ of monomials, they look for equations $K\,(x^\alpha)_{\alpha\in S} = 0$ that hold on the feasible set. They obtain them from the products $h_i(x)\,x^\alpha = 0$ of the polynomial equality constraints, written as $C_B\,(x^\alpha)_{\alpha\in B} + C_{\bar B}\,(x^\alpha)_{\alpha\in\bar B} = 0$ with $B$ the monomials of $S$ and $\bar B$ the others: any matrix $Q$ with $Q\,C_{\bar B} = 0$ gives $K = Q\,C_B$. In practice they use the rows of $C_B$ whose counterpart in $C_{\bar B}$ is zero, the products that hold no monomial outside $S$, and report that this works well when the equality constraints are sparse. The polynomials sought there and here are the same: combinations of products of equality constraints by monomials that are supported on a given set of monomials. The purpose differs, a smaller semidefinite relaxation there, an exact reformulation with fewer nonlinear terms here, and so does the search, which is where the graph algorithms of Section~\ref{sec:bg-linear} come in.
+
+The matrix whose rows are the products of polynomials by monomials, and whose columns are the monomials, is the Macaulay matrix \citep{Macaulay1916}. \citet{Lazard1983} related its Gaussian elimination to the computation of Gr\"obner bases, on which the algorithms F4 and F5 of \citet{Faugere1999,Faugere2002} are built. The XL algorithm of cryptanalysis multiplies the equations by all the monomials up to a degree and linearizes \citep{Courtois2000}; \citet{Ars2004} showed that it is a redundant variant of F4, which only forms the products that the elimination needs. The redundancy of such matrices is well understood: the identities $f_i f_j - f_j f_i = 0$ make rows linearly dependent, and the criterion of F5 removes one row for each of these dependences before any elimination \citep{Faugere2002,BardetFaugereSalvy2015}. Section~\ref{sec:prune} uses this criterion.
+
+\subsection{Compact linearization}
+
+For binary quadratic problems with assignment constraints, the compact linearization of \citet{Liberti2007} multiplies each constraint by a chosen set of variables so that the products created cover the products required. \citet{Mallach2018} extends it to general linear constraints, selects the multiplications with a mixed-integer program that has one binary variable per multiplication and one indicator per product created, and notes that in a special case this program reduces to a totally unimodular linear program. The program of Section~\ref{sec:select} has the same two families of variables and is totally unimodular without restriction; its purpose is different, to avoid new products rather than to cover required ones.
+
+\section{Reduction constraints of a given order}\label{sec:problem}
+
+Let $x\in\R^n$ and let $f_1,\dots,f_m$ be polynomials, the equality constraints $f_i(x)=0$ of a model. Let $\cM$ be the set of nonlinear monomials, of degree two or more, that participate in the model: those of the equality constraints and those of the objective and other constraints. The \emph{existing} monomials are $\cL := \{1, x_1,\dots,x_n\}\cup\cM$, and $\R[x]_\cL$ denotes the polynomials whose monomials are all in $\cL$; the equality constraints belong to it. For an order $k\ge1$, let $\cT_k$ be the set of monomials of degree $1$ to $k$ in the variables of the model. A \emph{product} is a polynomial $t\,f_i$ with $t\in\cT_k$, and a monomial of a product is \emph{new} if it is not in $\cL$.
+
+\begin{definition}\label{def:red}
+Let $\cV_k := \spn\{\,t\,f_i : 1\le i\le m,\ t\in\cT_k\cup\{1\}\,\}$. The \emph{reduction space} of order $k$ is $\cR_k := \cV_k\cap\R[x]_\cL$. A \emph{reduction constraint} of order $k$ is an equation $r(x)=0$ with $r\in\cR_k$ and $r\notin\spn\{f_1,\dots,f_m\}$, and a set of reduction constraints is \emph{complete} if, together with $f_1,\dots,f_m$, it spans $\cR_k$.
+\end{definition}
+
+A reduction constraint vanishes wherever the equality constraints hold, since it belongs to the ideal that they generate. It is a new linear relation between the existing monomials: after lifting, a linear equation in $x$ and $w$ that the relaxation does not otherwise have. The number of linearly independent reduction constraints is $\dim\cR_k - \dim\spn\{f_i\}$.
+
+\begin{remark}
+The spaces $\cR_k$ increase with $k$ inside the finite-dimensional space $\R[x]_\cL$, and their union is the set of all the polynomials of the ideal that are supported on $\cL$. There is therefore a finite order beyond which no further reduction constraint exists. This order is not known in advance, and the cost of the search grows quickly with $k$, so the order is a truncation chosen by the user; in the experiments reported below, most reduction constraints are found at order 1.
+\end{remark}
+
+\paragraph{Matrix form.} List the products as rows and the monomials as columns, the new monomials first. With $M$ products and $N$ new monomials, the products read
+\begin{equation}\label{eq:AB}
+  A\,\mathbf{n}(x) + B\,\mathbf{m}(x) = 0,
+\end{equation}
+where $\mathbf{n}(x)$ holds the new monomials, $\mathbf{m}(x)$ the existing ones, and $A$ is $M\times N$. The combinations of products without new monomial are the polynomials $y^{\sf T}B\,\mathbf{m}(x)$ with $y^{\sf T}A=0$, of which there are $M-\rank A$ linearly independent vectors $y$. This is the left null space condition $Q\,C_{\bar B}=0$ of \citet{VoMuramatsuKojima2008}, and for linear constraints multiplied by one variable it is the valid set of \citet{LibertiPantelides2006}.
+
+\paragraph{Trivial syzygies.} Not every such $y$ gives a reduction constraint. For two constraints and any monomial $h$, the identity $h\,f_j\,f_i - h\,f_i\,f_j = 0$ expands into a linear dependence between products: with $f_i = \sum_a c_{i,a}\,m_a$,
+\begin{equation}\label{eq:syz}
+  \sum_a c_{j,a}\,(h\,m_a)\,f_i \;-\; \sum_a c_{i,a}\,(h\,m_a)\,f_j \;=\; 0 ,
+\end{equation}
+where a multiplier equal to $1$ stands for the constraint itself. For two linear constraints $f_1 = a^{\sf T}x-\alpha$ and $f_2 = b^{\sf T}x-\beta$ and $h=1$, this reads $\sum_j b_j\,(x_j f_1) - \sum_j a_j\,(x_j f_2) = \beta f_1 - \alpha f_2$: a combination of products that holds no new monomial, and that is a combination of the constraints. Such a $y$ counts in $M-\rank A$ and contributes nothing. For $m$ linear constraints in $n$ variables, there is one identity \eqref{eq:syz} for each pair of constraints and each monomial $h$ of degree at most $k-1$, that is $\binom{m}{2}\binom{n+k-1}{k-1}$ of them, so that their number grows with the order much faster than the number of reduction constraints, which is bounded. This is the redundancy of the XL matrices recalled in Section~\ref{sec:bg-algebra}. Its consequence for a search that counts products and new monomials is that almost all of what it finds at orders 2 and 3 cancels out in the elimination (Table~\ref{tab:prune}).
+
+\section{The SRed method}\label{sec:method}
+
+The search has three steps: products that are combinations of others are removed; the remaining products are either all passed to the elimination, or a selection of them is; the new monomials are eliminated, and the combinations left are checked. A fourth step, optional, determines which monomials the reduction constraints make redundant.
+
+\subsection{Step 1: pruning the trivial syzygies}\label{sec:prune}
+
+Let $\prec$ be a graded monomial order, and for a polynomial $g$ let $\lm(g)$ be its largest monomial. Process the constraints in their given order, and for each $i$ let $G_{i}$ be an echelon form of $f_1,\dots,f_{i-1}$ over the monomials, so that the polynomials of $G_{i}$ span the same space and have distinct largest monomials.
+
+\begin{proposition}[Pruning]\label{prop:prune}
+Remove from the pool every product $t\,f_i$ for which there are $g\in G_i$ and a monomial $h$ with
+\begin{equation}\label{eq:prune}
+  t = h\,\lm(g),\qquad \deg\lm(g)\ge1,\qquad \deg h + \deg f_i \le k .
+\end{equation}
+Then the products that remain, together with $f_1,\dots,f_m$, span $\cV_k$.
+\end{proposition}
+
+\begin{proof}
+From $h\,g\,f_i = h\,f_i\,g$,
+\[
+  t\,f_i \;=\; -\,h\,\bigl(g-\lm(g)\bigr)\,f_i \;+\; h\,f_i\,g .
+\]
+The first term is a combination of products $t' f_i$ with $t' = h\,m$ for the monomials $m\prec\lm(g)$ of $g$; then $t'\prec t$, and $\deg t'\le\deg t\le k$ since the order is graded (if $t'=1$ the product is $f_i$ itself). Since $g$ is a combination of $f_1,\dots,f_{i-1}$, the second term is a combination of products of these constraints by the monomials of $h\,f_i$, whose degree is at most $\deg h+\deg f_i\le k$ (a monomial equal to 1 gives the constraint itself). Hence $t\,f_i$ is in the span of the constraints, of the products of $f_i$ by multipliers smaller than $t$, and of the products of earlier constraints. The claim follows by induction on $(i,t)$, with $i$ compared first and $t$ by $\prec$.
+\end{proof}
+
+This is the criterion of the F5 algorithm in the matrix form given by \citet[Proposition 8]{BardetFaugereSalvy2015}, with the degree condition in \eqref{eq:prune} added because the pool is truncated by the degree of the multipliers instead of the degree of the products. The pruning removes one product for each dependence that it detects; it does not change $\cR_k$.
+
+\begin{remark}[Linear constraints]\label{rem:sdl}
+Let the constraints be linear and in echelon form, with $x_{\beta(i)} = \lm(f_i)$ the basic variable of constraint $i$. Condition \eqref{eq:prune} always holds for the degrees, and a product $t\,f_i$ is removed exactly when $t$ holds a basic variable $x_{\beta(j)}$ with $j<i$. The largest monomial of a product that remains is $t\,x_{\beta(i)}$, and the map $(i,t)\mapsto t\,x_{\beta(i)}$ is a bijection from the remaining products onto the monomials of degree $2$ to $k+1$ that hold at least one basic variable: given such a monomial $u$, the only product mapped to it is the one with $i$ the smallest index such that $x_{\beta(i)}$ divides $u$, and $t=u/x_{\beta(i)}$. The remaining products are therefore linearly independent, and they express each monomial with a basic variable through smaller monomials, hence by recursion, and with the constraints themselves, through monomials in the nonbasic variables. This is the result of \citet{SheraliDalkiranLiberti2012} recalled in Section~\ref{sec:bg-linear}, obtained here as a by-product of the pruning; the correspondence was also checked by enumeration on small systems.
+\end{remark}
+
+\subsection{Step 2: exhaustive search, or selection of the products}\label{sec:select}
+
+Let $\cP$ be the products left by the pruning (or all of them if the pruning is disabled), $\cN$ the new monomials that they hold, and $G$ the bipartite graph on $\cP\cup\cN$ with an edge when a product holds a new monomial. This is the single graph outlined in the closing section of \citet{LibertiPantelides2006}, here for multipliers of any degree and for polynomial constraints.
+
+\paragraph{Exhaustive search.} A product that holds a new monomial found in no other product cannot take part in a combination without new monomials. Removing such products, and repeating until every new monomial left is in at least two products, loses nothing:
+
+\begin{proposition}[Peeling]\label{prop:peel}
+Let $\cP'\subseteq\cP$ be the products left when no product of $\cP'$ holds a new monomial that no other product of $\cP'$ holds. Every $y$ with $y^{\sf T}A=0$ is zero outside $\cP'$.
+\end{proposition}
+
+\begin{proof}
+If the new monomial $c$ is held by the product $p$ only, the column of $A$ for $c$ has a single nonzero entry, in row $p$, and $y^{\sf T}A=0$ forces $y_p=0$. Removing row $p$ leaves a matrix for which the same argument applies.
+\end{proof}
+
+When $\cP'$ has no more than a given number of products (option \code{ALLMAX}), all of them are passed to the elimination. With Propositions~\ref{prop:prune} and~\ref{prop:peel}, and since $\spn\{f_i\}\subseteq\R[x]_\cL$ gives $\cV_k\cap\R[x]_\cL = \spn\cP\cap\R[x]_\cL + \spn\{f_i\}$, the set of reduction constraints returned is then complete in the sense of Definition~\ref{def:red}, up to the tolerances of the elimination.
+
+\paragraph{Selection.} Beyond that size, a subset of the products is selected. For $S\subseteq\cP$ with neighbours $\cN(S)$, the products of $S$ admit at least $|S|-|\cN(S)|$ independent combinations without new monomial. The selection is the smallest set $S$ that maximizes this excess. By the K\"onig--Ore formula, the largest excess is the number of products left unmatched by a maximum matching of $G$, and the smallest maximizer is the set of products reached from the unmatched ones along alternating paths; it is unique because $|S|-|\cN(S)|$ is supermodular. \code{SRed} computes a maximum matching with the algorithm of \citet{HopcroftKarp1973} and collects this set. It is the union of the dilations that the search of \citet{LibertiPantelides2006} visits, and the part of the Dulmage--Mendelsohn decomposition of $A$ that has more rows than columns \citep{DulmageMendelsohn1958,PothenFan1990}.
+
+The same selection is the solution of the binary program
+\begin{equation}\label{eq:mip}
+  \max\ \sum_{p\in\cP} s_p - (1+\epsilon)\sum_{c\in\cN} h_c
+  \quad\text{s.t.}\quad h_c\ge s_p \ \text{ for each edge } (p,c),\qquad s_p\in\{0,1\},\ h_c\in[0,1],
+\end{equation}
+where $s_p=1$ if the product $p$ is selected, $h_c=1$ if the new monomial $c$ is created, and a small $\epsilon>0$ breaks ties in favour of the smallest selection. This is how the selection was first implemented in \code{SRed}, and it is close to the program of \citet{Cafieri2012}. Each constraint of \eqref{eq:mip} has one coefficient $+1$ and one $-1$, so the constraint matrix is totally unimodular and the linear relaxation has integral vertices: \eqref{eq:mip} is a maximum-weight closure problem \citep{Picard1976}. The program, its relaxation and the matching give the same selection as long as $\epsilon\,|\cN|<1$; beyond, the program may forgo a reduction constraint that costs more than $1/\epsilon$ new monomials. In 428 test cases the three selections were identical, the matching being 100 to 300 times faster than the mixed-integer program (Table~\ref{tab:select}).
+
+\paragraph{What a selection can miss.} A selection sees the pattern of $A$, not its entries: it guarantees $|\cP|$ minus the \emph{structural} rank of $A$ combinations, whereas there are $|\cP|-\rank A$. The entries of $A$ are far from generic, since every row repeats the coefficients of one constraint, so that a numerical rank below the structural rank is not exceptional. In the full pool, the trivial syzygies are what makes many of these cancellations visible to the count; once they are pruned, the same reduction constraint may only be reachable through products whose new monomials cancel by the values of the coefficients.
+
+\begin{example}\label{ex:caveat}
+Let $f_1 = x_0+x_1+x_2-1$ and $f_2 = x_2+x_3-1$, with $\cM=\{x_2^2,\ x_2x_3\}$ and $k=1$. The product $x_2 f_2 = x_2^2+x_2x_3-x_2$ holds no new monomial: it is a reduction constraint by itself, and a selection among all the products finds it. Pruning removes it, because $x_2=\lm(f_1)$:
+\[
+  x_2 f_2 \;=\; x_2 f_1 + x_3 f_1 - x_0 f_2 - x_1 f_2 + f_2 - f_1 .
+\]
+After pruning and peeling, the four products on the right-hand side remain, with the four new monomials $x_0x_2$, $x_1x_2$, $x_0x_3$, $x_1x_3$ (Figure~\ref{fig:caveat}). The graph has a perfect matching, so no set of products has an excess and a selection returns nothing; yet $A$ has rank 3, and the elimination of the four products returns $x_2^2+x_2x_3-x_3+x_0+x_1-x_2=0$, which is $x_2 f_2+f_1-f_2$. With \code{SRed}: one reduction constraint by exhaustive search, none by selection after pruning, one by selection without pruning.
+\end{example}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=2.6cm,y=0.9cm,every node/.style={font=\small},
+  prod/.style={draw,rounded corners=2pt,minimum width=1.5cm,minimum height=0.55cm},
+  mon/.style={draw,circle,inner sep=1.5pt,minimum width=1.0cm}]
+  \node[prod] (p1) at (0,3) {$x_2 f_1$};
+  \node[prod] (p2) at (0,2) {$x_3 f_1$};
+  \node[prod] (p3) at (0,1) {$x_0 f_2$};
+  \node[prod] (p4) at (0,0) {$x_1 f_2$};
+  \node[mon] (c1) at (2,3) {$x_0x_2$};
+  \node[mon] (c2) at (2,2) {$x_1x_2$};
+  \node[mon] (c3) at (2,1) {$x_0x_3$};
+  \node[mon] (c4) at (2,0) {$x_1x_3$};
+  \draw[very thick] (p1)--(c1); \draw (p1)--(c2);
+  \draw (p2)--(c3); \draw[very thick] (p2)--(c4);
+  \draw (p3)--(c1); \draw[very thick] (p3)--(c3);
+  \draw[very thick] (p4)--(c2); \draw (p4)--(c4);
+  \node[anchor=west] at (2.6,1.5) {$A=\begin{pmatrix}1&1&0&0\\0&0&1&1\\1&0&1&0\\0&1&0&1\end{pmatrix}$};
+\end{tikzpicture}
+\caption{Products and new monomials of Example~\ref{ex:caveat} after pruning and peeling. The thick edges are a perfect matching: the graph has no dilation, although the rows of $A$ satisfy $\text{row}_1+\text{row}_2-\text{row}_3-\text{row}_4=0$.}
+\label{fig:caveat}
+\end{figure}
+
+\subsection{Step 3: elimination and verification}\label{sec:elim}
+
+The products passed to the elimination are written as in \eqref{eq:AB}, each scaled to a largest coefficient of magnitude 1. The new monomials are eliminated one at a time by Gaussian elimination with partial pivoting among the products that have not served as pivot (largest coefficient; lowest degree of the multiplier in case of ties), so that the multipliers of the row operations are at most 1 in magnitude. A product left without pivot holds no new monomial: it is a candidate $r\in\spn\cP\cap\R[x]_\cL$. A candidate is retained if it does not vanish and is linearly independent, over the monomials, of the equality constraints and of the reduction constraints already retained; this discards what remains of the trivial syzygies.
+
+Each retained candidate is then verified. The vector $y$ of its combination is recovered by replaying the recorded row operations backwards, the polynomial $\sum_p y_p\,t_p f_{i_p}$ is computed anew from the products, and the constraint is accepted only if the new monomials cancel in it to within a tolerance relative to its largest coefficient. The recomputed polynomial is the one returned, and the constraints with a non-negligible entry in $y$ are recorded as the constraints \emph{used} by the search. The verification is not a formality: these matrices are large and highly rank deficient, and an elimination without it, and without bounded multipliers, was observed to return constraints that are violated at feasible points (Section~\ref{sec:evidence}).
+
+\subsection{Step 4: which monomials become redundant}\label{sec:linearize}
+
+Let $r_1,\dots,r_q$ be the reduction constraints, $r_\kappa = \sum_{i\in U} g_{\kappa,i}\,f_i$, where $U$ indexes the constraints used and the $g_{\kappa,i}$ are polynomials. Let $C$ be the matrix of the coefficients of the nonlinear monomials in the reduction constraints, $C_{\kappa,e}$ being the coefficient of $e\in\cM$ in $r_\kappa$.
+
+\begin{proposition}[Implied monomials]\label{prop:lin}
+Let $E\subseteq\cM$ be such that (a) no monomial of $E$ appears in a constraint $f_i$ with $i\in U$, and (b) the columns of $C$ indexed by $E$ are linearly independent. Let $\tilde r_\kappa(x,w)$ be $r_\kappa$ with each monomial $e\in E$ replaced by a variable $w_e$. If $(x,w)$ satisfies $f_i(x)=0$ for $i\in U$ and $\tilde r_\kappa(x,w)=0$ for $\kappa=1,\dots,q$, then $w_e=e(x)$ for all $e\in E$.
+\end{proposition}
+
+\begin{proof}
+By construction $\tilde r_\kappa(x,w) = r_\kappa(x) + \sum_{e\in E} C_{\kappa,e}\,z_e$ with $z_e := w_e-e(x)$, and $r_\kappa(x)=\sum_{i\in U}g_{\kappa,i}(x)\,f_i(x)=0$. Hence $C_E\,z=0$, and $z=0$ by (b).
+\end{proof}
+
+The monomials of $E$ can thus be replaced by variables throughout the model, \emph{without} the definitions $w_e = e(x)$: the reduction constraints leave no other value for $w_e$, so the reformulation is exact and has $|E|$ fewer nonlinear terms. The largest possible $E$ has as many monomials as the rank of the columns of $C$ that satisfy (a). Sets $E$ that satisfy (b) are the independent sets of a linear matroid, so that a greedy choice by decreasing priority is optimal for any priority; \code{SRed} offers two, the monomials found in most reduction constraints first, or those of highest degree first.
+
+When the constraints multiplied are linear, their monomials are linear, condition (a) is void, and Proposition~\ref{prop:lin} is the argument of \citet{LibertiPantelides2006} and of \citet{Cafieri2012} recalled in Section~\ref{sec:bg-linear}. For polynomial constraints, condition (a) cannot be dropped. If a monomial of a constraint $f_i$, $i\in U$, is replaced by a free variable, then $f_i(x)=0$ is no longer enforced as such, and the reduction constraints only enforce $g_{\kappa,i}(x)\,f_i(x)=0$, which leaves $f_i$ free where the multiplier vanishes.
+
+\begin{example}\label{ex:monom}
+Let $f_1 = x_0x_1+x_0-x_2$ and $f_2 = x_0+x_3-1$, with $\cM = \{x_0x_1,\ x_0x_1^2,\ x_1x_2,\ x_1x_3\}$. At order 1 there are two reduction constraints, $r_1 = x_1 f_1 = x_0x_1^2+x_0x_1-x_1x_2$ and $r_2 = x_1 f_2 = x_0x_1+x_1x_3-x_1$, and $C$ has rank 2. Ignoring (a), one could choose $E=\{x_0x_1,\ x_1x_3\}$. The lifted system is then $w_a+x_0-x_2=0$, $x_0+x_3-1=0$, $x_0x_1^2+w_a-x_1x_2=0$ and $w_a+w_b-x_1=0$. Eliminating $w_a$ between the first and third equations gives $(x_1-1)\,\bigl(x_0x_1+x_0-x_2\bigr)=0$: every point with $x_1=1$ is feasible for the lifted system whatever the value of $x_2$, and the constraint $f_1=0$ is lost there. With (a), the candidates are $x_0x_1^2$, $x_1x_2$ and $x_1x_3$, and \code{SRed} returns $E=\{x_0x_1^2,\ x_1x_3\}$.
+\end{example}
+
+The proof also says how the result must be used. The monomials of $E$ are replaced by variables where they appear as such in the reduction constraints, not inside larger monomials; the constraints used are left as they are; anywhere else in the model the substitution is free.
+
+\section{Extensions over existing work and their status}\label{sec:extensions}
+
+Table~\ref{tab:status} summarizes how the ingredients of \code{SRed} relate to the work reviewed in Section~\ref{sec:background}. The core of the method is prior art: the products, the graph, the matching, and the linearization argument for linear constraints. The following points go beyond what was found in the sources consulted; Appendix~\ref{sec:sources} qualifies what ``found'' means.
+
+\begin{table}[t]
+\centering\small
+\caption{Ingredients of \code{SRed} and their closest published counterparts.}\label{tab:status}
+\begin{tabular}{@{}p{0.25\textwidth}p{0.40\textwidth}p{0.27\textwidth}@{}}
+\toprule
+Ingredient & Closest published counterpart & Status in \code{SRed}\\
+\midrule
+Products of polynomial equality constraints by monomials &
+RLT for polynomial programs; RAPOSa; GloMIQO and ANTIGONE; moment hierarchies; Vo et al. &
+Prior art\\[2pt]
+Keeping products without new term &
+ANTIGONE, RAPOSa (single products); Vo et al. (heuristic) &
+Prior art\\[2pt]
+Combinations in which the new terms cancel &
+Liberti \& Pantelides, Cafieri et al.\ (linear constraints); Vo et al.\ state the condition for polynomial constraints, for another purpose &
+Extended to polynomial constraints, any order, one graph\\[2pt]
+Selection by matching and dilations; binary program &
+Liberti \& Pantelides; Cafieri et al.; Mallach &
+Prior art; identification with the closure problem and the Dulmage--Mendelsohn block is elementary\\[2pt]
+Removal of monomials implied by the reduction constraints &
+Liberti \& Pantelides; Cafieri et al.\ (linear constraints only) &
+Condition (a) of Proposition~\ref{prop:lin} for polynomial constraints: not found\\[2pt]
+Division by monomials & None found & Not found; see the validity condition below\\[2pt]
+Pruning of trivial syzygies &
+F5 criterion in computer algebra; Sherali et al.\ for linear constraints &
+Transfer to this setting, and Remark~\ref{rem:sdl}: not found\\[2pt]
+Exhaustive search by peeling &
+Structural caveat noted by Liberti \& Pantelides &
+Proposition~\ref{prop:peel} and Example~\ref{ex:caveat}: not found, elementary\\[2pt]
+Verified elimination & --- & Implementation\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Polynomial constraints as the constraints multiplied.} The papers on reduction constraints restrict the constraints multiplied to linear ones. Multiplying nonlinear equality constraints is standard in RLT and in the moment hierarchies, and solvers already keep the products that create no new term, so this alone is not new. What \code{SRed} adds is the combination of the two lines: the search of Liberti and Pantelides for combinations in which new terms cancel, applied to polynomial constraints, and the removal of nonlinear terms that follows, with the condition that makes it exact. A bilinear balance shows the point.
+
+\begin{example}\label{ex:balance}
+A stream with total flow $F$, component flows $F_1,F_2$ and compositions $x_1,x_2$ satisfies $f_1 = x_1F-F_1$, $f_2 = x_2F-F_2$ and $f_3 = x_1+x_2-1$. At order 1, \code{SRed} returns the reduction constraint $F\,f_3 = x_1F+x_2F-F$ and reports that it used $f_3$ only, so that the monomials $x_1F$ and $x_2F$ of $f_1$ and $f_2$ are candidates; $C$ has rank 1 and one of them, $x_2F$, is returned. The model becomes $x_1F-F_1=0$, $w-F_2=0$, $x_1+x_2-1=0$ and $x_1F+w-F=0$, with one bilinear term instead of two, and the relaxation now holds the total balance $F_1+F_2=F$.
+\end{example}
+
+\paragraph{Division.} With divisions enabled, the pool also holds the quotients $f_i/t$ for $t\in\cT_k$. A term $m/t$ in which $t$ does not divide $m$ is treated as new, as is a quotient monomial of degree two or more that is not in $\cM$; the rest of the search is unchanged. Division finds relations that no multiplication finds: if the last constraint of Example~\ref{ex:balance} is written $x_1F+x_2F-F=0$, dividing it by $F$ returns $x_1+x_2-1=0$. The status of such a constraint differs from that of Definition~\ref{def:red}. If $D$ is the least common multiple of the dividers in a combination $r$, then $D\,r$ belongs to the ideal $I$ of the constraints, that is, $r$ belongs to the ideal quotient $I:D$ \citep[Chapter~4]{CoxLittleOShea2015}. Hence $r$ vanishes at the feasible points where $D(x)\neq0$, and on the closure of this set, but not necessarily where $D(x)=0$: in the example, the points with $F=0$ and $x_1+x_2\neq1$ satisfy the original constraints and violate the new one. A reduction constraint obtained with a division is therefore implied only if the dividing variables cannot vanish on the feasible set, for instance because of positive lower bounds; otherwise it is a modelling decision that removes the solutions with $D(x)=0$ that are not limits of other solutions. \code{SRed} does not see the bounds and does not check this; divisions are disabled by default. No systematic use of division was found in the literature consulted.
+
+\paragraph{Higher order and pruning.} \citet{Cafieri2012} and \citet{SheraliDalkiranLiberti2012} multiply by monomials of higher degree, for linear constraints, and work with a basis of the resulting system or of $A$. For a search based on counting, the growth of the trivial syzygies with the order is the main obstacle, and no discussion of it was found in the papers on reduction constraints. The pruning is a known device of computer algebra; its use here, and the observation that for linear constraints it reproduces the basis argument of Sherali, Dalkiran and Liberti (Remark~\ref{rem:sdl}), appear to be new.
+
+\paragraph{Exhaustive search.} \citet{LibertiPantelides2006} point out that a graph search misses the cancellations that depend on the coefficients. Proposition~\ref{prop:peel} gives a simple way to dispense with the selection when the pool is small enough, with a guarantee of completeness, and Example~\ref{ex:caveat} shows that the issue is not marginal once the pool has been pruned.
+
+\section{Implementation in CANON}\label{sec:canon}
+
+\subsection{Class and interface}
+
+The method is implemented in the header \code{src/sred.hpp} as the class template \code{mc::SRed}, whose parameters are the type of the keys that identify the variables and their ordering. Polynomials are sparse polynomials of MC++ (\code{mc::SPoly}), maps from monomials (\code{mc::SMon}) to coefficients, with variables identified by a key: an index by default, or a variable of an expression graph (\code{mc::FFVar}), which is how the class is used on models held as directed acyclic graphs. Monomials with negative exponents, needed for the quotients, are handled by an extension of the monomial class. The graded order of \code{mc::SMon} is the order $\prec$ of Section~\ref{sec:prune}. The elimination is dense; the rank computations of Step~4 use the singular value decomposition of Armadillo.
+
+The following program searches for the reduction constraints of the example of the closing section of \citet{LibertiPantelides2006}, $x_0+x_1=1$ with the monomials $x_0^2$ and $x_1^2$:
+\begin{lstlisting}[language=C++]
+#include "sred.hpp"
+typedef mc::SPoly<> t_SPoly;
+
+const unsigned NX = 3, NF = 2;
+t_SPoly X[NX], F[NF];
+for( unsigned i=0; i<NX; ++i ) X[i].var( i );
+F[0] = X[0] + X[1] - 1.;
+F[1] = sqr(X[0]) - sqr(X[1]) - X[2];
+
+mc::SRed<> SRF;
+SRF.options.ORDER = 1;
+SRF.set_monomials( NF, F, &t_SPoly::mapmon );     // monomials of the model
+SRF.search_reductions( 1, F, &t_SPoly::mapmon );  // equality constraint: F[0]
+std::cout << SRF;
+\end{lstlisting}
+It returns $x_0-x_1-x_0^2+x_1^2=0$, which is $(x_1-x_0)\,f_1$ and combines the multiplications by $x_0$ and by $x_1$ through the new term $x_0x_1$ that they share, and reports $x_1^2$ as implied. The method \code{set\_monomials} defines $\cM$. The method \code{search\_reductions} takes the equality constraints and a flag \code{LINEARIZE} for Step~4, and returns the number of implied monomials, or of reduction constraints without the flag. The results are read from \code{RedCtr()} (reduction constraints), \code{ElimMon()} (the set $E$), \code{UsedCtr()} (the set $U$) and \code{exhaustive()} (whether the search was exhaustive). The Python interface exposes the same class as \code{canon.SRed}:
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python]
+import pymcpp, canon
+F, F1, F2, x1, x2 = [ pymcpp.SPoly(i) for i in range(5) ]
+P = [ x1*F - F1, x2*F - F2, x1 + x2 - 1. ]      # stream model of Section 5
+SR = canon.SRed()
+SR.set_monomials( P )
+SR.search_reductions( P, LINEARIZE=True )
+print( SR.RedCtr, SR.ElimMon, SR.UsedCtr, SR.exhaustive )
+\end{lstlisting}
+\end{minipage}
+
+\subsection{Options}
+
+Table~\ref{tab:options} lists the options that control the search. With the defaults, no mixed-integer solver is needed. The selection by the program \eqref{eq:mip} is kept as an alternative, solved through the CANON wrapper \code{mc::MIPSLV} with Gurobi, CPLEX or HiGHS chosen at run time; its linear relaxation is obtained by setting the option \code{CONTRELAX} of the wrapper.
+
+\begin{table}[t]
+\centering\small
+\caption{Main options of \code{mc::SRed}.}\label{tab:options}
+\begin{tabular}{@{}llp{0.66\textwidth}@{}}
+\toprule
+Option & Default & Meaning\\
+\midrule
+\code{ORDER} & 1 & Order $k$: largest degree of the multipliers and dividers\\
+\code{NODIV} & true & Disable divisions\\
+\code{PRUNE} & true & Remove the products of Proposition~\ref{prop:prune}\\
+\code{ALLMAX} & 2000 & Largest number of products, after peeling, for which the search is exhaustive; 0 to always select\\
+\code{SELECT} & \code{MATCH} & Selection when one is made: \code{MATCH}, maximum matching; \code{MIP}, program \eqref{eq:mip}\\
+\code{REDTOL} & $10^{-3}$ & $\epsilon$ in \eqref{eq:mip}\\
+\code{RKRTOL} & $10^{-10}$ & Relative tolerance of the rank decisions: pivots, linear independence, verification (times 100)\\
+\code{LINPRIO} & \code{COUNT} & Priority in Step~4: \code{COUNT}, monomials found in most reduction constraints; \code{DEGREE}, highest degree\\
+\code{MIPSLV} & & Options of the mixed-integer solver for \code{SELECT=MIP}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Use within the reformulation of a model}
+
+The class \code{mc::MINLPREF} of CANON reformulates a mixed-integer nonlinear model before it is passed to a solver or to the bounding procedures. Its method \code{append\_reduction\_constraints} calls \code{SRed} on the polynomial equality constraints of the model, with the options held in \code{options.SRED}, and appends the reduction constraints to the model. With the option \code{REDELIM}, Step~4 is run and the implied monomials are replaced by auxiliary variables, following the rules of Section~\ref{sec:linearize}: the constraints in \code{UsedCtr()} are left as they are, and in the reduction constraints only the exact occurrences of the monomials are replaced. A subsequent quadratization of the model by \code{mc::SQuad} then operates on fewer nonlinear monomials.
+
+\subsection{Tests and numerical evidence}\label{sec:evidence}
+
+The class is covered by a C++ test program (\code{test/POLYSYMB/check\_SRED.cpp}, 154 checks) and a Python one (\code{src/interface/check\_SRED.py}, 164 checks). Beyond the interface, they check on each model and for orders 1 to 3 that the reduction constraints vanish at random feasible points, are linearly independent of each other and of the constraints, and hold no monomial outside $\cL$; that the implied monomials, taken as free variables, add no degree of freedom to the constraints at feasible points; and that the exhaustive search, the matching, the program \eqref{eq:mip} and its relaxation return reduction constraints with the same span. The numbers below were obtained during development with HiGHS as the mixed-integer solver; they are indicative, and a systematic benchmark remains to be done.
+
+\paragraph{Completeness.} On 60 random polynomial models, for which the dimension of $\cR_k$ was computed independently in rational arithmetic, the default settings return all the reduction constraints: 191 of 191 at order 1 and 329 of 329 at order 2. On the same models, the monomials returned by Step~4 are implied in every case.
+
+\paragraph{Pruning.} Table~\ref{tab:prune} shows the selection with and without pruning on three problems: a set of four linear constraints with 17 quadratic monomials (QUAD2); a process model with three streams of two components, 15 variables and 11 constraints, six of them bilinear (STREAMS); and a random linear system with 20 variables and 8 constraints, in which half of the bilinear terms are present. Without pruning, the selection grows with the order while the number of reduction constraints does not. The selection after pruning is the smallest, and occasionally incomplete: on 100 random polynomial models at order 2 it returned 521 of the 526 possible reduction constraints, against 525 for the selection without pruning, and on 60 random linear systems with 30 to 70\% of the bilinear terms present, 297 of 301 against 301. The exhaustive search after pruning returned all of them in both families.
+
+\begin{table}[t]
+\centering\small
+\caption{Selection without and with pruning: products selected, new monomials, candidates left by the elimination, and reduction constraints retained.}\label{tab:prune}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Problem, order & Pruning & Products & New monomials & Candidates & Retained\\
+\midrule
+QUAD2, order 1 & no & 23 & 3 & 20 & 14\\
+QUAD2, order 2 & no & 107 & 59 & 52 & 14\\
+QUAD2, order 3 & no & 331 & 185 & 155 & 14\\
+QUAD2, orders 1 to 3 & yes & 17 & 3 & 14 & 14\\
+\addlinespace
+STREAMS, order 2 & no & 666 & 539 & 192 & 3\\
+STREAMS, order 2 & yes & 3 & 0 & 3 & 3\\
+STREAMS, order 3 & no & 5410 & 3647 & 2008 & 3\\
+STREAMS, order 3 & yes & 1527 & 1450 & 187 & 3\\
+\addlinespace
+Linear, order 2 & no & 1836 & 1641 & 558 & 26\\
+Linear, order 2 & yes & 128 & 102 & 26 & 26\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Selection.} The program \eqref{eq:mip}, its linear relaxation and the matching returned the same selection in all 428 cases compared. Table~\ref{tab:select} gives the times.
+
+\begin{table}[t]
+\centering\small
+\caption{Time of the selection, without pruning (seconds).}\label{tab:select}
+\begin{tabular}{@{}p{0.52\textwidth}rrr@{}}
+\toprule
+Problem & Program \eqref{eq:mip} & Linear relaxation & Matching\\
+\midrule
+400 random cases, total & 4.5 & 0.67 & 0.044\\
+STREAMS, six streams of four components (54 variables, 34 constraints), order 2: 52\,326 products & 29.2 & 2.1 & 0.09\\
+STREAMS, three streams of two components, order 3: 8\,965 products & 1.5 & 0.37 & 0.012\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Elimination.} An earlier version of the elimination, which did not bound the multipliers of the row operations and did not verify its results, returned invalid constraints on large systems at order 2: on a linear system with 20 variables and 8 constraints, 6 of the 32 constraints returned were violated at feasible points, by up to 12\%. The present version returns 26 constraints on this system, none violated, and this case is part of the test program. The limit of the dense elimination is reached at a few thousand products: on a linear system with 30 variables and 12 constraints at order 2, the exhaustive search (3829 products, 4911 new monomials) returned 56 reduction constraints where the selection after pruning (290 products) returned 58, and the count depended on the tolerance. This is the reason for the default value of \code{ALLMAX}.
+
+\section{Limitations and open questions}
+
+The search is exact only up to the truncation by the order and, when a selection is made, up to the cancellations that the graph does not see. The elimination is dense and in floating-point arithmetic; a sparse or rational elimination, or one organized by blocks of the Dulmage--Mendelsohn decomposition, would extend the range of the exhaustive search. The pruning depends on the order of the constraints and on the monomial order, which fix the basis in Remark~\ref{rem:sdl}; \citet{SheraliDalkiranLiberti2012} choose the basis from the relaxation, and \citet{Cafieri2012} choose the monomials to remove from the gaps of their envelopes, which requires the bounds. A priority of this kind could be added to Step~4. Divisions call for a check that the dividers cannot vanish, which belongs to the reformulation layer where bounds are known.
+
+The main open question is computational. Reduction constraints tighten the relaxation and Step~4 reduces the number of nonlinear terms, but they also add dense linear rows, and the experience of \citet{Karia2022} with other redundant constraints was negative. Whether the constraints found by \code{SRed}, with and without the removal of the implied monomials, improve the solution of polynomial and process models by global solvers has not been assessed systematically.
+
+On the novelty of the method, the review behind Section~\ref{sec:background} supports a cautious statement. \code{SRed} generalizes and implements the reduction constraints of Liberti and Pantelides; the extension of the exact removal of nonlinear terms to polynomial constraints, with condition (a) of Proposition~\ref{prop:lin}, the use of division, and the pruning with its link to the result of Sherali, Dalkiran and Liberti were not found in the sources consulted. The underlying object, the polynomials of a truncated ideal supported on a set of monomials, is classical, and it was already used for polynomial equality constraints by \citet{VoMuramatsuKojima2008} in semidefinite relaxations.
+
+\appendix
+\section{Sources and how they were read}\label{sec:sources}
+
+The statements of Section~\ref{sec:background} rest on readings of unequal depth, which matters for any claim that something was ``not found''. Read in full from the authors' copies: \citet{LibertiPantelides2006}, \citet{Cafieri2012}, and \citet{VoMuramatsuKojima2008} in its research report version (B-437, Tokyo Institute of Technology, December 2006). Read in part, the first 50 to 60\% of the text: \citet{SheraliDalkiranLiberti2012}, up to and including the main propositions; \citet{GonzalezRodriguez2023}, in its preprint version, including the two passages on the products of equality constraints; \citet{MisenerFloudas2014b}, in its accepted version, including the description of the RLT step; \citet{Karia2022}; \citet{BardetFaugereSalvy2015}, in its preprint version, including Proposition~8; \citet{Ars2004} and \citet{Mallach2018} were read in full. Abstract or summary only: \citet{Liberti2004} and \citet{Liberti2005} (with the published summary of Liberti's thesis), \citet{DalkiranSherali2013}, \citet{RuizGrossmann2011} (and the abstract of the corresponding conference presentation), \citet{Bestuzheva2024}. Not accessible: the body of \citet{MisenerFloudas2013} and of \citet{MisenerFloudas2014a}, for which the statements above rely on \citet{MisenerFloudas2014b} and on the documentation of the solver; and the body of \citet{PenaVeraZuluaga2008}, described here through its abstract and through \citet{GhaddarVeraAnjos2016}. The other references are standard and are cited from prior knowledge of their content. The two papers by Misener and Floudas and the paper by Pe\~na, Vera and Zuluaga are the ones to read in full before the statements of Section~\ref{sec:extensions} are relied upon in a publication; the later RLT literature, in particular the work of Dalkiran and Sherali after 2013, was only searched by keywords.
+
+\bibliographystyle{plainnat}
+\bibliography{sred-note}
+
+\end{document}

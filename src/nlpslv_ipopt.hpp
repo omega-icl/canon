@@ -1,13 +1,13 @@
 // Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
 /*!
 \page page_NLPSLV_IPOPT Local (Continuous) Nonlinear Optimization interfacing IPOPT with MC++
 \author Benoit Chachuat <tt>(b.chachuat@imperial.ac.uk)</tt>
-\version 2.0
-\date 2020
-\bug No known bugs.
+\version 5
+\date 2026
 
 Consider a nonlinear optimization problem in the form:
 \f{align*}
@@ -77,30 +77,51 @@ The following result is displayed here:
 \endverbatim
 
 Regarding options, the output level, maximum number of iterations, tolerance, maximum CPU time, etc can all be modified through the public member mc::NLPSLV_IPOPT::options. 
+
+\section sec_NLPSLV_IPOPT_linear Which Linear Solver does IPOPT use?
+
+The linear solver of IPOPT is set by the option mc::NLPSLV_IPOPT::Options::LINMETH. Its default, <a>AUTO</a>, takes the first solver that can be used among MA57, MA27 and MUMPS, in that order: the HSL solvers are preferred, and MUMPS, which every open-source build of IPOPT holds, is the fallback. Whether a solver can be used is tested once per process by solving a one-variable problem with it (mc::NLPSLV_IPOPT::linear_solver_available); mc::NLPSLV_IPOPT::default_linear_solver returns the solver that <a>AUTO</a> stands for, and mc::NLPSLV_IPOPT::linear_solver the one an object uses with its current options.
+
+An IPOPT built without the HSL routines (version 3.14 or later) can load them at run time from a shared library -- the HSL codes may not be redistributed, so a packaged IPOPT comes without them. The library is the one named by the option mc::NLPSLV_IPOPT::Options::HSLLIB, otherwise by the environment variable <tt>CANON_HSLLIB</tt>, otherwise the default of IPOPT (<tt>libhsl.so</tt>, <tt>libhsl.dylib</tt> or <tt>libhsl.dll</tt> on the library search path):
+
+\code
+  NLP.options.HSLLIB = "/opt/hsl/lib/libhsl.so";   // or: export CANON_HSLLIB=/opt/hsl/lib/libhsl.so
+  std::cout << NLP.linear_solver() << std::endl;    // 1 (MA57) if the library holds MA57
+\endcode
+
+IPOPT calls MUMPS under a mutex since version 3.14, so that solves on several threads are safe with it but their factorizations run one at a time; with an older IPOPT, the multistart runs on a single thread with MUMPS.
 */
 
-#ifndef MC__NLPSLV_IPOPT_HPP
-#define MC__NLPSLV_IPOPT_HPP
+#ifndef CANON__NLPSLV_IPOPT_HPP
+#define CANON__NLPSLV_IPOPT_HPP
 
 #include <stdexcept>
 #include <cassert>
 #include <thread>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <cstdlib>
+#include <map>
+#include <mutex>
+#include <string>
+#include <utility>
 #include "coin-or/IpTNLP.hpp"
 #include "coin-or/IpIpoptApplication.hpp"
 
 #include "mctime.hpp"
 #include "ffdep.hpp"
 #include "base_nlp.hpp"
-#include "gamsio.hpp"
+#include "reader.hpp"
 
-#if defined( MC__USE_SOBOL )
+#if defined( CANON__USE_SOBOL )
   #include <boost/random/sobol.hpp>
   #include <boost/random/uniform_01.hpp>
   #include <boost/random/variate_generator.hpp>
 #endif
 
-//#define MC__NLPSLV_IPOPT_DEBUG
-//#define MC__NLPSLV_IPOPT_TRACE
+//#define CANON__NLPSLV_IPOPT_DEBUG
+//#define CANON__NLPSLV_IPOPT_TRACE
 
 namespace mc
 {
@@ -123,12 +144,12 @@ struct WORKER_IPOPT:
   std::vector<FFVar>  Pvar;
   //! @brief vector of parameter values
   std::vector<double> Pval;
-  //!@brief vector of parameter values in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> FPval;
-  //!@brief vector of parameter values in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> BPval;
-  //!@brief vector of parameter values in fadbad::B<fadbad::F<double>> arithmetic
-  std::vector<fadbad::B<fadbad::F<double>>> BFPval;
+  //!@brief vector of parameter values in FADType<double> arithmetic
+  std::vector<FADType<double>> FPval;
+  //!@brief vector of parameter values in BADType<double> arithmetic
+  std::vector<BADType<double>> BPval;
+  //!@brief vector of parameter values in BADType<FADType<double>> arithmetic
+  std::vector<BADType<FADType<double>>> BFPval;
 
   //! @brief vector of decision variables in DAG
   std::vector<FFVar>  Xvar;
@@ -138,12 +159,12 @@ struct WORKER_IPOPT:
   std::vector<double> Xlow;
   //! @brief vector of decision variable upper bounds
   std::vector<double> Xupp;
-  //!@brief vector of variable values in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> FXval;
-  //!@brief vector of variable values in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> BXval;
-  //!@brief vector of variable values in fadbad::B<fadbad::F<double>> arithmetic
-  std::vector<fadbad::B<fadbad::F<double>>> BFXval;
+  //!@brief vector of variable values in FADType<double> arithmetic
+  std::vector<FADType<double>> FXval;
+  //!@brief vector of variable values in BADType<double> arithmetic
+  std::vector<BADType<double>> BXval;
+  //!@brief vector of variable values in BADType<FADType<double>> arithmetic
+  std::vector<BADType<FADType<double>>> BFXval;
 
   //! @brief vector of functions in DAG
   std::vector<FFVar>  Fvar;
@@ -155,27 +176,27 @@ struct WORKER_IPOPT:
   std::vector<double> Flow;
   //! @brief vector of function upper bounds
   std::vector<double> Fupp;
-  //!@brief vector of function values in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> FFval;
-  //!@brief vector of function values in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> BFval;
-  //!@brief vector of multiplier values in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> FFmul;
-  //!@brief vector of multiplier values in fadbad::B<fadbad::F<double>> arithmetic
-  std::vector<fadbad::B<fadbad::F<double>>> BFFmul;
+  //!@brief vector of function values in FADType<double> arithmetic
+  std::vector<FADType<double>> FFval;
+  //!@brief vector of function values in BADType<double> arithmetic
+  std::vector<BADType<double>> BFval;
+  //!@brief vector of multiplier values in FADType<double> arithmetic
+  std::vector<FADType<double>> FFmul;
+  //!@brief vector of multiplier values in BADType<FADType<double>> arithmetic
+  std::vector<BADType<FADType<double>>> BFFmul;
 
   //! @brief vector of cost gradient in DAG
   std::vector<FFVar>  Cvar;
   //! @brief vector of cost gradient values
   std::vector<double> Cval;
-  //! @brief cost multiplier in fadbad::F<double> arithmetic
-  fadbad::F<double>   FCmul;
-  //! @brief cost multiplier in fadbad::B<fadbad::F<double>> arithmetic
-  fadbad::B<fadbad::F<double>> BFCmul;
-  //! @brief cost gradient in fadbad::F<double> arithmetic
-  fadbad::F<double>   FCval;
-  //! @brief cost gradient in fadbad::B<double> arithmetic
-  fadbad::B<double>   BCval;
+  //! @brief cost multiplier in FADType<double> arithmetic
+  FADType<double>   FCmul;
+  //! @brief cost multiplier in BADType<FADType<double>> arithmetic
+  BADType<FADType<double>> BFCmul;
+  //! @brief cost gradient in FADType<double> arithmetic
+  FADType<double>   FCval;
+  //! @brief cost gradient in BADType<double> arithmetic
+  BADType<double>   BCval;
 
   //! @brief vector of contraint gradients in DAG
   std::vector<FFVar>  Gvar;
@@ -188,8 +209,8 @@ struct WORKER_IPOPT:
 
   //! @brief vector of Lagrangian Hessian in DAG
   std::vector<FFVar>  Lvar;
-  //! @brief Lagrangian value in fadbad::B<fadbad::F<double>> arithmetic
-  fadbad::B<fadbad::F<double>> BFLval;
+  //! @brief Lagrangian value in BADType<FADType<double>> arithmetic
+  BADType<FADType<double>> BFLval;
   //!@brief row coordinates of nonzero elements in Lagrangian Hessian
   std::vector<int>    iLvar;
   //!@brief column coordinates of nonzero elements in Lagrangian Hessian
@@ -207,12 +228,12 @@ struct WORKER_IPOPT:
   FFSubgraph          op_L;
   //! @brief Storage vector for DAG evaluation in double arithmetic
   std::vector<double> dwk;
-  //! @brief Storage vector for DAG evaluation in fadbad::F<double> arithmetic
-  std::vector<fadbad::F<double>> Fwk;
-  //! @brief Storage vector for DAG evaluation in fadbad::B<double> arithmetic
-  std::vector<fadbad::B<double>> Bwk;
-  //! @brief Storage vector for DAG evaluation in fadbad::B<fadbad::F<double>> arithmetic
-  std::vector<fadbad::B<fadbad::F<double>>> BFwk;
+  //! @brief Storage vector for DAG evaluation in FADType<double> arithmetic
+  std::vector<FADType<double>> Fwk;
+  //! @brief Storage vector for DAG evaluation in BADType<double> arithmetic
+  std::vector<BADType<double>> Bwk;
+  //! @brief Storage vector for DAG evaluation in BADType<FADType<double>> arithmetic
+  std::vector<BADType<FADType<double>>> BFwk;
 
   //! @brief Gradient option
   int                 Gmeth;
@@ -294,30 +315,100 @@ struct WORKER_IPOPT:
 
   //! @brief Function testing NLP solution feasibility
   bool feasible
-    ( double const CTRTOL, int const nP, int const nX, int const nF );
+    ( double const& CTRTOL, int const nP, int const nX, int const nF );
 
   //! @brief Function testing NLP solution stationarity
   bool stationary
-    ( double const GRADTOL, int const nP, int const nX, int const nF, int const nG );
+    ( double const& GRADTOL, int const nP, int const nX, int const nF, int const nG );
 
   //! @brief Function computing NLP cost correction to compensate for infeasibility
   double correction
     ( int const nP, int const nX, int const nF );
+
+  //! @brief Finite-difference derivatives (GRADMETH=FD) of the nF functions evaluated by F(x,Fx)
+  //!        with respect to every variable i with active[i] (all when active is null): store(i,dF)
+  //!        receives the nF derivatives.  Central differences with step eps^(1/3)(1+|x_i|), or
+  //!        one-sided differences inwards with step eps^(1/2)(1+|x_i|) when a central step would
+  //!        leave the bounds [xl,xu], so that the functions are only evaluated within the bounds.
+  template <typename EVAL, typename STORE>
+  static bool fd_derivatives
+    ( EVAL const& F, int const nF, int const n, double const* x, double const* xl,
+      double const* xu, char const* active, STORE const& store );
+
+  //! @brief Finite-difference Lagrangian Hessian (GRADMETH=FD, HESSMETH=EXACT) at the
+  //!        lower-triangular entries (iLvar,jLvar), from Lagrangian values: central second
+  //!        differences with step eps^(1/4)(1+|x_i|), one-sided inwards next to a bound
+  bool fd_hessian
+    ( Ipopt::Index n, const Ipopt::Number* x, Ipopt::Number obj_factor, Ipopt::Index m,
+      const Ipopt::Number* lambda, Ipopt::Index nele_hess, Ipopt::Number* d2L );
+
+  //! @brief Constraint Jacobian by finite differences (GRADMETH=FD) at x, in the sparsity
+  //!        pattern (iGfun,jGvar)
+  bool fd_jacobian
+    ( Ipopt::Index n, const Ipopt::Number* x, Ipopt::Index m, Ipopt::Index nele_jac,
+      Ipopt::Number* dg );
 };
 
 
 //! @brief C++ class for NLP solution using IPOPT and MC++
 ////////////////////////////////////////////////////////////////////////
+//! mc::PROBE_IPOPT is the problem min (x-1)^2 for x in [-10,10], which
+//! mc::NLPSLV_IPOPT::linear_solver_available solves to find out whether
+//! a linear solver of IPOPT can be used
+////////////////////////////////////////////////////////////////////////
+struct PROBE_IPOPT:
+  public Ipopt::TNLP
+{
+  //! @brief Solution point
+  double x = 0.;
+  //! @brief Whether IPOPT returned a point
+  bool solved = false;
+
+  virtual bool get_nlp_info
+    ( Ipopt::Index& n, Ipopt::Index& m, Ipopt::Index& nnz_jac_g, Ipopt::Index& nnz_h_lag,
+      Ipopt::TNLP::IndexStyleEnum& index_style )
+    { n = 1; m = 0; nnz_jac_g = 0; nnz_h_lag = 1; index_style = Ipopt::TNLP::C_STYLE; return true; }
+  virtual bool get_bounds_info
+    ( Ipopt::Index n, Ipopt::Number* x_l, Ipopt::Number* x_u, Ipopt::Index m, Ipopt::Number* g_l,
+      Ipopt::Number* g_u )
+    { x_l[0] = -10.; x_u[0] = 10.; return true; }
+  virtual bool get_starting_point
+    ( Ipopt::Index n, bool init_x, Ipopt::Number* x, bool init_z, Ipopt::Number* z_L,
+      Ipopt::Number* z_U, Ipopt::Index m, bool init_lambda, Ipopt::Number* lambda )
+    { if( init_x ) x[0] = 0.; return !init_z && !init_lambda; }
+  virtual bool eval_f
+    ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Number& obj_value )
+    { obj_value = (x[0]-1.)*(x[0]-1.); return true; }
+  virtual bool eval_grad_f
+    ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Number* grad_f )
+    { grad_f[0] = 2.*(x[0]-1.); return true; }
+  virtual bool eval_g
+    ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Index m, Ipopt::Number* g )
+    { return true; }
+  virtual bool eval_jac_g
+    ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Index m, Ipopt::Index nele_jac,
+      Ipopt::Index* iRow, Ipopt::Index* jCol, Ipopt::Number* values )
+    { return true; }
+  virtual bool eval_h
+    ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Number obj_factor, Ipopt::Index m,
+      Ipopt::Number const* lambda, bool new_lambda, Ipopt::Index nele_hess, Ipopt::Index* iRow,
+      Ipopt::Index* jCol, Ipopt::Number* values )
+    { if( !values ){ iRow[0] = jCol[0] = 0; } else values[0] = 2.*obj_factor; return true; }
+  virtual void finalize_solution
+    ( Ipopt::SolverReturn status, Ipopt::Index n, Ipopt::Number const* x, Ipopt::Number const* z_L,
+      Ipopt::Number const* z_U, Ipopt::Index m, Ipopt::Number const* g, Ipopt::Number const* lambda,
+      Ipopt::Number obj_value, Ipopt::IpoptData const* ip_data,
+      Ipopt::IpoptCalculatedQuantities* ip_cq )
+    { this->x = x[0]; solved = true; }
+};
+
+////////////////////////////////////////////////////////////////////////
 //! mc::NLPSLV_IPOPT is a C++ class for solving NLP problems
 //! using IPOPT and MC++
 ////////////////////////////////////////////////////////////////////////
 class NLPSLV_IPOPT
-#if defined( MC__WITH_GAMS )
-: protected virtual GAMSIO,
+: protected virtual ModelReader,
   public virtual BASE_NLP
-#else
-: public virtual BASE_NLP
-#endif
 {
 public:
 
@@ -339,13 +430,10 @@ public:
   using BASE_NLP::set_obj;
   using BASE_NLP::add_ctr;
 
-#if defined( MC__WITH_GAMS )
-  using GAMSIO::read;
-#endif
+  using ModelReader::read;
 
 protected:
 
-  using BASE_NLP::_dag;
   using BASE_NLP::_var;
   using BASE_NLP::_vartyp;
   using BASE_NLP::_varlb;
@@ -355,10 +443,6 @@ protected:
   using BASE_NLP::_par;
   using BASE_NLP::_obj;
   using BASE_NLP::_ctr;
-
-#if defined( MC__WITH_GAMS )
-  using GAMSIO::_varini;
-#endif
 
 public:
 
@@ -376,6 +460,9 @@ private:
 
   //! @brief vector of IPOPT workers
   std::vector<Ipopt::SmartPtr<WORKER_IPOPT>> _worker;
+
+  //! @brief current DAG (overides BASE_NLP::_dag)
+  FFGraph*            _dag;
 
   //! @brief number of parameters in problem
   int                 _nP;
@@ -412,6 +499,9 @@ private:
   //! @brief vector of multiplier dependencies
   std::vector<FFDep>  _Mdep;
 
+  //! @brief vector of cost gradient
+  std::vector<FFVar>  _Cvar;
+
   //!@brief number of nonzero elements in constraint gradients
   int                 _nG;
   //!@brief row coordinates of nonzero elements in constraint gradients
@@ -434,8 +524,6 @@ private:
 
   //! @brief Lagrangian functions
   FFVar               _lagr;
-  //! @brief objective gradient
-  FFVar*              _obj_grad;
   //! @brief constraint gradient (sparse format)
   std::tuple< unsigned, const unsigned*, const unsigned*, const FFVar* > _ctr_grad;
   //! @brief Lagrangian Hessian (sparse format)
@@ -448,8 +536,6 @@ private:
   bool                _rec_model;
   //! @brief direction of objective function (-1:minmize; 0:feasibility; 1:maximize)
   int                 _rec_obj_dir;
-  //! @brief objective gradient
-  std::vector<FFVar>  _rec_obj_grad;
 
   //! @brief number of functions (objective and constraints) in problem
   int                 _rec_nF;
@@ -461,6 +547,9 @@ private:
   std::vector<double> _rec_Fupp;
   //! @brief vector of function multipliers in DAG
   std::vector<FFVar>  _rec_Fmul;
+  
+  //! @brief vector of cost gradient in DAG
+  std::vector<FFVar>  _rec_Cvar;
   
   //!@brief number of nonzero elements in constraint gradients
   int                 _rec_nG;
@@ -483,16 +572,27 @@ private:
   //! @brief Structure holding solution information
   SOLUTION_OPT        _solution;
 
+  //! @brief Flag for setup function
+  bool                _issetup;
+
 public:
   /** @defgroup NLPSLV_IPOPT Local (Continuous) Optimization using IPOPT and MC++
    *  @{
    */
   //! @brief Constructor
   NLPSLV_IPOPT()
-    : _nP(0), _nX(0), _nF(0), _nG(0), _nL(0),
-      _obj_grad( nullptr ), _ctr_grad( 0, nullptr, nullptr, nullptr ),
-      _lagr_hess( 0, nullptr, nullptr, nullptr ), _obj_dir(0),
-      _rec_model(false), _solution(FAILURE)
+    : _dag( nullptr ),
+      _nP( 0 ),
+      _nX( 0 ),
+      _nF( 0 ),
+      _nG( 0 ),
+      _nL( 0 ),
+      _ctr_grad( 0, nullptr, nullptr, nullptr ),
+      _lagr_hess( 0, nullptr, nullptr, nullptr ),
+      _obj_dir( 0 ),
+      _rec_model( false ),
+      _solution( FAILURE ),
+      _issetup( false )
     {}
 
   //! @brief Destructor
@@ -500,7 +600,6 @@ public:
     {
       _cleanup_grad();
       _worker.clear();
-      //for( auto && th : _worker ) delete th;
     }
 
   //! @brief NLP solver options
@@ -520,12 +619,14 @@ public:
         OPTIMTOL    = 1e-5;
         MAXITER     = 200;
         GRADMETH    = FSYM;
+        GRADBATCH   = true;
         HESSMETH    = LBFGS;
-        LINMETH     = MA57;
+        LINMETH     = AUTO;
+        HSLLIB      = "";
         GRADCHECK   = false;
         DISPLEVEL   = 1;
         TIMELIMIT   = 72e2;
-        MAXTHREAD   = 0;
+        MAXTHREAD   = 1;
       }
     //! @brief Assignment operator
     Options& operator= ( Options const& options ){
@@ -533,8 +634,10 @@ public:
         OPTIMTOL    = options.OPTIMTOL;
         MAXITER     = options.MAXITER;
         GRADMETH    = options.GRADMETH;
+        GRADBATCH   = options.GRADBATCH;
         HESSMETH    = options.HESSMETH;
         LINMETH     = options.LINMETH;
+        HSLLIB      = options.HSLLIB;
         GRADCHECK   = options.GRADCHECK;
         DISPLEVEL   = options.DISPLEVEL;
         TIMELIMIT   = options.TIMELIMIT;
@@ -554,16 +657,19 @@ public:
       BAD,	//!< Backward numeric AD
       FD        //!< Finite differences
     };
-    //! @brief Enumeration type for gradient strategy
+    //! @brief Enumeration type for the linear solver
     enum LINEAR_SOLVER{
       MA27=0,       //!< Harwell routine MA27
       MA57,         //!< Harwell routine MA57
       MA77,         //!< Harwell routine HSL_MA77
       MA86,         //!< Harwell routine HSL_MA86
       MA97,         //!< Harwell routine HSL_MA97
-      PARDISO,      //!< Pardiso package
+      PARDISO,      //!< Pardiso package from pardiso-project.org (Ipopt "pardiso")
       WSMP,         //!< WSMP package
-      MUMPS         //!< MUMPS package
+      MUMPS,        //!< MUMPS package
+      PARDISOMKL,   //!< Pardiso package from Intel MKL (Ipopt "pardisomkl", Ipopt 3.14 or later)
+      SPRAL,        //!< SPRAL SSIDS package (Ipopt "spral", Ipopt 3.14 or later)
+      AUTO          //!< First solver that can be used among MA57, MA27 and MUMPS (mc::NLPSLV_IPOPT::default_linear_solver)
     };
     //! @brief Corresponds to "constr_viol_tol" in Ipopt, which specifies the final accuracy on the constraints
     double FEASTOL;
@@ -571,20 +677,28 @@ public:
     double OPTIMTOL;
    //! @brief Corresponds to "max_iter" in Ipopt, which is the maximum number of iterations.
     int MAXITER;
-    //! @brief Specifies the method for computing derivatives, either analytically (FSYM, BSYM), computed using automatic differentiation (FAD, BAD), or estimated using finite differences (FD).
+    //! @brief Specifies the method for computing derivatives, either analytically (FSYM, BSYM), computed using automatic differentiation (FAD, BAD), or estimated using finite differences (FD). With FD, the functions are only evaluated within the variable bounds (one-sided differences next to a bound), and the exact Hessian (HESSMETH=EXACT) is estimated by second differences of the Lagrangian.
     GRADIENT_STRATEGY GRADMETH;
+    //! @brief Whether to setup constraint gradients row-by-row (false) or batch-wise (true, default).
+    bool GRADBATCH;
     //! @brief Corresponds to "hessian_approximation" in  Ipopt, which specifies the method for computing the Hessian, either exactly via symbolic or automatic differentiation (EXACT) or using a limited-memory BFGS update (LBFGS).
     HESSIAN_STRATEGY HESSMETH;
-    //! @brief Corresponds to "linear_solver" in Ipopt, which specifies the linear solver.
+    //! @brief Corresponds to "linear_solver" in Ipopt, which specifies the linear solver. AUTO (default) takes the first solver that can be used among MA57, MA27 and MUMPS. A solver named explicitly that is not available in the Ipopt build, or cannot be loaded, makes solve return Ipopt::Invalid_Option (-12) with an empty solution.
     LINEAR_SOLVER LINMETH;
-    //! @brief Corresponds to "derivative-test" in Ipopt, which enables finite-difference checks on the derivatives computed by the user-provided routines, both first- and second-order derivatives.
+    //! @brief Corresponds to "hsllib" in Ipopt 3.14 or later: the shared library from which an Ipopt built without the HSL routines loads MA27, MA57, HSL_MA77, HSL_MA86 and HSL_MA97 at run time, with or without a path. Empty (default): the library named by the environment variable CANON_HSLLIB if set, otherwise the default of Ipopt (libhsl.so, libhsl.dylib or libhsl.dll on the library search path). Ignored by an Ipopt that holds the HSL routines, and by one older than 3.14.
+    std::string HSLLIB;
+    //! @brief Corresponds to "derivative_test" in Ipopt, which enables finite-difference checks on the derivatives computed by the user-provided routines: first-order derivatives, and second-order derivatives with HESSMETH=EXACT. Ipopt's check uses forward differences (perturbation "derivative_test_perturbation", 1e-8 by default), which can flag small entries of badly scaled functions wrongly.
     bool GRADCHECK;
     //! @brief Corresponds to  "print_level" in Ipopt, which specifies the verbosity level of the solver between 0 (no output) and 12 (maximum verbosity)
     int DISPLEVEL;
     //! @brief Maximum run-time (in seconds) - this is checked both internally (option "max_cpu_time" in Ipopt) and externally based on the wall clock.
     double TIMELIMIT;
-    //! @brief Maximum number of threads for multistart solve.
+    //! @brief Maximum number of threads for multistart solve (0: hardware concurrency). With MUMPS as linear solver (LINMETH=MUMPS, or AUTO without the HSL routines) and Ipopt older than 3.14, multistart runs on a single thread, since concurrent MUMPS solves are not thread-safe in those versions.
     unsigned MAXTHREAD;
+
+    //! @brief Whether all the options are the same
+    bool operator==
+      ( Options const& ) const = default;
   } options;
 
   //! @brief NLPSLV exceptions
@@ -593,7 +707,8 @@ public:
   public:
     //! @brief Enumeration type for NLPSLV exception handling
     enum TYPE{
-      PARAM=-1,	        //!< Undefined parameter values
+      SETUP,		//!< Incomplete setup before a solve
+      PARAM,	        //!< Undefined parameter values
       INTERN=-33	//!< Internal error
     };
     //! @brief Constructor for error <a>ierr</a>
@@ -603,6 +718,8 @@ public:
     //! @brief Inline function returning the error description
     std::string what(){
       switch( _ierr ){
+        case SETUP:
+          return "NLPSLV_IPOPT::Exceptions  Incomplete setup before a solve";
         case PARAM:
           return "NLPSLV_IPOPT::Exceptions  Undefined parameter values";
         case INTERN:
@@ -615,7 +732,12 @@ public:
   };
 
   //! @brief Setup NLP model before solution
-  bool setup();
+  bool setup
+    ( FFGraph* dag=nullptr );
+
+  //! @brief Deep-copy prepared NLP local state from a setup source
+  bool deep_copy_from
+    ( NLPSLV_IPOPT const& src, FFGraph& dag );
 
   //! @brief Change objective function of NLP model
   bool set_obj_lazy
@@ -639,7 +761,7 @@ public:
     ( double const* Xini=nullptr, double const* Xlow=nullptr, double const* Xupp=nullptr,
       double const* Pval=nullptr );
 
-#ifdef MC__USE_SOBOL
+#ifdef CANON__USE_SOBOL
   //! @brief Solve NLP model using multistart search -- return value is IPOPT status
   template <typename T>
   int solve
@@ -654,19 +776,23 @@ public:
 
   //! @brief Test primal feasibility
   bool is_feasible
-    ( double const* p, double const CTRTOL );
+    ( double const& CTRTOL, double const* x, double const* p=nullptr  );
 
   //! @brief Test primal feasibility of current solution point
   bool is_feasible
-    ( const double CTRTOL );
+    ( const double& CTRTOL );
 
   //! @brief Test dual feasibility
   bool is_stationary
-    ( double const* x, double const* ux, double const* uf, double const GRADTOL );
+    ( double const& GRADTOL, double const* x, double const* ux, double const* uf, double const* p=nullptr );
 
   //! @brief Test dual feasibility of current solution point
   bool is_stationary
-    ( double const GRADTOL );//, const double NUMTOL=1e-8 );
+    ( double const& GRADTOL );//, const double NUMTOL=1e-8 );
+
+  //! @brief Compute cost value
+  double cost_value
+    ( double const* x, double const* p=nullptr );
 
   //! @brief Compute cost correction to compensate for infeasibility of current solution
   double cost_correction
@@ -674,7 +800,7 @@ public:
 
   //! @brief Compute cost correction to compensate for infeasibility
   double cost_correction
-    ( double const* x, double const* ux, double const* uf );
+    ( double const* x, double const* ux, double const* uf, double const* p=nullptr );
 
   //! @brief Get solution info
   SOLUTION_OPT const& solution() const
@@ -720,25 +846,80 @@ public:
         return ABORTED;
       return ABORTED;
     }
+
+  //! @brief Name of a linear solver in Ipopt (option "linear_solver"); empty for AUTO
+  static char const* linear_solver_name
+    ( Options::LINEAR_SOLVER const solver )
+    {
+      switch( solver ){
+       case Options::MA27:       return "ma27";
+       case Options::MA57:       return "ma57";
+       case Options::MA77:       return "ma77";
+       case Options::MA86:       return "ma86";
+       case Options::MA97:       return "ma97";
+       case Options::PARDISO:    return "pardiso";
+       case Options::WSMP:       return "wsmp";
+       case Options::MUMPS:      return "mumps";
+       case Options::PARDISOMKL: return "pardisomkl";
+       case Options::SPRAL:      return "spral";
+       case Options::AUTO:       break;
+      }
+      return "";
+    }
+
+  //! @brief Library that the HSL routines are loaded from at run time: <a>HSLLIB</a> (the option of that name) if not empty, otherwise the environment variable CANON_HSLLIB, otherwise empty -- the default of Ipopt
+  static std::string hsl_library
+    ( std::string const& HSLLIB="" )
+    {
+      if( !HSLLIB.empty() ) return HSLLIB;
+      if( char const* env = std::getenv( "CANON_HSLLIB" ); env && *env ) return env;
+      return "";
+    }
+
+  //! @brief Whether Ipopt can use the linear solver <a>solver</a> -- compiled in, or loaded from the library of HSL routines (see hsl_library). Tested by solving a one-variable problem with it, once per process for each solver and library; AUTO is always available. With Ipopt 3.11, testing MA97 without the HSL routines aborts the program
+  static bool linear_solver_available
+    ( Options::LINEAR_SOLVER const solver, std::string const& HSLLIB="" );
+
+  //! @brief Linear solver that AUTO stands for: the first that can be used among MA57, MA27 and MUMPS (MUMPS if none can)
+  static Options::LINEAR_SOLVER default_linear_solver
+    ( std::string const& HSLLIB="" )
+    {
+      for( auto solver : { Options::MA57, Options::MA27, Options::MUMPS } )
+        if( linear_solver_available( solver, HSLLIB ) ) return solver;
+      return Options::MUMPS;
+    }
+
+  //! @brief Linear solver used with the options <a>opt</a>: LINMETH, or the solver that AUTO stands for
+  static Options::LINEAR_SOLVER linear_solver
+    ( Options const& opt )
+    {
+      return opt.LINMETH == Options::AUTO? default_linear_solver( opt.HSLLIB ): opt.LINMETH;
+    }
+
+  //! @brief Linear solver used with the current options
+  Options::LINEAR_SOLVER linear_solver
+    ()
+    const
+    {
+      return linear_solver( options );
+    }
   /** @} */
 
 protected:
 
   //! @brief Cleanup gradient/hessian storage
   void _cleanup_grad
-    ( bool const objGrad=true, bool const ctrGrad=true )
+    ()
     {
-      if( objGrad ){
-        delete[] _obj_grad;               _obj_grad = nullptr;
-      }
-      if( ctrGrad ){
-        delete[] std::get<1>(_ctr_grad);  std::get<1>(_ctr_grad) = nullptr;
-        delete[] std::get<2>(_ctr_grad);  std::get<2>(_ctr_grad) = nullptr;
-        delete[] std::get<3>(_ctr_grad);  std::get<3>(_ctr_grad) = nullptr;
-      }
+      delete[] std::get<1>(_ctr_grad);  std::get<1>(_ctr_grad) = nullptr;
+      delete[] std::get<2>(_ctr_grad);  std::get<2>(_ctr_grad) = nullptr;
+      delete[] std::get<3>(_ctr_grad);  std::get<3>(_ctr_grad) = nullptr;
+      std::get<0>(_ctr_grad) = 0;
+
       delete[] std::get<1>(_lagr_hess); std::get<1>(_lagr_hess) = nullptr;
       delete[] std::get<2>(_lagr_hess); std::get<2>(_lagr_hess) = nullptr;
       delete[] std::get<3>(_lagr_hess); std::get<3>(_lagr_hess) = nullptr;
+      std::get<0>(_lagr_hess) = 0;
     }
 
   //! @brief Make a local copy of the original NLP model
@@ -746,7 +927,15 @@ protected:
     ();
 
   //! @brief Set function gradient storage
-  void _set_gradient
+  bool _set_gradient
+    ();
+
+  //! @brief Set function gradient storage row-by-row
+  bool _set_gradient_rowwise
+    ();
+
+  //! @brief Set function gradient storage batch-wise
+  bool _set_gradient_batchwise
     ();
 
   //! @brief Set Lagrangian Hessian storage
@@ -757,8 +946,8 @@ protected:
   bool _add_gradient
     ( unsigned const ndx );
 
-  //! @brief Set IPOPT options
-  void _set_options
+  //! @brief Set IPOPT options -- returns false if Ipopt rejects one (e.g. a linear solver missing from the build)
+  bool _set_options
     ( Ipopt::SmartPtr<Ipopt::IpoptApplication> & IpoptApp );
 
   //! @brief set the worker internal variables
@@ -769,7 +958,7 @@ protected:
   void _resize_workers
     ( int const noth );
     
-#ifdef MC__USE_SOBOL
+#ifdef CANON__USE_SOBOL
   //! @brief call multistart NLP solver on worker th
   void _mssolve
     ( int const th, unsigned const NOTHREADS, unsigned const NSAM,
@@ -779,8 +968,8 @@ protected:
 private:
 
   //! @brief Private methods to block default compiler methods
-  NLPSLV_IPOPT(const NLPSLV_IPOPT&);
-  NLPSLV_IPOPT& operator=(const NLPSLV_IPOPT&);
+  NLPSLV_IPOPT(const NLPSLV_IPOPT&) = delete;
+  NLPSLV_IPOPT& operator=(const NLPSLV_IPOPT&) = delete;
 };
 
 inline
@@ -788,14 +977,14 @@ void
 WORKER_IPOPT::update
 ( int const nX, double const* Xl, double const* Xu, int const nP, double const* P0 )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
     std::cout << "  WORKER_IPOPT::update  " << warm << std::endl;
 #endif
 
   // variable bounds
   if( Xl ) Xlow.assign( Xl, Xl+nX );
   if( Xu ) Xupp.assign( Xu, Xu+nX );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
   for( int i=0; i<nX; i++ )
     std::cout << "  Xlow[" << i << "] = " << Xlow[i]
               << "  Xupp[" << i << "] = " << Xupp[i] << std::endl;
@@ -805,7 +994,7 @@ WORKER_IPOPT::update
   this->nP = nP;
   if( !Pvar.empty() && !P0 ) throw NLPSLV_IPOPT::Exceptions( NLPSLV_IPOPT::Exceptions::PARAM );
   if( P0 ) Pval.assign( P0, P0+nP );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
   for( int i=0; !Pvar.empty() && P0 && i<nP; i++ )
     std::cout << "  Pval[" << i << "] = " << Pval[i] << std::endl;
 #endif
@@ -816,14 +1005,14 @@ void
 WORKER_IPOPT::initialize
 ( int const nX, double const* Xini )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
     std::cout << "  WORKER_IPOPT::initialize  " << std::endl;
 #endif
 
   // initial starting point
   if( Xini ) Xval.assign( Xini, Xini+nX );
   else       Xval.assign( nX, 0. );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
   for( int i=0; i<nX; i++ )
     std::cout << "  Xval[" << i << "] = " << Xval[i] << std::endl;
 #endif
@@ -835,7 +1024,7 @@ WORKER_IPOPT::get_nlp_info
 ( Ipopt::Index& n, Ipopt::Index& m, Ipopt::Index& nnz_jac_g,
   Ipopt::Index& nnz_h_lag, IndexStyleEnum& index_style )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
     std::cout << "  WORKER_IPOPT::get_nlp_info\n";
 #endif
 
@@ -848,7 +1037,7 @@ WORKER_IPOPT::get_nlp_info
   // use the C style indexing (0-based)
   index_style = Ipopt::TNLP::C_STYLE;
 
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
   std::cout << "n:" << n << std::endl;
   std::cout << "m:" << m << std::endl;
   std::cout << "nnz_jac_g:" << nnz_jac_g << std::endl;
@@ -864,7 +1053,7 @@ WORKER_IPOPT::get_bounds_info
 ( Ipopt::Index n, Ipopt::Number* x_l, Ipopt::Number* x_u,
   Ipopt::Index m, Ipopt::Number* g_l, Ipopt::Number* g_u )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
     std::cout << "  WORKER_IPOPT::get_bounds_info\n";
 #endif
 
@@ -872,7 +1061,7 @@ WORKER_IPOPT::get_bounds_info
   for( Ipopt::Index i=0; i<n; i++ ){   
     x_l[i] = Xlow[i];
     x_u[i] = Xupp[i];
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "  x_l[" << i << "] = " << x_l[i]
               << "  x_u[" << i << "] = " << x_u[i] << std::endl;
 #endif
@@ -882,7 +1071,7 @@ WORKER_IPOPT::get_bounds_info
   for( Ipopt::Index j=0; j<m; j++ ){   
     g_l[j] = Flow[1+j]; // index 0 is objective
     g_u[j] = Fupp[1+j];
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "  g_l[" << j << "] = " << g_l[j]
               << "  g_u[" << j << "] = " << g_u[j] << std::endl;
 #endif
@@ -897,7 +1086,7 @@ WORKER_IPOPT::get_starting_point
   Ipopt::Number* z_L, Ipopt::Number* z_U, Ipopt::Index m,
   bool init_lambda, Ipopt::Number* lambda )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
     std::cout << "  WORKER_IPOPT::get_starting_point  "
               << init_x << init_z << init_lambda << std::endl;
 #endif
@@ -910,7 +1099,7 @@ WORKER_IPOPT::get_starting_point
   // initialize to the given starting point
   for( Ipopt::Index i=0; i<n; i++ ){   
     x[i] = Xval[i];
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "  x_0[" << i << "] = " << x[i] << std::endl;
 #endif
   }
@@ -922,7 +1111,7 @@ bool
 WORKER_IPOPT::eval_f
 ( Ipopt::Index n, const Ipopt::Number* x, bool new_x, Ipopt::Number& f )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
   std::cout << "  WORKER_IPOPT::eval_f  " << new_x << std::endl;
   for( Ipopt::Index i=0; i<n; i++ )
     std::cout << "  x[" << i << "] = " << x[i] << std::endl;
@@ -936,7 +1125,7 @@ WORKER_IPOPT::eval_f
   catch(...){
     return false;
   }
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
   std::cout << "  f = " << f << std::endl;
 #endif
 
@@ -948,7 +1137,7 @@ bool
 WORKER_IPOPT::eval_grad_f
 ( Ipopt::Index n, const Ipopt::Number* x, bool new_x, Ipopt::Number* df )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
   std::cout << "  WORKER_IPOPT::eval_grad_f  " << new_x << std::endl;
   for( Ipopt::Index i=0; i<n; i++ )
     std::cout << "  x[" << i << "] = " << x[i] << std::endl;
@@ -967,14 +1156,14 @@ WORKER_IPOPT::eval_grad_f
       // Compute forward numeric derivative
       case NLPSLV_IPOPT::Options::FAD:
         FXval.resize( n );
-        // Initialize participating variables in fadbad::F<double>
+        // Initialize participating variables in FADType<double>
         for( Ipopt::Index i=0; i<n; i++ ){
           FXval[i] = x[i];
           FXval[i].diff( i, n );
         }
         if( nP ){
           FPval.resize( nP );
-          // Initialize parameters in fadbad::F<double>
+          // Initialize parameters in FADType<double>
           for( size_t iP=0; iP<nP; ++iP ) FPval[iP] = Pval[iP];
           dag.eval( op_f, Fwk, 1, Fvar.data(), &FCval, n, Xvar.data(), FXval.data(), nP, Pvar.data(), FPval.data() );
         }
@@ -989,12 +1178,12 @@ WORKER_IPOPT::eval_grad_f
       // Compute backward numeric derivative
       case NLPSLV_IPOPT::Options::BAD:
         BXval.resize( n );
-        // Initialize participating variables in fadbad::B<double>
+        // Initialize participating variables in BADType<double>
         for( Ipopt::Index i=0; i<n; i++ )
           BXval[i] = x[i];
         if( nP ){
           BPval.resize( nP );
-          // Initialize parameters in fadbad::B<double>
+          // Initialize parameters in BADType<double>
           for( size_t iP=0; iP<nP; ++iP ) BPval[iP] = Pval[iP];
           dag.eval( op_f, Bwk, 1, Fvar.data(), &BCval, n, Xvar.data(), BXval.data(), nP, Pvar.data(), BPval.data() );
         }
@@ -1008,12 +1197,20 @@ WORKER_IPOPT::eval_grad_f
           df[i] = BXval[i].d(0);
         break;
 
+      // Compute finite-difference derivative
+      case NLPSLV_IPOPT::Options::FD:
+        if( !fd_derivatives( [&]( double const* xp, double* fx ){ return eval_f( n, xp, true, *fx ); },
+                             1, n, x, Xlow.data(), Xupp.data(), nullptr,
+                             [&]( int i, std::vector<double> const& d ){ df[i] = d[0]; } ) )
+          return false;
+        break;
+
       // Other derivative method - error
       default:
         throw typename NLPSLV_IPOPT::Exceptions( NLPSLV_IPOPT::Exceptions::INTERN );
     }
 
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     for( Ipopt::Index i=0; i<n; i++ )
       std::cout << "  df[" << i << "] = " << df[i] << std::endl;
     { int dum; std::cout << "Press 1"; std::cin >> dum; }
@@ -1032,7 +1229,7 @@ WORKER_IPOPT::eval_g
 ( Ipopt::Index n, const Ipopt::Number* x, bool new_x, Ipopt::Index m,
   Ipopt::Number* g )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
   std::cout << "  WORKER_IPOPT::eval_g  " << new_x << std::endl;
   for( Ipopt::Index i=0; i<n; i++ )
     std::cout << "  x[" << i << "] = " << x[i] << std::endl;
@@ -1042,7 +1239,7 @@ WORKER_IPOPT::eval_g
   try{
     if( nP ) dag.eval( op_g, dwk, m, Fvar.data()+1, g, n, Xvar.data(), x, nP, Pvar.data(), Pval.data() );
     else     dag.eval( op_g, dwk, m, Fvar.data()+1, g, n, Xvar.data(), x );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     for( Ipopt::Index j=0; j<m; j++ )
       std::cout << "  g[" << j << "] = " << g[j] << std::endl;
 #endif
@@ -1060,7 +1257,7 @@ WORKER_IPOPT::eval_jac_g
   Ipopt::Index nele_jac, Ipopt::Index* iRow, Ipopt::Index *jCol,
   Ipopt::Number* dg )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
   std::cout << "  WORKER_IPOPT::eval_jac_g  " << new_x << std::endl;
 #endif
  
@@ -1069,7 +1266,7 @@ WORKER_IPOPT::eval_jac_g
     for( Ipopt::Index ie=0; ie<nele_jac; ++ie ){
       iRow[ie] = iGfun[ie];
       jCol[ie] = jGvar[ie];
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
       std::cout << "  dg[" << iRow[ie] << ", " << jCol[ie] << "]" << std::endl;
 #endif
     }
@@ -1089,7 +1286,7 @@ WORKER_IPOPT::eval_jac_g
       // Compute forward numeric derivative
       case NLPSLV_IPOPT::Options::FAD:
         FXval.resize( n );
-        // Initialize participating variables in fadbad::F<double>
+        // Initialize participating variables in FADType<double>
         for( Ipopt::Index i=0; i<n; i++ ){
           FXval[i] = x[i];
           FXval[i].diff( i, n );
@@ -1097,7 +1294,7 @@ WORKER_IPOPT::eval_jac_g
         FFval.resize( m );
         if( nP ){
           FPval.resize( nP );
-          // Initialize parameters in fadbad::F<double>
+          // Initialize parameters in FADType<double>
           for( size_t iP=0; iP<nP; ++iP ) FPval[iP] = Pval[iP];
           dag.eval( op_g, Fwk, m, Fvar.data()+1, FFval.data(), n, Xvar.data(), FXval.data(), nP, Pvar.data(), FPval.data() );
         }
@@ -1113,13 +1310,13 @@ WORKER_IPOPT::eval_jac_g
       // Compute backward numeric derivative
       case NLPSLV_IPOPT::Options::BAD:
         BXval.resize( n );
-        // Initialize participating variables in fadbad::B<double>
+        // Initialize participating variables in BADType<double>
         for( Ipopt::Index i=0; i<n; i++ )
           BXval[i] = x[i];
         BFval.resize( m );
         if( nP ){
           BPval.resize( nP );
-          // Initialize parameters in fadbad::B<double>
+          // Initialize parameters in BADType<double>
           for( size_t iP=0; iP<nP; ++iP ) BPval[iP] = Pval[iP];
           dag.eval( op_g, Bwk, m, Fvar.data()+1, BFval.data(), n, Xvar.data(), BXval.data(), nP, Pvar.data(), BPval.data() );
         }
@@ -1135,12 +1332,17 @@ WORKER_IPOPT::eval_jac_g
           dg[ie] = BXval[ jGvar[ie] ].d( iGfun[ie] );
         break;
 
+      // Compute finite-difference derivative
+      case NLPSLV_IPOPT::Options::FD:
+        if( !fd_jacobian( n, x, m, nele_jac, dg ) ) return false;
+        break;
+
       // Other derivative method - error
       default:
         throw typename NLPSLV_IPOPT::Exceptions( NLPSLV_IPOPT::Exceptions::INTERN );
     }
 
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     for( Ipopt::Index ie=0; ie<nele_jac; ++ie )
        std::cout << "  dg[" << iGfun[ie] << ", " << jGvar[ie] << "] = " << dg[ie] << std::endl;
 #endif
@@ -1160,7 +1362,7 @@ WORKER_IPOPT::eval_h
   bool new_lambda, Ipopt::Index nele_hess, Ipopt::Index* iRow,
   Ipopt::Index* jCol, Ipopt::Number* d2L )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
   std::cout << "  WORKER_IPOPT::eval_h  " << new_x  << new_lambda << std::endl;
 #endif
 
@@ -1169,7 +1371,7 @@ WORKER_IPOPT::eval_h
     for( Ipopt::Index ie=0; ie<nele_hess; ++ie ){
       iRow[ie] = iLvar[ie];
       jCol[ie] = jLvar[ie];
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
       std::cout << "  d2L[" << iRow[ie] << ", " << jCol[ie] << "]" << std::endl;
 #endif
     }
@@ -1190,7 +1392,7 @@ WORKER_IPOPT::eval_h
       case NLPSLV_IPOPT::Options::FAD:
       case NLPSLV_IPOPT::Options::BAD:
         if( Lvar.empty() ) break;
-        // Initialize participating variables in fadbad::F<double>
+        // Initialize participating variables in FADType<double>
         FXval.resize( n );
         FFmul.resize( m );
         for( Ipopt::Index i=0; i<n; i++ ){
@@ -1200,7 +1402,7 @@ WORKER_IPOPT::eval_h
         FCmul = obj_factor;
         for( Ipopt::Index j=0; j<m; j++ )
           FFmul[j] = lambda[j];
-        // Initialize participating variables in fadbad::B<fadbad::F<double>>
+        // Initialize participating variables in BADType<FADType<double>>
         BFXval.resize( n );
         BFFmul.resize( m );
         for( Ipopt::Index i=0; i<n; i++ )
@@ -1211,7 +1413,7 @@ WORKER_IPOPT::eval_h
         if( nP ){
           FPval.resize( nP );
           BFPval.resize( nP );
-          // Initialize parameters in fadbad::B<double>
+          // Initialize parameters in BADType<double>
           for( size_t iP=0; iP<nP; ++iP ){
             FPval[iP]  = Pval[iP];
             BFPval[iP] = FPval[iP];
@@ -1228,12 +1430,17 @@ WORKER_IPOPT::eval_h
           d2L[ie] = BFXval[ jLvar[ie] ].d( 0 ).d( iLvar[ie] );
         break;
 
+      // Compute finite-difference derivative
+      case NLPSLV_IPOPT::Options::FD:
+        if( !fd_hessian( n, x, obj_factor, m, lambda, nele_hess, d2L ) ) return false;
+        break;
+
       // Other derivative method - error
       default:
         throw typename NLPSLV_IPOPT::Exceptions( NLPSLV_IPOPT::Exceptions::INTERN );
     }
 
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     for( Ipopt::Index ie=0; ie<nele_hess; ++ie )
        std::cout << "  d2L[" << iLvar[ie] << ", " << jLvar[ie] << "] = " << d2L[ie] << std::endl;
 #endif
@@ -1241,6 +1448,131 @@ WORKER_IPOPT::eval_h
 
   catch(...){
     return false;
+  }
+  return true;
+}
+
+template <typename EVAL, typename STORE>
+inline
+bool
+WORKER_IPOPT::fd_derivatives
+( EVAL const& F, int const nF, int const n, double const* x, double const* xl,
+  double const* xu, char const* active, STORE const& store )
+{
+  double const eps = std::numeric_limits<double>::epsilon();
+  std::vector<double> xp( x, x+n ), Fa( nF ), Fb( nF ), F0, dF( nF );
+  // Function values at x_i = xi, the other variables at x (values at x itself computed once)
+  auto eval = [&]( int const i, double const xi, std::vector<double>& Fx ){
+    if( xi == x[i] ){
+      if( F0.empty() ){ F0.resize( nF ); if( !F( x, F0.data() ) ) return false; }
+      Fx = F0;
+      return true;
+    }
+    xp[i] = xi;
+    bool const ok = F( xp.data(), Fx.data() );
+    xp[i] = x[i];
+    return ok;
+  };
+  for( int i=0; i<n; ++i ){
+    if( active && !active[i] ) continue;
+    double const hc = std::cbrt( eps ) * ( 1. + std::fabs( x[i] ) );
+    double const hs = std::sqrt( eps ) * ( 1. + std::fabs( x[i] ) );
+    double xa = x[i] + hc, xb = x[i] - hc;                         // central
+    if( ( xu && xa > xu[i] ) || ( xl && xb < xl[i] ) ){
+      if     ( !xu || x[i] + hs <= xu[i] ){ xa = x[i] + hs; xb = x[i]; }      // forward
+      else if( !xl || x[i] - hs >= xl[i] ){ xa = x[i];      xb = x[i] - hs; } // backward
+    }
+    if( !eval( i, xa, Fa ) || !eval( i, xb, Fb ) ) return false;
+    double const h = xa - xb; // step actually taken
+    for( int k=0; k<nF; ++k ) dF[k] = ( Fa[k] - Fb[k] ) / h;
+    store( i, dF );
+  }
+  return true;
+}
+
+inline
+bool
+WORKER_IPOPT::fd_jacobian
+( Ipopt::Index n, const Ipopt::Number* x, Ipopt::Index m, Ipopt::Index nele_jac,
+  Ipopt::Number* dg )
+{
+  if( !m || !nele_jac ) return true;
+  // Jacobian entries of each variable (column)
+  std::vector<std::vector<Ipopt::Index>> col( n );
+  std::vector<char> active( n, 0 );
+  for( Ipopt::Index ie=0; ie<nele_jac; ++ie ){
+    col[ jGvar[ie] ].push_back( ie );
+    active[ jGvar[ie] ] = 1;
+  }
+  return fd_derivatives( [&]( double const* xp, double* gx ){ return eval_g( n, xp, true, m, gx ); },
+                         m, n, x, Xlow.data(), Xupp.data(), active.data(),
+                         [&]( int i, std::vector<double> const& d ){ for( auto ie : col[i] ) dg[ie] = d[ iGfun[ie] ]; } );
+}
+
+inline
+bool
+WORKER_IPOPT::fd_hessian
+( Ipopt::Index n, const Ipopt::Number* x, Ipopt::Number obj_factor, Ipopt::Index m,
+  const Ipopt::Number* lambda, Ipopt::Index nele_hess, Ipopt::Number* d2L )
+{
+  if( !nele_hess ) return true;
+  double const eps = std::numeric_limits<double>::epsilon();
+  std::vector<double> xp( x, x+n ), gx( m );
+
+  // Lagrangian value at xp
+  auto lagr = [&]( double& L ){
+    double f = 0.;
+    if( obj_factor != 0. && !eval_f( n, xp.data(), true, f ) ) return false;
+    L = obj_factor * f;
+    if( m && !eval_g( n, xp.data(), true, m, gx.data() ) ) return false;
+    for( Ipopt::Index j=0; j<m; ++j ) L += lambda[j] * gx[j];
+    return true;
+  };
+  double L0 = 0.;
+  if( !lagr( L0 ) ) return false;
+
+  // Three equally spaced abscissae for each variable: x-h, x, x+h (central), or
+  // x, x+h, x+2h (forward) / x, x-h, x-2h (backward) next to a bound
+  std::vector<std::array<double,3>> pts( n );
+  for( Ipopt::Index i=0; i<n; ++i ){
+    double const h = std::pow( eps, 0.25 ) * ( 1. + std::fabs( x[i] ) );
+    if( x[i] - h >= Xlow[i] && x[i] + h <= Xupp[i] ) pts[i] = { x[i] - h, x[i], x[i] + h };
+    else if( x[i] + 2.*h <= Xupp[i] )               pts[i] = { x[i], x[i] + h, x[i] + 2.*h };
+    else if( x[i] - 2.*h >= Xlow[i] )               pts[i] = { x[i], x[i] - h, x[i] - 2.*h };
+    else                                            pts[i] = { x[i] - h, x[i], x[i] + h };
+  }
+
+  for( Ipopt::Index ie=0; ie<nele_hess; ++ie ){
+    int const i = iLvar[ie], j = jLvar[ie];
+    auto const& pi = pts[i];
+    double const hi = ( pi[2] - pi[0] ) / 2.;
+    double val = 0.;
+    if( i == j ){
+      // second difference (p0 - 2 p1 + p2) / h^2
+      double const w[3] = { 1., -2., 1. };
+      for( int a=0; a<3; ++a ){
+        double La = L0;
+        if( pi[a] != x[i] ){ xp[i] = pi[a]; if( !lagr( La ) ) return false; xp[i] = x[i]; }
+        val += w[a] * La;
+      }
+      d2L[ie] = val / ( hi * hi );
+      continue;
+    }
+    // mixed difference: first differences (p2 - p0) / (2h) in both variables
+    auto const& pj = pts[j];
+    double const hj = ( pj[2] - pj[0] ) / 2.;
+    double const w[2] = { -1., 1. };
+    for( int a=0; a<2; ++a ){
+      for( int b=0; b<2; ++b ){
+        xp[i] = pi[2*a]; xp[j] = pj[2*b];
+        double Lab = 0.;
+        bool const ok = lagr( Lab );
+        xp[i] = x[i]; xp[j] = x[j];
+        if( !ok ) return false;
+        val += w[a] * w[b] * Lab;
+      }
+    }
+    d2L[ie] = val / ( 4. * hi * hj );
   }
   return true;
 }
@@ -1253,7 +1585,7 @@ WORKER_IPOPT::finalize_solution
   const Ipopt::Number* g, const Ipopt::Number* ug, Ipopt::Number f,
   const Ipopt::IpoptData* ip_data, Ipopt::IpoptCalculatedQuantities* ip_cq )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
     std::cout << "  WORKER_IPOPT::finalize_solution\n";
 #endif
   solution.stat    = status;
@@ -1277,7 +1609,7 @@ WORKER_IPOPT::intermediate_callback
   Ipopt::Number alpha_du, Ipopt::Number alpha_pr, Ipopt::Index ls_trials,
   const Ipopt::IpoptData* ip_data, Ipopt::IpoptCalculatedQuantities* ip_cq )
 {
-#ifdef MC__NLPSLV_IPOPT_TRACE
+#ifdef CANON__NLPSLV_IPOPT_TRACE
     std::cout << "  WORKER_IPOPT::intermediate_callback\n";
 #endif
   return true;
@@ -1286,11 +1618,13 @@ WORKER_IPOPT::intermediate_callback
 inline
 bool
 WORKER_IPOPT::feasible
-( double const CTRTOL, int const nP, int const nX, int const nF )
+( double const& CTRTOL, int const nP, int const nX, int const nF )
 {
+  // No point: Ipopt stopped before finalize_solution
+  if( solution.x.size() < (size_t)nX || ( nP && solution.p.size() < (size_t)nP ) ) return false;
   double maxinfeas = 0.;
   for( int i=0; i<nX; i++ ){
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "X[" << i << "]: " << Xlow[i] << " <= " << solution.x[i] << " <= " << Xupp[i] << std::endl;
 #endif
     maxinfeas = Xlow[i] - solution.x[i];
@@ -1314,7 +1648,7 @@ WORKER_IPOPT::feasible
     return false;
   }
   for( int i=1; i<nF; i++ ){
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "F[" << i << "]: " << Flow[i] << " <= " << solution.f[i] << " <= " << Fupp[i] << std::endl;
 #endif
     maxinfeas = Flow[i] - solution.f[i];
@@ -1328,8 +1662,11 @@ WORKER_IPOPT::feasible
 inline
 bool
 WORKER_IPOPT::stationary
-( double const GRADTOL, int const nP, int const nX, int const nF, int const nG )
+( double const& GRADTOL, int const nP, int const nX, int const nF, int const nG )
 {
+  // No point or multipliers: Ipopt stopped before finalize_solution
+  if( solution.x.size() < (size_t)nX || solution.ux.size() < (size_t)nX || solution.uf.size() < (size_t)nF
+   || ( nP && solution.p.size() < (size_t)nP ) ) return false;
   Cval.resize( nX );
   Gval.resize( nG );
   try{
@@ -1350,7 +1687,7 @@ WORKER_IPOPT::stationary
       // Compute forward numeric derivative
       case NLPSLV_IPOPT::Options::FAD:
         FXval.resize( nX );
-        // Initialize participating variables in fadbad::F<double>
+        // Initialize participating variables in FADType<double>
         for( int i=0; i<nX; i++ ){
           FXval[i] = solution.x.data()[i];
           FXval[i].diff( i, nX );
@@ -1358,7 +1695,7 @@ WORKER_IPOPT::stationary
 
         if( nP ){
           FPval.resize( nP );
-          // Initialize parameters in fadbad::F<double>
+          // Initialize parameters in FADType<double>
           for( int iP=0; iP<nP; ++iP ) FPval[iP] = solution.p[iP];
           dag.eval( op_f, Fwk, 1, Fvar.data(), &FCval, nX, Xvar.data(), FXval.data(), nP, Pvar.data(), FPval.data() );
         }
@@ -1383,11 +1720,11 @@ WORKER_IPOPT::stationary
       // Compute backward numeric derivative
       case NLPSLV_IPOPT::Options::BAD:
         BXval.resize( nX );
-        // Initialize participating variables in fadbad::B<double>
+        // Initialize participating variables in BADType<double>
         for( int i=0; i<nX; i++ ) BXval[i] = solution.x.data()[i];
         if( nP ){
           BPval.resize( nP );
-          // Initialize parameters in fadbad::B<double>
+          // Initialize parameters in BADType<double>
           for( int iP=0; iP<nP; ++iP ) BPval[iP] = solution.p[iP];
           dag.eval( op_f, Bwk, 1, Fvar.data(), &BCval, nX, Xvar.data(), BXval.data(), nP, Pvar.data(), BPval.data() );
         }
@@ -1403,7 +1740,7 @@ WORKER_IPOPT::stationary
         BFval.resize( nF-1 );
         if( nP ){
           BPval.resize( nP );
-          // Initialize parameters in fadbad::B<double>
+          // Initialize parameters in BADType<double>
           for( int iP=0; iP<nP; ++iP ) BPval[iP] = solution.p[iP];
           dag.eval( op_g, Bwk, nF-1, Fvar.data()+1, BFval.data(), nX, Xvar.data(), BXval.data(), nP, Pvar.data(), BPval.data() );
         }
@@ -1418,11 +1755,20 @@ WORKER_IPOPT::stationary
           Gval[i] = BXval[ jGvar[i] ].d( iGfun[i] );
         break;
 
+      // Compute finite-difference derivative
+      case NLPSLV_IPOPT::Options::FD:
+        if( !fd_derivatives( [&]( double const* xp, double* fx ){ return eval_f( nX, xp, true, *fx ); },
+                             1, nX, solution.x.data(), Xlow.data(), Xupp.data(), nullptr,
+                             [&]( int i, std::vector<double> const& d ){ Cval[i] = d[0]; } )
+         || !fd_jacobian( nX, solution.x.data(), nF-1, nG, Gval.data() ) )
+          return false;
+        break;
+
       // Other derivative method - error
       default:
         throw typename NLPSLV_IPOPT::Exceptions( NLPSLV_IPOPT::Exceptions::INTERN );
     }
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     for( int i=0; i<nX; ++i )
       std::cout << "  Cval[" << i << "] = " << Cval[i] << std::endl;
     for( int ie=0; ie<nG; ++ie )
@@ -1439,7 +1785,7 @@ WORKER_IPOPT::stationary
   for( int ie=0; ie<nG; ie++ )
     gradL[jGvar[ie]] += Gval[ie] * solution.uf[1+iGfun[ie]];
   for( int i=0; i<nX; i++ ){
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "  gradL[" << i << "] : " << gradL[i] << " = 0" << std::endl;
 #endif
     if( std::fabs( gradL[i] ) > GRADTOL ) return false;
@@ -1454,7 +1800,7 @@ WORKER_IPOPT::correction
 {
   double costcorr = 0.;
   for( int i=0; i<nX; i++ ){
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "X[" << i << "]: " << Xlow[i] << " <= " << solution.x[i] << " <= " << Xupp[i] << std::endl;
 #endif
     costcorr += std::max( Xlow[i] - solution.x[i], 0. ) * solution.ux[i];
@@ -1476,7 +1822,7 @@ WORKER_IPOPT::correction
     return costcorr;
   }
   for( int i=1; i<nF; i++ ){
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "F[" << i << "]: " << Flow[i] << " <= " << solution.f[i] << " <= " << Fupp[i] << std::endl;
 #endif
     costcorr += std::max( Flow[i] - solution.f[i], 0. ) * solution.uf[i];
@@ -1487,7 +1833,49 @@ WORKER_IPOPT::correction
 }
 
 inline
-void
+bool
+NLPSLV_IPOPT::linear_solver_available
+( Options::LINEAR_SOLVER const solver, std::string const& HSLLIB )
+{
+  if( solver == Options::AUTO ) return true;
+
+  // One test per process for each solver and library, under a mutex: the outcome cannot change
+  // while the program runs, and the test itself is a solve by Ipopt
+  static std::mutex mtx;
+  static std::map<std::pair<int,std::string>,bool> known;
+  std::string const lib = hsl_library( HSLLIB );
+  std::lock_guard<std::mutex> lock( mtx );
+  auto const key = std::make_pair( (int)solver, lib );
+  if( auto it = known.find( key ); it != known.end() ) return it->second;
+
+  bool ok = false;
+  try{
+    // no console output; no option file (ipopt.opt could name another linear solver)
+    Ipopt::SmartPtr<Ipopt::IpoptApplication> IpoptApp = new Ipopt::IpoptApplication( false );
+    IpoptApp->RethrowNonIpoptException( false );
+    ok = IpoptApp->Options()->SetStringValue( "linear_solver", linear_solver_name( solver ) );
+    if( !lib.empty() ) IpoptApp->Options()->SetStringValue( "hsllib", lib );
+    IpoptApp->Options()->SetStringValue( "sb", "yes" );
+    IpoptApp->Options()->SetIntegerValue( "print_level", 0 );
+    IpoptApp->Options()->SetIntegerValue( "max_iter", 50 );
+    if( ok && IpoptApp->Initialize( "" ) == Ipopt::Solve_Succeeded ){
+      Ipopt::SmartPtr<PROBE_IPOPT> probe = new PROBE_IPOPT;
+      int const stat = IpoptApp->OptimizeTNLP( probe );
+      ok = probe->solved && std::fabs( probe->x - 1. ) < 1e-3
+        && ( stat == Ipopt::Solve_Succeeded || stat == Ipopt::Solved_To_Acceptable_Level );
+    }
+    else
+      ok = false;
+  }
+  catch(...){
+    ok = false;
+  }
+  known[key] = ok;
+  return ok;
+}
+
+inline
+bool
 NLPSLV_IPOPT::_set_options
 ( Ipopt::SmartPtr<Ipopt::IpoptApplication> & IpoptApp )
 {
@@ -1496,7 +1884,7 @@ NLPSLV_IPOPT::_set_options
   IpoptApp->Options()->SetNumericValue( "dual_inf_tol",         options.OPTIMTOL<0.? 0.: options.OPTIMTOL );
   IpoptApp->Options()->SetNumericValue( "compl_inf_tol",        options.OPTIMTOL<0.? 0.: options.OPTIMTOL );
   IpoptApp->Options()->SetIntegerValue( "max_iter",             options.MAXITER );
-  IpoptApp->Options()->SetNumericValue( "max_cpu_time",         options.TIMELIMIT);
+  IpoptApp->Options()->SetNumericValue( "max_cpu_time",         options.TIMELIMIT );
   IpoptApp->Options()->SetNumericValue( "nlp_upper_bound_inf",  BASE_OPT::INF );
   IpoptApp->Options()->SetNumericValue( "obj_scaling_factor",   _obj_dir > 0? -1.: 1. );
   switch( options.HESSMETH ){
@@ -1507,83 +1895,159 @@ NLPSLV_IPOPT::_set_options
     IpoptApp->Options()->SetStringValue( "hessian_approximation", "limited-memory" );
     break;
   }
-  switch( options.LINMETH ){
-   case Options::MA27:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "ma27" );
-    break;
-   case Options::MA57:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "ma57" );
-    break;
-   case Options::MA77:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "ma77" );
-    break;
-   case Options::MA86:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "ma86" );
-    break;
-   case Options::MA97:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "ma97" );
-    break;
-   case Options::PARDISO:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "pardiso" );
-    break;
-   case Options::WSMP:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "wsmp" );
-    break;
-   case Options::MUMPS:
-    IpoptApp->Options()->SetStringValue( "linear_solver", "mumps" );
-    break;
-  }
-  IpoptApp->Options()->SetStringValue( "derivative_test", options.GRADCHECK? "second-order": "none" );
+  // The linear solver must be available in the Ipopt build: an unknown value is
+  // rejected by Ipopt (which would otherwise keep its default linear solver). AUTO is replaced
+  // by the first solver that can be used among MA57, MA27 and MUMPS
+  Options::LINEAR_SOLVER const linmeth = linear_solver( options );
+  bool const ok = IpoptApp->Options()->SetStringValue( "linear_solver", linear_solver_name( linmeth ) );
+  // The library of HSL routines to load at run time, if one is named: the option "hsllib" exists
+  // from Ipopt 3.14 only, and only in a build with the linear solver loader -- not an error
+  // otherwise, where the HSL routines are compiled in or cannot be had
+  if( std::string const lib = hsl_library( options.HSLLIB ); !lib.empty() )
+    IpoptApp->Options()->SetStringValue( "hsllib", lib );
+  // Second-order test only when the Hessian is provided (EXACT): with LBFGS, eval_h is not
+  // implemented (empty structure) and every second derivative would be reported as wrong
+  IpoptApp->Options()->SetStringValue( "derivative_test", !options.GRADCHECK? "none":
+                                       options.HESSMETH == Options::EXACT? "second-order": "first-order" );
   IpoptApp->Options()->SetIntegerValue( "print_level",    options.DISPLEVEL<0? 0: (options.DISPLEVEL>12? 12: options.DISPLEVEL ) );
+  return ok;
+}
+
+
+inline
+bool
+NLPSLV_IPOPT::deep_copy_from
+( NLPSLV_IPOPT const& src, FFGraph& dag )
+{
+  if( this == &src || !src._issetup ) return false;
+
+  _cleanup_grad();
+  _worker.clear();
+
+  BASE_NLP::set( src );
+  //this->ModelReader::_varini = src.ModelReader::_varini;
+  options    = src.options;
+
+  _dag = &dag;
+
+  _nP        = src._nP;
+  _Pdep      = src._Pdep;
+  _Pvar.resize( _nP );
+  if( _nP ) _dag->insert( src._dag, _nP, src._Pvar.data(), _Pvar.data() );
+
+  _nX        = src._nX;
+  _Xdep      = src._Xdep;
+  _Xlow      = src._Xlow;
+  _Xupp      = src._Xupp;
+  _Xini      = src._Xini;
+  _Xvar.resize( _nX );
+  if( _nX ) _dag->insert( src._dag, _nX, src._Xvar.data(), _Xvar.data() );
+
+  _nF        = src._nF;
+  _Fdep      = src._Fdep;
+  _Flow      = src._Flow;
+  _Fupp      = src._Fupp;
+  _Mdep      = src._Mdep;
+  _Fvar.resize( _nF );
+  _Fmul.resize( _nF );
+  if( _nF ){
+    _dag->insert( src._dag, _nF, src._Fvar.data(), _Fvar.data() );
+    _dag->insert( src._dag, _nF, src._Fmul.data(), _Fmul.data() );
+  }
+  
+  _Cvar.resize( src._Cvar.size() );
+   if( src._Cvar.size() ) _dag->insert( src._dag, src._Cvar.size(), src._Cvar.data(), _Cvar.data() );
+
+  _nG        = src._nG;
+  _iGfun     = src._iGfun;
+  _jGvar     = src._jGvar;
+  _Gvar.resize( src._Gvar.size() );
+  if( src._Gvar.size() ) _dag->insert( src._dag, src._Gvar.size(), src._Gvar.data(), _Gvar.data() );
+
+  _nL        = src._nL;
+  _iLvar     = src._iLvar;
+  _jLvar     = src._jLvar;
+  _Ldep      = src._Ldep;
+  _Lvar.resize( _nL );
+  if( src._Lvar.size() ) _dag->insert( src._dag, _nL, src._Lvar.data(), _Lvar.data() );
+
+  _obj_dir   = src._obj_dir;
+  _ctr_grad  = {0, nullptr, nullptr, nullptr};
+  _lagr_hess = {0, nullptr, nullptr, nullptr};
+
+  _rec_model   = src._rec_model;
+  if( _rec_model ){
+    _rec_obj_dir = src._rec_obj_dir;
+    _rec_Cvar.resize( src._rec_Cvar.size() );
+    if( src._rec_Cvar.size() )
+      _dag->insert( src._dag, src._rec_Cvar.size(), src._rec_Cvar.data(), _rec_Cvar.data() );
+
+    _rec_nF      = src._rec_nF;
+    _rec_Flow    = src._rec_Flow;
+    _rec_Fupp    = src._rec_Fupp;
+    _rec_Fvar.resize( _rec_nF );
+    _rec_Fmul.resize( _rec_nF );
+    if( _rec_nF ){
+      _dag->insert( src._dag, _rec_nF, src._rec_Fvar.data(), _rec_Fvar.data() );
+      _dag->insert( src._dag, _rec_nF, src._rec_Fmul.data(), _rec_Fmul.data() );
+    }
+
+    _rec_nG      = src._rec_nG;
+    _rec_iGfun   = src._rec_iGfun;
+    _rec_jGvar   = src._rec_jGvar;
+    _rec_Gvar.resize( src._rec_Gvar.size() );
+    if( src._rec_Gvar.size() )
+      _dag->insert( src._dag, src._rec_Gvar.size(), src._rec_Gvar.data(), _rec_Gvar.data() );
+
+    _rec_nL      = src._rec_nL;
+    _rec_iLvar   = src._rec_iLvar;
+    _rec_jLvar   = src._rec_jLvar;
+    _rec_Lvar.resize( src._rec_Lvar.size() );
+    if( src._rec_Lvar.size() )
+      _dag->insert( src._dag, src._rec_Lvar.size(), src._rec_Lvar.data(), _rec_Lvar.data() );
+  }
+  
+  _solution.reset();
+
+  _issetup = true;
+
+  //std::cout << "NLPSLV_IPOPT::deep_copy_from::_dag = " << _dag << std::endl;
+  return true;
 }
 
 inline
 bool
 NLPSLV_IPOPT::setup
-()
+( FFGraph* dag )
 {
-  // full set of parameters
-  _Pvar = _par;
-  _nP = _Pvar.size();
+  // parameters
+  std::vector<FFVar> Pvar = _par;
+  _nP = Pvar.size();
 
-  // set dependencies of parameters
-  _Pdep.assign( _nP, 0. );
-
-  // full set of decision variables
-  _Xvar = _var;
-  _nX = _Xvar.size();
-
-  // set dependencies of decision variables
-  _Xdep.resize( _nX );
-  for( int i=0; i<_nX; ++i )
-    _Xdep[i].indep( _Xvar[i].id().second );
-
-  // full set of variable initial values from GAMS
-#if defined (MC__WITH_GAMS)
-  _Xini = _varini;
-#else
-  _Xini.clear();
-#endif
-  
-  // full set of variable bounds
+  // decision variables
   _Xlow = _varlb;
   _Xupp = _varub;
+  _Xini = ModelReader::_varini;
+  std::vector<FFVar> Xvar = _var;
+  _nX = Xvar.size();
 
   // full set of nonlinear functions (cost, constraints & equations)
-  _Fvar.clear();
-  _Fmul.clear();
-  _Flow.clear();
-  _Fupp.clear();
-  
+  std::vector<FFVar> Fvar; Fvar.reserve( std::get<0>(_ctr).size()+1 );
+  std::vector<FFVar> Fmul; Fmul.reserve( std::get<0>(_ctr).size()+1 );
+  _Flow.clear(); _Flow.reserve( std::get<0>(_ctr).size()+1 );
+  _Fupp.clear(); _Fupp.reserve( std::get<0>(_ctr).size()+1 );
+
   // first, cost function
   if( std::get<0>(_obj).size() ){
-    _Fvar.push_back( std::get<1>(_obj)[0] );
-    _Fmul.push_back( std::get<2>(_obj)[0] );
+    Fvar.push_back( std::get<1>(_obj)[0] );
+    Fmul.push_back( std::get<2>(_obj)[0] );
     _obj_dir = (std::get<0>(_obj)[0]==BASE_OPT::MIN? -1: 1 );
   }
   else{
-    _Fvar.push_back( 0 );
-    _Fmul.push_back( FFVar(_dag) );
+    Fvar.push_back( 0 );
+    // A multiplier variable rather than the constant 0, so that an objective set later by
+    // set_obj_lazy enters the Lagrangian Hessian (_set_hessian forms Fvar[0]*Fmul[0])
+    Fmul.push_back( FFVar( BASE_NLP::_dag ) );
     _obj_dir = 0;
   }
   _Flow.push_back( -BASE_OPT::INF );
@@ -1592,76 +2056,272 @@ NLPSLV_IPOPT::setup
   // then, regular constraints
   for( unsigned i=0; i<std::get<0>(_ctr).size(); i++ ){
     if( std::get<3>(_ctr)[i] ) continue; // ignore if redundant
-    _Fvar.push_back( std::get<1>(_ctr)[i] );
-    _Fmul.push_back( std::get<2>(_ctr)[i] );
+    Fvar.push_back( std::get<1>(_ctr)[i] );
+    Fmul.push_back( std::get<2>(_ctr)[i] );
     switch( std::get<0>(_ctr)[i] ){
       case BASE_OPT::EQ: _Flow.push_back( 0. );             _Fupp.push_back( 0. );             break;
       case BASE_OPT::LE: _Flow.push_back( -BASE_OPT::INF ); _Fupp.push_back( 0. );             break;
       case BASE_OPT::GE: _Flow.push_back( 0. );             _Fupp.push_back(  BASE_OPT::INF ); break;
     }
   }
-  _nF = _Fvar.size();
+  _nF = Fvar.size();
 
-  _set_gradient();
+  // set local DAG
+  if( dag ){
+    _dag = dag;
+    _Pvar.resize( _nP );
+    _dag->insert( BASE_NLP::_dag, _nP, Pvar.data(), _Pvar.data() );
+    _Xvar.resize( _nX );
+    _dag->insert( BASE_NLP::_dag, _nX, Xvar.data(), _Xvar.data() );
+    _Fvar.resize( _nF );
+    _dag->insert( BASE_NLP::_dag, _nF, Fvar.data(), _Fvar.data() );
+    _Fmul.resize( _nF );
+    _dag->insert( BASE_NLP::_dag, _nF, Fmul.data(), _Fmul.data() );
+  }
+  else{
+    _dag = BASE_NLP::_dag;
+    std::swap( Pvar, _Pvar );
+    std::swap( Xvar, _Xvar );
+    std::swap( Fvar, _Fvar );
+    std::swap( Fmul, _Fmul );
+  }
+
+  // set dependencies
+  _Pdep.assign( _nP, 0. );
+
+  _Xdep.resize( _nX );
+  for( int i=0; i<_nX; ++i )
+    _Xdep[i].indep( _Xvar[i].id().second );
+
+  // set derivatives
+  if( !_set_gradient() ) return false;
   _set_hessian();
+  
   _rec_model = false;
+  _issetup = true;
 
+  //std::cout << "NLPSLV_IPOPT::setup::_dag = " << _dag << std::endl;
   return true;
 }
 
 inline
-void
+bool
 NLPSLV_IPOPT::_set_gradient
 ()
 {
-  // setup objective and constraint gradient evaluation
+  return options.GRADBATCH? _set_gradient_batchwise(): _set_gradient_rowwise();
+}
+
+inline
+bool
+NLPSLV_IPOPT::_set_gradient_rowwise
+()
+{
+#ifdef CANON__NLPSLV_IPOPT_TRACE
+  std::cout << "entering: _set_gradient_rowwise" << std::endl;
+#endif
+
+  // Setup objective gradient evaluation.
   _cleanup_grad();
+  try{
+    switch( options.GRADMETH ){
+      case Options::FSYM: // Forward symbolic
+        _Cvar = _dag->FAD( { _Fvar[0] }, _Xvar );
+        break;
+      case Options::BSYM: // Backward symbolic
+        _Cvar = _dag->BAD( { _Fvar[0] }, _Xvar );
+        break;
+      case Options::FAD:
+      case Options::BAD:
+      case Options::FD:
+        _Cvar.clear();
+        break;
+      default:
+        return false;
+    }
+  }
+  catch(...){
+    return false;
+  }
+
+  // Setup constraint Jacobian storage row by row.  IPOPT rows are numbered
+  // after removing the objective, hence the stored row index is ndxF-1.
+  _iGfun.clear(); _jGvar.clear(); _Gvar.clear();
+
   switch( options.GRADMETH ){
-    case Options::FSYM: // Forward symbolic
-      _obj_grad = _dag->FAD( 1,      _Fvar.data(),   _nX, _Xvar.data() ); 
-      _ctr_grad = _dag->SFAD( _nF-1, _Fvar.data()+1, _nX, _Xvar.data() ); 
-      break;
-    case Options::BSYM: // Backward symbolic
-      _obj_grad = _dag->BAD( 1,      _Fvar.data(),   _nX, _Xvar.data() ); 
-      _ctr_grad = _dag->SBAD( _nF-1, _Fvar.data()+1, _nX, _Xvar.data() ); 
+    case Options::FAD:
+    case Options::BAD:
+    case Options::FD:
+      _Fdep.assign( _nF>0? _nF-1: 0, 0. );
       break;
     default:
       break;
   }
 
-  _iGfun.clear(); _jGvar.clear(); _Gvar.clear(); 
-  for( unsigned k=0; k<std::get<0>(_ctr_grad); ++k ){
-    _iGfun.push_back( std::get<1>(_ctr_grad)[k] );
-    _jGvar.push_back( std::get<2>(_ctr_grad)[k] );
-    _Gvar.push_back( std::get<3>(_ctr_grad)[k] );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
-     std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "] = "
-               << std::get<3>(_ctr_grad)[k] << std::endl;
-#endif
-  }
+  for( int ndxF=1; ndxF<_nF; ++ndxF ){
+    _cleanup_grad();
+    try{
+      switch( options.GRADMETH ){
+        case Options::FSYM:
+          _ctr_grad = _dag->SFAD( 1, &_Fvar[ndxF], _nX, _Xvar.data() );
+          break;
+        case Options::BSYM:
+          _ctr_grad = _dag->SBAD( 1, &_Fvar[ndxF], _nX, _Xvar.data() );
+          break;
+        case Options::FAD:
+        case Options::BAD:
+        case Options::FD:
+          _dag->eval( 1, &_Fvar[ndxF], &_Fdep[ndxF-1],
+                      _nX, _Xvar.data(), _Xdep.data(),
+                      _nP, _Pvar.data(), _Pdep.data() );
+          break;
+        default:
+          return false;
+      }
+    }
+    catch(...){
+      return false;
+    }
 
-  // Gather derivative entries
-  switch( options.GRADMETH ){
-    case Options::FAD:
-    case Options::BAD:
-    case Options::FD:
-      _Fdep.resize( _nF-1 );
-      _dag->eval( _nF-1, _Fvar.data()+1, _Fdep.data(), _nX, _Xvar.data(), _Xdep.data(), _nP, _Pvar.data(), _Pdep.data() ); 
-      for( int iF=0; iF<_nF-1; ++iF ){
-        for( int iX=0; iX<_nX; ++iX ){
-          if( !_Fdep[iF].dep( _Xvar[iX].id().second ).first ) continue;
-          _iGfun.push_back( iF );
-          _jGvar.push_back( iX );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
-          std::cout << "  _Gvar[" << iF << "," << iX << "]" << std::endl;
+    switch( options.GRADMETH ){
+      case Options::FSYM:
+      case Options::BSYM:
+        for( unsigned k=0; k<std::get<0>(_ctr_grad); ++k ){
+          _iGfun.push_back( ndxF-1 );
+          _jGvar.push_back( std::get<2>(_ctr_grad)[k] );
+          _Gvar.push_back( std::get<3>(_ctr_grad)[k] );
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
+          std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "] = "
+                    << _Gvar.back() << std::endl;
 #endif
         }
+        break;
+
+      case Options::FAD:
+      case Options::BAD:
+      case Options::FD:
+        for( int iX=0; iX<_nX; ++iX ){
+          if( !_Fdep[ndxF-1].dep( _Xvar[iX].id().second ).first ) continue;
+          _iGfun.push_back( ndxF-1 );
+          _jGvar.push_back( iX );
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
+          std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "]" << std::endl;
+#endif
+        }
+        break;
+
+      default:
+        return false;
+    }
+  }
+
+  _nG = _jGvar.size();
+  _cleanup_grad();
+
+#ifdef CANON__NLPSLV_IPOPT_TRACE
+  std::cout << "exiting: _set_gradient_rowwise" << std::endl;
+#endif
+  return true;
+}
+
+inline
+bool
+NLPSLV_IPOPT::_set_gradient_batchwise
+()
+{
+#ifdef CANON__NLPSLV_IPOPT_TRACE
+  std::cout << "entering: _set_gradient_batchwise" << std::endl;
+#endif
+
+  // Setup objective gradient and constraint Jacobian evaluation.
+  _cleanup_grad();
+  try{
+    switch( options.GRADMETH ){
+      case Options::FSYM: // Forward symbolic
+        _Cvar = _dag->FAD( { _Fvar[0] }, _Xvar );
+        if( _nF > 1 )
+          _ctr_grad = _dag->SFAD( _nF-1, _Fvar.data()+1, _nX, _Xvar.data() );
+        break;
+      case Options::BSYM: // Backward symbolic
+        _Cvar = _dag->BAD( { _Fvar[0] }, _Xvar );
+        if( _nF > 1 )
+          _ctr_grad = _dag->SBAD( _nF-1, _Fvar.data()+1, _nX, _Xvar.data() );
+        break;
+      case Options::FAD:
+      case Options::BAD:
+      case Options::FD:
+        _Cvar.clear();
+        break;
+      default:
+        return false;
+    }
+  }
+  catch(...){
+    return false;
+  }
+
+  _iGfun.clear(); _jGvar.clear(); _Gvar.clear();
+
+  // Gather symbolic derivative expressions.
+  switch( options.GRADMETH ){
+    case Options::FSYM:
+    case Options::BSYM:
+      for( unsigned k=0; k<std::get<0>(_ctr_grad); ++k ){
+        _iGfun.push_back( std::get<1>(_ctr_grad)[k] );
+        _jGvar.push_back( std::get<2>(_ctr_grad)[k] );
+        _Gvar.push_back( std::get<3>(_ctr_grad)[k] );
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
+        std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "] = "
+                  << _Gvar.back() << std::endl;
+#endif
       }
       break;
     default:
       break;
   }
-  _nG = _Gvar.size();
+
+  // Gather sparsity entries for numerical-gradient modes.
+  try{
+    switch( options.GRADMETH ){
+      case Options::FAD:
+      case Options::BAD:
+      case Options::FD:
+        _Fdep.assign( _nF>0? _nF-1: 0, 0. );
+        if( _nF > 1 )
+          _dag->eval( _nF-1, _Fvar.data()+1, _Fdep.data(),
+                      _nX, _Xvar.data(), _Xdep.data(),
+                      _nP, _Pvar.data(), _Pdep.data() );
+        for( int iF=0; iF<_nF-1; ++iF ){
+          for( int iX=0; iX<_nX; ++iX ){
+            if( !_Fdep[iF].dep( _Xvar[iX].id().second ).first ) continue;
+            _iGfun.push_back( iF );
+            _jGvar.push_back( iX );
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
+            std::cout << "  _Gvar[" << iF << "," << iX << "]" << std::endl;
+#endif
+          }
+        }
+        break;
+
+      case Options::FSYM:
+      case Options::BSYM:
+        break;
+
+      default:
+        return false;
+    }
+  }
+  catch(...){
+    return false;
+  }
+
+  _nG = _jGvar.size();
+  _cleanup_grad();
+
+#ifdef CANON__NLPSLV_IPOPT_TRACE
+  std::cout << "exiting: _set_gradient_batchwise" << std::endl;
+#endif
+  return true;
 }
 
 inline
@@ -1677,12 +2337,12 @@ NLPSLV_IPOPT::_set_hessian
     
     // setup Lagrangian Hessian evaluation
     case Options::EXACT:
-      _cleanup_grad( false ); // Clean _ctr_grad, but not _obj_grad
+      _cleanup_grad();
       for( int i=0; i<_nF; i++ ){
         if( !i ) _lagr  = _Fvar[0] * _Fmul[0];
         else     _lagr += _Fvar[i] * _Fmul[i];
       }
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
       _dag->output( _dag->subgraph( 1, &_lagr ) );
 #endif
 
@@ -1690,12 +2350,16 @@ NLPSLV_IPOPT::_set_hessian
         case Options::FSYM: // Forward symbolic
         case Options::BSYM: // Backward symbolic
           _ctr_grad  = _dag->SBAD( 1, &_lagr, _nX, _Xvar.data() ); 
-          _lagr_hess = _dag->SFAD( std::get<0>(_ctr_grad), std::get<3>(_ctr_grad), _nX, _Xvar.data(), 1 ); // only keeps lower-triangular elements
+          // All second derivatives: SFAD's lower-triangular option compares the column
+          // with the index of the gradient entry, which is the variable index only when
+          // every variable appears in the Lagrangian; the lower triangle is selected
+          // below, in variable indices
+          _lagr_hess = _dag->SFAD( std::get<0>(_ctr_grad), std::get<3>(_ctr_grad), _nX, _Xvar.data() );
           break;
         default:
           break;
       }
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
       for( unsigned ie=0; ie<std::get<0>(_ctr_grad); ++ie )
         std::cout << "  _ctr_grad[" << std::get<1>(_ctr_grad)[ie] << "," << std::get<2>(_ctr_grad)[ie] << "] = "
                   << std::get<3>(_ctr_grad)[ie] << std::endl;
@@ -1704,10 +2368,13 @@ NLPSLV_IPOPT::_set_hessian
 
       _iLvar.clear(); _jLvar.clear(); _Lvar.clear(); 
       for( unsigned k=0; k<std::get<0>(_lagr_hess); ++k ){
-        _iLvar.push_back( std::get<2>(_ctr_grad)[std::get<1>(_lagr_hess)[k]] );
-        _jLvar.push_back( std::get<2>(_lagr_hess)[k] );
+        unsigned const iX = std::get<2>(_ctr_grad)[std::get<1>(_lagr_hess)[k]];
+        unsigned const jX = std::get<2>(_lagr_hess)[k];
+        if( iX < jX ) continue; // keep lower-triangular elements only
+        _iLvar.push_back( iX );
+        _jLvar.push_back( jX );
         _Lvar.push_back( std::get<3>(_lagr_hess)[k] );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
          std::cout << "  _Lvar[" << _iLvar.back() << "," << _jLvar.back() << "] =\n";
          _dag->output( _dag->subgraph( 1, &_Lvar.back() ) );
 #endif
@@ -1727,7 +2394,7 @@ NLPSLV_IPOPT::_set_hessian
               if( _Ldep.dep( _Xvar[jX].id().second ).second == FFDep::TYPE::L ) continue;
               _iLvar.push_back( iX );
               _jLvar.push_back( jX );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
               std::cout << "  _Lvar[" << iX << "," << jX << "]" << std::endl;
 #endif
             }
@@ -1746,7 +2413,7 @@ NLPSLV_IPOPT::_add_gradient
 ( unsigned const ndxF )
 {
   // setup objective and constraint gradient evaluation
-  _cleanup_grad( false, true ); // reset constraint gradient only
+  _cleanup_grad();
   switch( options.GRADMETH ){
     case Options::FSYM: // Forward symbolic
       _ctr_grad = _dag->SFAD( 1, &_Fvar[ndxF], _nX, _Xvar.data() ); 
@@ -1763,7 +2430,7 @@ NLPSLV_IPOPT::_add_gradient
     _iGfun.push_back( ndxF-1 ); // subtracting cost function
     _jGvar.push_back( std::get<2>(_ctr_grad)[k] );
     _Gvar.push_back( std::get<3>(_ctr_grad)[k] );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
      std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "] = "
                << std::get<3>(_ctr_grad)[k] << std::endl;
 #endif
@@ -1780,7 +2447,7 @@ NLPSLV_IPOPT::_add_gradient
         if( !_Fdep[0].dep( _Xvar[iX].id().second ).first ) continue;
         _iGfun.push_back( ndxF-1 ); // subtracting cost function
         _jGvar.push_back( iX );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
         std::cout << "  _Gvar[" << _iGfun.back() << "," << _jGvar.back() << "]" << std::endl;
 #endif
       }
@@ -1788,7 +2455,8 @@ NLPSLV_IPOPT::_add_gradient
     default:
       break;
   }
-  _nG = _Gvar.size();
+  _nG = _jGvar.size();
+  _cleanup_grad();
   
   return true;
 }
@@ -1806,10 +2474,7 @@ NLPSLV_IPOPT::_record_model
   _rec_Flow    = _Flow;
   _rec_Fupp    = _Fupp;
   _rec_nF      = _nF;
-  if( _obj_grad )
-    _rec_obj_grad.assign( _obj_grad, _obj_grad+_nX );
-  else
-    _rec_obj_grad.clear();
+  _rec_Cvar    = _Cvar;
   _rec_iGfun   = _iGfun;
   _rec_jGvar   = _jGvar;
   _rec_Gvar    = _Gvar;
@@ -1836,8 +2501,7 @@ NLPSLV_IPOPT::restore_model
   _Flow.swap( _rec_Flow );
   _Fupp.swap( _rec_Fupp );
   _nF = _rec_nF;
-  for( unsigned i=0; i<_rec_obj_grad.size(); i++ )
-    _obj_grad[i] = _rec_obj_grad[i];
+  _Cvar.swap( _rec_Cvar );
   _iGfun.swap( _rec_iGfun );
   _jGvar.swap( _rec_jGvar );
   _Gvar.swap( _rec_Gvar );
@@ -1856,7 +2520,9 @@ bool
 NLPSLV_IPOPT::set_obj_lazy
 ( BASE_OPT::t_OBJ const& type, FFVar const& obj )
 {
-  // Keep track of original model 
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
+    // Keep track of original model 
   //if( _rec_model && _Fvar[0] == obj
   // && (type == BASE_OPT::MIN? _obj_dir == -1: _obj_dir == 1) ) return false;
   _record_model();
@@ -1866,13 +2532,12 @@ NLPSLV_IPOPT::set_obj_lazy
   _Fvar[0] = obj;
   
   // Update objective derivatives
-  _cleanup_grad( true, false ); // reset objective gradient only
   switch( options.GRADMETH ){
     case Options::FSYM: // Forward symbolic
-      _obj_grad = _dag->FAD( 1,      _Fvar.data(),   _nX, _Xvar.data() ); 
+      _Cvar = _dag->FAD( { _Fvar[0] }, _Xvar ); 
       break;
     case Options::BSYM: // Backward symbolic
-      _obj_grad = _dag->BAD( 1,      _Fvar.data(),   _nX, _Xvar.data() ); 
+      _Cvar = _dag->BAD( { _Fvar[0] }, _Xvar ); 
       break;
     default:
       break;
@@ -1889,6 +2554,8 @@ bool
 NLPSLV_IPOPT::add_ctr_lazy
 ( BASE_OPT::t_CTR const type, FFVar const& ctr )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   // Keep track of original model 
   _record_model();
 
@@ -1902,7 +2569,7 @@ NLPSLV_IPOPT::add_ctr_lazy
     case BASE_OPT::GE: _Flow.push_back( 0. );             _Fupp.push_back(  BASE_OPT::INF ); break;
   }
   _nF = _Fvar.size();
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
   _dag->output( _dag->subgraph( _nX, _Xvar.data() ) );
   _dag->output( _dag->subgraph( 1, &_Fvar.back() ) );
 #endif
@@ -1932,7 +2599,7 @@ NLPSLV_IPOPT::_set_worker
   th->dag.insert( _dag, _nX, _Xvar.data(), th->Xvar.data() );
   th->dag.insert( _dag, _nF, _Fvar.data(), th->Fvar.data() );
   th->dag.insert( _dag, _nF, _Fmul.data(), th->Fmul.data() );
-  th->dag.insert( _dag, _obj_grad?_nX:0, _obj_grad, th->Cvar.data() );
+  th->dag.insert( _dag, _Cvar.size(), _Cvar.data(), th->Cvar.data() );
   th->dag.insert( _dag, _Gvar.size(), _Gvar.data(), th->Gvar.data() );
   th->dag.insert( _dag, _Lvar.size(), _Lvar.data(), th->Lvar.data() );
   th->op_f.clear();
@@ -1968,6 +2635,8 @@ int
 NLPSLV_IPOPT::solve
 ( double const* Xini, T const* Xbnd, double const* Pval )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   std::vector<double> Xlow(_nX), Xupp(_nX);
   for( int i=0; i<_nX; i++ ){
     Xlow[i] = Op<T>::l( Xbnd[i] );
@@ -1981,6 +2650,8 @@ int
 NLPSLV_IPOPT::solve
 ( double const* Xini, double const* Xlow, double const* Xupp, double const* Pval )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   // Set worker
   const int th = 0, noth = 1;
   _resize_workers( noth );
@@ -1989,7 +2660,10 @@ NLPSLV_IPOPT::solve
   
   // Run NLP solver
   Ipopt::SmartPtr<Ipopt::IpoptApplication> IpoptApp = new Ipopt::IpoptApplication();
-  _set_options( IpoptApp );
+  if( !_set_options( IpoptApp ) ){
+    _solution.reset( Ipopt::Invalid_Option );
+    return Ipopt::Invalid_Option;
+  }
   _worker[th]->initialize( _nX, !Xini && !_Xini.empty()? _Xini.data(): Xini );
 
   int stat = IpoptApp->Initialize();
@@ -1998,13 +2672,19 @@ NLPSLV_IPOPT::solve
     return stat;
   }
 
+  // Ipopt fills the worker's solution in finalize_solution, which it does not call when
+  // it stops early (e.g. a linear solver that cannot be loaded): no solution is then left
+  _worker[th]->solution.reset();
   stat = IpoptApp->OptimizeTNLP( _worker[th] );
   _solution = _worker[th]->solution;
+  // finalize_solution records an Ipopt::SolverReturn, whose values differ from the
+  // Ipopt::ApplicationReturnStatus that get_status interprets and solve returns
+  _solution.stat = stat;
 
   return stat;
 }
 
-#ifdef MC__USE_SOBOL
+#ifdef CANON__USE_SOBOL
 template <typename T>
 inline
 int
@@ -2012,6 +2692,8 @@ NLPSLV_IPOPT::solve
 ( unsigned const NSAM, T const* Xbnd, double const* Pval, bool const* logscal,
   bool const DISP )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   std::vector<double> Xlow(_nX), Xupp(_nX);
   for( int i=0; i<_nX; i++ ){
     Xlow[i] = Op<T>::l( Xbnd[i] );
@@ -2026,8 +2708,16 @@ NLPSLV_IPOPT::solve
 ( unsigned const NSAM, double const* Xlow, double const* Xupp, double const* Pval,
   bool const* logscal, bool const DISP )
 {
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
   // Set all workers
-  const unsigned NOTHREADS = ( options.MAXTHREAD>0? options.MAXTHREAD: std::thread::hardware_concurrency() );
+  // Concurrent MUMPS solves are only safe from Ipopt 3.14, whose calls into MUMPS are
+  // protected by a mutex (C++11 builds): one thread with MUMPS in earlier versions
+  unsigned NOTHREADS = ( options.MAXTHREAD>0? options.MAXTHREAD: std::thread::hardware_concurrency() );
+  if( !NOTHREADS ) NOTHREADS = 1;
+#if !defined(IPOPT_VERSION_MAJOR) || !defined(IPOPT_VERSION_MINOR) || IPOPT_VERSION_MAJOR < 3 || ( IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR < 14 )
+  if( linear_solver( options ) == Options::MUMPS ) NOTHREADS = 1;
+#endif
   _resize_workers( NOTHREADS );
   for( unsigned th=0; th<NOTHREADS; th++ ){
     _set_worker( _worker[th] );
@@ -2048,33 +2738,25 @@ NLPSLV_IPOPT::solve
   // Run NLP solver on main thread
   _mssolve( 0, NOTHREADS, NSAM, logscal, DISP, feasible[0], solution[0] ); 
 
-  bool found = false;
-  if( feasible[0] ){
-    _solution = solution[0];
-    if( !_obj_dir )
-      return _solution.stat;
-    found = true;
-  }
-
-  // Join all the threads to the main one
-  for( unsigned th=1; th<NOTHREADS; th++ ){
+  // Join all the threads to the main one -- all of them, before returning: destroying
+  // a joinable std::thread calls std::terminate
+  for( unsigned th=1; th<NOTHREADS; th++ )
     vth[th-1].join();
-    if( feasible[th] ){
-      if( !found ){
-        _solution = solution[th];
-        found = true;
-        continue;
-      }
-      if( !_obj_dir ){
-        _solution = solution[th];
-        return _solution.stat;
-      }
-      else if( _obj_dir == -1 && solution[th].f[0] < _solution.f[0] ){
-        _solution = solution[th];
-      }
-      else if( _obj_dir == 1  && solution[th].f[0] > _solution.f[0] ){
-        _solution = solution[th];
-      }
+
+  // Select the best feasible solution, or the first feasible one for a feasibility problem
+  bool found = false;
+  for( unsigned th=0; th<NOTHREADS; th++ ){
+    if( !feasible[th] ) continue;
+    if( !found ){
+      _solution = solution[th];
+      found = true;
+      if( !_obj_dir ) break;
+    }
+    else if( _obj_dir == -1 && solution[th].f[0] < _solution.f[0] ){
+      _solution = solution[th];
+    }
+    else if( _obj_dir == 1  && solution[th].f[0] > _solution.f[0] ){
+      _solution = solution[th];
     }
   }
 
@@ -2098,11 +2780,14 @@ NLPSLV_IPOPT::_mssolve
   gen.engine().seed( th );
   
   // Run multistart
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
   std::cout << "Thread #" << th << std::endl;
 #endif
   Ipopt::SmartPtr<Ipopt::IpoptApplication> IpoptApp = new Ipopt::IpoptApplication();
-  _set_options( IpoptApp );
+  if( !_set_options( IpoptApp ) ){
+    solution.reset( Ipopt::Invalid_Option );
+    return;
+  }
   int stat = IpoptApp->Initialize();
   if( stat != Ipopt::Solve_Succeeded ){
     solution.reset( stat );
@@ -2110,7 +2795,7 @@ NLPSLV_IPOPT::_mssolve
   }
   
   for( unsigned k=th; k<NSAM && userclock()<_worker[th]->tMAX; k+=NOTHREADS ){
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "**** k = " << k << std::endl;
 #endif
 
@@ -2122,17 +2807,19 @@ NLPSLV_IPOPT::_mssolve
       else
         Xini[i] = std::exp( std::log(_worker[th]->Xlow[i]) + ( std::log(_worker[th]->Xupp[i]) - std::log(_worker[th]->Xlow[i]) ) * vSAM[i] );
         //Xini[i] = std::exp( Op<T>::l(Op<T>::log(Xbnd[i])) + Op<T>::diam(Op<T>::log(Xbnd[i])) * vSAM[i] );
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
       std::cout << "  " << Xini[i];
 #endif
     }
-#ifdef MC__NLPSLV_IPOPT_DEBUG
+#ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << std::endl;
 #endif
 
     // Set initial point and run NLP solver
     _worker[th]->initialize( _nX, Xini.data() );
+    _worker[th]->solution.reset(); // left empty if Ipopt stops before finalize_solution
     stat = IpoptApp->OptimizeTNLP( _worker[th] );
+    _worker[th]->solution.stat = stat; // Ipopt::ApplicationReturnStatus, as in solve
 
     // Test for feasibility and improvement
     if( !_worker[th]->feasible( options.FEASTOL, _nP, _nX, _nF ) ){
@@ -2143,6 +2830,7 @@ NLPSLV_IPOPT::_mssolve
       if( DISP ) std::cout << "*";
       if( !_obj_dir ){
         solution = _worker[th]->solution;
+        feasible = true;
         return;
       }
       else if( !feasible ){
@@ -2166,75 +2854,216 @@ NLPSLV_IPOPT::_mssolve
 inline
 bool
 NLPSLV_IPOPT::is_feasible
-( const double*x, const double CTRTOL )
+( double const& CTRTOL, double const* x, double const* p )
 {
   if( !x ) return false;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
 
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _set_worker( _worker[th] );
-  _worker[th]->solution.x.assign( x, x+_nX );
-  bool feas = _worker[th]->feasible( CTRTOL, _nP, _nX, _nF );
-  _solution = _worker[th]->solution;
-  return feas;
+  // Variable bound check
+  for( int i=0; i<_nX; i++ ){
+    if( _Xlow[i] - x[i] > CTRTOL ) return false;
+    if( x[i] - _Xupp[i] > CTRTOL ) return false;
+  }
+
+  // Evaluate objective and constraints directly — no worker needed
+  std::vector<double> Fval( _nF );
+  try{
+    if( _nP && p )
+      _dag->eval( _nF,  _Fvar.data(), Fval.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+    else
+      _dag->eval( _nF,  _Fvar.data(), Fval.data(), _nX, _Xvar.data(), x );
+  }
+  catch(...){ return false; }
+
+  // Constraint bound check (skip objective at index 0)
+  for( int i=1; i<_nF; i++ ){
+    if( _Flow[i] - Fval[i] > CTRTOL ) return false;
+    if( Fval[i] - _Fupp[i] > CTRTOL ) return false;
+  }
+  return true;
 }
 
 inline
 bool
 NLPSLV_IPOPT::is_feasible
-( const double CTRTOL )
+( double const& CTRTOL )
 {
   if( _solution.x.empty() ) return false;
-  
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _worker[th]->solution = _solution;
-  bool feas = _worker[th]->feasible( CTRTOL, _nP, _nX, _nF );
-  _solution = _worker[th]->solution;
-  return feas;
+  return is_feasible( CTRTOL, _solution.x.data(),
+                      _nP && !_solution.p.empty()? _solution.p.data(): nullptr );
 }
 
 inline
 bool
 NLPSLV_IPOPT::is_stationary
-( const double*x, const double*ux, const double*uf, const double GRADTOL )
+( double const& GRADTOL, double const* x, double const* ux, double const* uf, double const* p )
 {
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _worker[th]->solution.x.assign( x, x+_nX );
-  _worker[th]->solution.ux.assign( ux, ux+_nX );
-  _worker[th]->solution.uf.assign( uf, uf+_nX );
-  return _worker[th]->stationary( GRADTOL, _nP, _nX, _nF, _iGfun.size() );
+  if( !x || !ux || !uf ) return false;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
+  // Evaluate cost gradient and constraint gradient directly — no worker needed
+  std::vector<double> Cval( _nX ), Gval( _nG );
+  try{
+    switch( options.GRADMETH ){
+      case Options::FSYM:
+      case Options::BSYM:
+        if( _nP && p ){
+          _dag->eval( _nX, _Cvar.data(), Cval.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+          _dag->eval( _nG, _Gvar.data(), Gval.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+        }
+        else{
+          _dag->eval( _nX, _Cvar.data(), Cval.data(), _nX, _Xvar.data(), x );
+          _dag->eval( _nG, _Gvar.data(), Gval.data(), _nX, _Xvar.data(), x );
+        }
+        break;
+
+      case Options::FAD:{
+        std::vector<FADType<double>> FXval( _nX ), FPval;
+        for( int i=0; i<_nX; i++ ){ FXval[i] = x[i]; FXval[i].diff( i, _nX ); }
+        FADType<double> FCval;
+        std::vector<FADType<double>> FFval( _nF-1 );
+        if( _nP && p ){
+          FPval.resize( _nP );
+          for( int i=0; i<_nP; i++ ) FPval[i] = p[i];
+          _dag->eval( 1,     _Fvar.data(),   &FCval,        _nX, _Xvar.data(), FXval.data(), _nP, _Pvar.data(), FPval.data() );
+          _dag->eval( _nF-1, _Fvar.data()+1, FFval.data(),  _nX, _Xvar.data(), FXval.data(), _nP, _Pvar.data(), FPval.data() );
+        }
+        else{
+          _dag->eval( 1,     _Fvar.data(),   &FCval,        _nX, _Xvar.data(), FXval.data() );
+          _dag->eval( _nF-1, _Fvar.data()+1, FFval.data(),  _nX, _Xvar.data(), FXval.data() );
+        }
+        for( int i=0;  i<_nX;  i++ )  Cval[i]   = FCval.d(i);
+        for( int ie=0; ie<_nG; ie++ ) Gval[ie] = FFval[ _iGfun[ie] ].d( _jGvar[ie] );
+        break;
+      }
+
+      case Options::BAD:{
+        std::vector<BADType<double>> BXval( _nX ), BPval, BFval( _nF-1 );
+        for( int i=0; i<_nX; i++ ) BXval[i] = x[i];
+        std::vector<BADType<double>> Bwk;
+        BADType<double> BCval;
+        if( _nP && p ){
+          BPval.resize( _nP );
+          for( int i=0; i<_nP; i++ ) BPval[i] = p[i];
+          _dag->eval( Bwk, 1, _Fvar.data(), &BCval, _nX, _Xvar.data(), BXval.data(), _nP, _Pvar.data(), BPval.data() );
+        }
+        else{
+          _dag->eval( Bwk, 1, _Fvar.data(), &BCval, _nX, _Xvar.data(), BXval.data() );
+        }
+        Bwk.clear();
+        BCval.diff( 0, 1 );
+        for( int i=0; i<_nX; i++ ) Cval[i] = BXval[i].d(0);
+
+        for( int i=0; i<_nX; i++ ) BXval[i] = x[i];
+        if( _nP && p ){
+          _dag->eval( Bwk, _nF-1, _Fvar.data()+1, BFval.data(), _nX, _Xvar.data(), BXval.data(), _nP, _Pvar.data(), BPval.data() );
+        }
+        else{
+          _dag->eval( Bwk, _nF-1, _Fvar.data()+1, BFval.data(), _nX, _Xvar.data(), BXval.data() );
+        }
+        Bwk.clear();
+        for( int j=0;  j<_nF-1; j++ )  BFval[j].diff( j, _nF-1 );
+        for( int ie=0; ie<_nG;  ie++ ) Gval[ie] = BXval[ _jGvar[ie] ].d( _iGfun[ie] );
+        break;
+      }
+
+      case Options::FD:{
+        std::vector<std::vector<int>> col( _nX );
+        for( int ie=0; ie<_nG; ie++ ) col[ _jGvar[ie] ].push_back( ie );
+        auto F = [&]( double const* xp, double* fx ){
+          if( _nP && p ) _dag->eval( _nF, _Fvar.data(), fx, _nX, _Xvar.data(), xp, _nP, _Pvar.data(), p );
+          else           _dag->eval( _nF, _Fvar.data(), fx, _nX, _Xvar.data(), xp );
+          return true;
+        };
+        WORKER_IPOPT::fd_derivatives( F, _nF, _nX, x, _Xlow.data(), _Xupp.data(), nullptr,
+          [&]( int i, std::vector<double> const& d ){
+            Cval[i] = d[0];
+            for( auto ie : col[i] ) Gval[ie] = d[ 1+_iGfun[ie] ];
+          } );
+        break;
+      }
+
+      default:
+        throw Exceptions( Exceptions::INTERN );
+    }
+  }
+  catch(...){ return false; }
+
+  // Lagrangian gradient: ux + Cval * uf[0] + Jg^T * uf[1+iGfun]
+  std::vector<double> gradL( ux, ux+_nX );
+  for( int i=0; i<_nX; i++ )
+    gradL[i] += Cval[i] * uf[0];
+  for( int ie=0; ie<_nG; ie++ )
+    gradL[_jGvar[ie]] += Gval[ie] * uf[1+_iGfun[ie]];
+
+  for( int i=0; i<_nX; i++ )
+    if( std::fabs( gradL[i] ) > GRADTOL ) return false;
+  return true;
 }
 
 inline
 bool
 NLPSLV_IPOPT::is_stationary
-( const double GRADTOL )
+( double const& GRADTOL )
 {
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _worker[th]->solution = _solution;
-  return _worker[th]->stationary( GRADTOL, _nP, _nX, _nF, _iGfun.size() );
+  if( _solution.x.empty() || _solution.ux.empty() || _solution.uf.empty() ) return false;
+  return is_stationary( GRADTOL, _solution.x.data(), _solution.ux.data(), _solution.uf.data(),
+                        _nP && !_solution.p.empty()? _solution.p.data(): nullptr );
+}
+
+inline
+double
+NLPSLV_IPOPT::cost_value
+( double const* x, double const* p )
+{
+  if( !x ) return std::numeric_limits<double>::quiet_NaN();;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
+  // Evaluate cost function
+  try{
+    double obj;
+    if( _nP && p )
+      _dag->eval( 1, _Fvar.data(), &obj, _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+    else
+      _dag->eval( 1, _Fvar.data(), &obj, _nX, _Xvar.data(), x );
+    return obj;
+  }
+  catch(...){
+    return std::numeric_limits<double>::quiet_NaN();
+  }
 }
 
 inline
 double
 NLPSLV_IPOPT::cost_correction
-( const double*x, const double*ux, const double*uf )
+( double const* x, double const* ux, double const* uf, double const* p )
 {
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _set_worker( _worker[th] );
-  _worker[th]->solution.x.assign( x, x+_nX );
-  _worker[th]->solution.ux.assign( ux, ux+_nX );
-  _worker[th]->solution.uf.assign( uf, uf+_nF );
-  return _worker[th]->correction( _nP, _nX, _nF );
+  if( !x || !ux || !uf ) return 0.;
+  if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+
+  // Variable bound correction terms
+  double costcorr = 0.;
+  for( int i=0; i<_nX; i++ ){
+    costcorr += std::max( _Xlow[i] - x[i], 0. ) * ux[i];
+    costcorr -= std::max( x[i] - _Xupp[i], 0. ) * ux[i];
+  }
+
+  // Evaluate objective and constraints directly — no worker needed
+  std::vector<double> Fval( _nF );
+  try{
+    if( _nP && p )
+      _dag->eval( _nF, _Fvar.data(), Fval.data(), _nX, _Xvar.data(), x, _nP, _Pvar.data(), p );
+    else
+      _dag->eval( _nF, _Fvar.data(), Fval.data(), _nX, _Xvar.data(), x );
+  }
+  catch(...){ return costcorr; }
+
+  // Constraint bound correction terms (skip objective at index 0)
+  for( int i=1; i<_nF; i++ ){
+    costcorr += std::max( _Flow[i] - Fval[i], 0. ) * uf[i];
+    costcorr -= std::max( Fval[i] - _Fupp[i], 0. ) * uf[i];
+  }
+  return costcorr;
 }
 
 inline
@@ -2242,11 +3071,9 @@ double
 NLPSLV_IPOPT::cost_correction
 ()
 {
-  // Initialize main thread
-  const int th = 0, noth = 1;
-  _resize_workers( noth );
-  _worker[th]->solution = _solution;
-  return _worker[th]->correction( _nP, _nX, _nF );
+  if( _solution.x.empty() || _solution.ux.empty() || _solution.uf.empty() ) return 0.;
+  return cost_correction( _solution.x.data(), _solution.ux.data(), _solution.uf.data(),
+                          _nP && !_solution.p.empty()? _solution.p.data(): nullptr );
 }
 
 } // end namescape mc

@@ -1,0 +1,29 @@
+# THIRD-PARTY LIBRARIES <<-- CHANGE AS APPROPRIATE -->>
+
+PATH_CANON = $(shell cd ../.. ; pwd)
+include $(PATH_CANON)/src/makeoptions.mk
+
+LDFLAGS = -ldl -Wl,-rpath,\$$ORIGIN -Wl,-rpath,$(PATH_GAMS)
+
+#####
+
+all : test_reader
+
+test_reader : test_reader.o gmomcc.o gevmcc.o optcc.o palmcc.o
+	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
+
+%.o : %.cpp
+	$(CPP) -c $(FLAG_CPP) $(FLAG_CANON) $(INC_CANON) $< -o $@
+
+%.o : %.c
+	$(CPP) -c $(FLAG_CPP) $(FLAG_CANON) $(INC_CANON) $< -o $@
+
+%.c : $(PATH_GAMS)/apifiles/C/api/%.c
+	cp $< $@
+
+#####
+
+clean:
+	rm -f test_reader
+	rm -f *.o *.lp *.lst *.col *.row *.out *.dat *.eps *.dot *.svg *.ilp *.log dict.txt *~
+

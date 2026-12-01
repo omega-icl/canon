@@ -1,28 +1,46 @@
 // Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
-#ifndef MC__GAMSIO_HPP
-#define MC__GAMSIO_HPP
+#ifndef CANON__GAMSIO_HPP
+#define CANON__GAMSIO_HPP
 
-#if defined (MC__WITH_GAMS)
-#include <sys/stat.h>
+// Build flag: CANON__WITH_GAMS, whose value is the GAMS system directory, as in
+// -DCANON__WITH_GAMS=\"/opt/gams54.5_linux_x64_64_sfx\", or the gams executable itself; without a
+// value (-DCANON__WITH_GAMS), the gams executable found in the PATH. At run time, the environment
+// variable GAMS_EXE, where set, takes the place of that value. The calls to gams go through
+// extcall.hpp, which works with /bin/sh (Linux, macOS) and cmd.exe (MS-Windows)
+#if defined (CANON__WITH_GAMS)
+#include <cassert>
+#include <chrono>
 #include <cstdio>
-#include <sstream>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
-//#include <errno.h>
+#include <iomanip>
+#include <list>
+#include <random>
+#include <sstream>
+#include <system_error>
+#include "extcall.hpp"
  
-#include "gmomcc.h"
-#include "gevmcc.h"
-#include "palmcc.h"
-#include "GamsNLinstr.h"
-#define MC__GAMS_SSSIZE 256
+// Include GAMS header
+// Ensure the GAMS include directory is in your include path
+extern "C" {
+  #include "gmomcc.h"
+  #include "gevmcc.h"
+  #include "palmcc.h"
+  #include "GamsNLinstr.h"
+}
+#define CANON__GAMS_SSSIZE 256
 #endif
 
+#include "ffexpr.hpp"
 #include "base_nlp.hpp"
 
-#define MC__GAMSIO_DEBUG
-#define MC__GAMSIO_TRACE
+#undef CANON__GAMSIO_DEBUG
+#undef CANON__GAMSIO_TRACE
 
 namespace mc
 {
@@ -82,13 +100,27 @@ public:
     }
 
   //! @brief GAMS reader
-#if defined (MC__WITH_GAMS)
+#if defined (CANON__WITH_GAMS)
+  //! @brief Read the GAMS model in filename, by calling gams_executable() with the solver CONVERT.
+  //!        Returns false if GAMS fails (its listing is then kept, and its path displayed) or the
+  //!        model cannot be loaded
   bool read
-    ( std::string const& filename, bool const init=false, bool const disp=false );
+    ( std::string const& filename, bool const init=false, int const verb=0 );
+
+  //! @brief GAMS executable: GAMS_EXE from the environment where set, otherwise the value of
+  //!        CANON__WITH_GAMS (the GAMS system directory, or the executable), otherwise gams from
+  //!        the PATH
+  static std::string gams_executable
+    ()
+    {
+      if( char const* env = std::getenv( "GAMS_EXE" ); env && *env )
+        return extcall::executable( env, "gams" );
+      return extcall::executable( extcall::flag_value( CANON__WITH_GAMS ), "gams" );
+    }
 
   //! @brief GAMS API
   bool read
-    ( struct gmoRec* gmo, bool const init=false, bool const disp=false );
+    ( struct gmoRec* gmo, bool const init=false, int const verb=0 );
 #endif
 
 private:
@@ -104,6 +136,26 @@ private:
 
   //! @brief DAG environment
   FFGraph* _dag;
+
+#if defined (CANON__WITH_GAMS)
+  //! @brief New scratch directory for a call to GAMS, in the temporary directory (or the current
+  //!        directory if there is none); empty path if it cannot be created
+  static std::filesystem::path _scratch_dir
+    ()
+    {
+      namespace fs = std::filesystem;
+      std::error_code ec;
+      fs::path base = fs::temp_directory_path( ec );
+      if( ec ) base = fs::current_path( ec );
+      std::mt19937_64 rng( std::random_device{}()
+        ^ static_cast<unsigned long long>( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+      for( int k = 0; k < 100; ++k ){
+        fs::path const p = base / ( "canon_gams_" + std::to_string( rng() % 1000000000000ULL ) );
+        if( fs::create_directory( p, ec ) ) return p;
+      }
+      return fs::path();
+    }
+#endif
 
   //! @brief setup optimization model from GAMS modelling object
   bool _populate
@@ -130,101 +182,133 @@ protected:
   std::vector<double> _varini;
 };
 
-#if defined (MC__WITH_GAMS)
+#if defined (CANON__WITH_GAMS)
 inline
 bool
 GAMSIO::read
-( std::string const& filename, bool const init, bool const disp )
+( std::string const& filename, bool const init, int const verb )
 {
+  namespace fs = std::filesystem;
+
   // reset
   _gmo = nullptr;
   _gev = nullptr;
-  bool flag = false;
 
-  // create temporary directory
-  if( mkdir( "loadgms.tmp", S_IRWXU ) ){ 
-    std::cerr << "Could not create temporary subdirectory. Do you have write permissions in execution directory?" << std::endl;
-    return flag;
+  std::string const exe = gams_executable();
+  if( extcall::missing( exe ) ){
+    std::cerr << "ERROR: GAMS executable " << exe << " not found (set by "
+              << ( std::getenv( "GAMS_EXE" ) && *std::getenv( "GAMS_EXE" )? "GAMS_EXE": "CANON__WITH_GAMS" )
+              << ")" << std::endl;
+    return false;
   }
+  if( verb ) std::cout << "Invoking " << exe << " to read model from " << filename << std::endl;
 
-  // create empty convertd options file */
-  std::ofstream convertdopt;
-  convertdopt.open( "loadgms.tmp/convertd.opt", std::ios::trunc );
-  if( !convertdopt.is_open() ){
-    std::cerr << "Could not create convertd options file. Do you have write permissions in execution directory?" << std::endl;
-    goto TERMINATE;
+  // scratch directory of this read, in the temporary directory: reads at the same time do not
+  // share it, and one left behind does not stop the next read
+  fs::path const tmp = _scratch_dir();
+  if( tmp.empty() ){
+    std::cerr << "ERROR: Failed to create a temporary directory for GAMS. Missing write permissions in the temporary directory?" << std::endl;
+    return false;
   }
-  convertdopt << "ConeReform  1\nTerminate\n";
-  convertdopt.close();
+  bool keep = false; // the scratch directory is kept after a failed GAMS call, for its listing
  
-  // call GAMS with convertd solver to get compiled model instance in temporary directory
-  {std::ostringstream GamsCall;
-  GamsCall << MC__WITH_GAMS << "/gams " << filename << " LP=CONVERT RMIP=CONVERT QCP=CONVERT RMIQCP=CONVERT NLP=CONVERT DNLP=CONVERT RMINLP=CONVERT CNS=CONVERT MIP=CONVERT MIQCP=CONVERT MINLP=CONVERT MCP=CONVERT MPEC=CONVERT RMPEC=CONVERT SCRDIR=loadgms.tmp output=loadgms.tmp/listing optdir=loadgms.tmp optfile=1 pf4=0 solprint=0 limcol=0 limrow=0 pc=2 lo=" << (disp? 3: 0);
-  //GamsCall << MC__WITH_GAMS << "/gams " << filename << " LP=CONVERTD RMIP=CONVERTD QCP=CONVERTD RMIQCP=CONVERTD NLP=CONVERTD DNLP=CONVERTD RMINLP=CONVERTD CNS=CONVERTD MIP=CONVERTD MIQCP=CONVERTD MINLP=CONVERTD MCP=CONVERTD MPEC=CONVERTD RMPEC=CONVERTD SCRDIR=loadgms.tmp output=loadgms.tmp/listing optdir=loadgms.tmp optfile=1 pf4=0 solprint=0 limcol=0 limrow=0 pc=2 lo=" << (disp? 3: 0);
-  if( disp ) std::cerr << GamsCall.str().c_str() << std::endl;
-  int rc = system( GamsCall.str().c_str() );
-  if( rc ){
-    std::cerr << "GAMS call returned with code " << rc << ", check loadgms.tmp/listing for details." << std::endl;
-    goto TERMINATE;
-  }}
-   
-  // initialize GEV & GMO libraries and create _gev & _gmo
-  char buffer[MC__GAMS_SSSIZE];
-  if( !gevCreate( &_gev, buffer, sizeof(buffer) ) 
-   || !gmoCreate( &_gmo, buffer, sizeof(buffer) ) ){
-    std::cerr << buffer << std::endl;
-    goto TERMINATE;
-  }
- 
-  // load control file
-  if( gevInitEnvironmentLegacy( _gev, "loadgms.tmp/gamscntr.dat" ) ){
-    std::cerr << "Could not load control file loadgms.tmp/gamscntr.dat" << std::endl;
-    goto TERMINATE;
-  }
- 
-  // tell _gmo about _gev
-  if( gmoRegisterEnvironment( _gmo, _gev, buffer) )
+  auto const load = [&]() -> bool
   {
-    std::cerr << "Error registering GAMS Environment: " << buffer << std::endl;
-    goto TERMINATE;
-  }
+    // create empty convertd options file
+    std::ofstream convertdopt( tmp / "convertd.opt", std::ios::trunc );
+    if( !convertdopt.is_open() ){
+      std::cerr << "ERROR: Failed to create convertd options file in " << tmp.string() << std::endl;
+      return false;
+    }
+    convertdopt << "ConeReform  1\nTerminate\n";
+    convertdopt.close();
  
-  // load GAMS model instance into _gmo
-  if( gmoLoadDataLegacy( _gmo, buffer) ){
-    std::cerr << "Could not load model data." << std::endl;
-    goto TERMINATE;
-  }
+    // call GAMS with convert solver to get compiled model instance in the scratch directory;
+    // the executable, model and scratch paths are quoted (spaces in them)
+    std::string const call = extcall::quote( exe ) + " " + extcall::quote( filename )
+      + " LP=CONVERT RMIP=CONVERT QCP=CONVERT RMIQCP=CONVERT NLP=CONVERT DNLP=CONVERT RMINLP=CONVERT CNS=CONVERT"
+        " MIP=CONVERT MIQCP=CONVERT MINLP=CONVERT MCP=CONVERT MPEC=CONVERT RMPEC=CONVERT "
+      + extcall::quote( "SCRDIR=" + tmp.string() ) + " "
+      + extcall::quote( "output=" + ( tmp / "listing" ).string() ) + " "
+      + extcall::quote( "optdir=" + tmp.string() )
+      + " optfile=1 pf4=0 solprint=0 limcol=0 limrow=0 pc=2 lo=" + ( verb > 1? "3": "0" );
+    if( verb > 1 ) std::cerr << call << std::endl;
+    int const rc = extcall::run( call );
+    if( rc == extcall::NOTFOUND ){
+      std::cerr << "ERROR: GAMS executable " << exe << " not found: give the GAMS system directory with "
+                   "-DCANON__WITH_GAMS=\"/path/to/gams\", or the environment variable GAMS_EXE" << std::endl;
+      return false;
+    }
+    if( rc ){
+      keep = true;
+      std::cerr << "ERROR: GAMS call returned with code " << rc << ", check " << ( tmp / "listing" ).string()
+                << " for details." << std::endl;
+      return false;
+    }
+ 
+    // initialize GEV & GMO libraries and create _gev & _gmo
+    char buffer[CANON__GAMS_SSSIZE];
+    if( !gevCreate( &_gev, buffer, sizeof(buffer) )
+     || !gmoCreate( &_gmo, buffer, sizeof(buffer) ) ){
+      std::cerr << buffer << std::endl;
+      return false;
+    }
+ 
+    // load control file
+    std::string const cntr = ( tmp / "gamscntr.dat" ).string();
+    if( gevInitEnvironmentLegacy( _gev, cntr.c_str() ) ){
+      std::cerr << "ERROR: Failed to load control file " << cntr << std::endl;
+      return false;
+    }
 
-  // populate optimization model out of _gmo
-  flag = _populate( init, disp );
+    // tell _gmo about _gev
+    if( gmoRegisterEnvironment( _gmo, _gev, buffer) ){
+      std::cerr << "ERROR: Failed to register GAMS Environment: " << buffer << std::endl;
+      return false;
+    }
 
-TERMINATE:
-  // clean-up
-  if( _gmo ) gmoFree( &_gmo );
-  if( _gev ) gevFree( &_gev );
-  system( "rm loadgms.tmp/* && rmdir loadgms.tmp" );
+    // load GAMS model instance into _gmo
+    if( gmoLoadDataLegacy( _gmo, buffer) ){
+      std::cerr << "ERROR: Failed to load model data." << std::endl;
+      return false;
+    }
 
+    // populate optimization model out of _gmo
+    return _populate( init, verb? true: false );
+  };
+
+  // clean-up, also after an exception
+  auto const cleanup = [&](){
+    if( _gmo ) gmoFree( &_gmo );
+    if( _gev ) gevFree( &_gev );
+    std::error_code ec;
+    if( !keep ) fs::remove_all( tmp, ec );
+  };
+  bool flag = false;
+  try{ flag = load(); }
+  catch(...){ cleanup(); throw; }
+  cleanup();
   return flag;
 }
 
 inline
 bool
 GAMSIO::read
-( struct gmoRec* gmo, bool const init, bool const disp )
+( struct gmoRec* gmo, bool const init, int const verb )
 {
    _gmo = gmo;
    if( _gmo == nullptr ){
-     std::cerr << "GMO is a null pointer" << std::endl;
+     std::cerr << "ERROR: GMO is a null pointer" << std::endl;
      return false;
    }
 
    _gev = (gevRec*)gmoEnvironment( gmo );
    if( _gev == nullptr ){
-     std::cerr << "GEV is a null pointer" << std::endl;
+     std::cerr << "ERROR: GEV is a null pointer" << std::endl;
      return false;
    }
 
-   //char buffer[MC__GAMS_SSSIZE];
+   //char buffer[CANON__GAMS_SSSIZE];
    //if( _pal == nullptr && !palCreate( &_pal, buffer, sizeof(buffer)) )
    //{
    //  gevLogStat( _gev, buffer );
@@ -245,9 +329,9 @@ GAMSIO::read
 //      GamsHSLInit();
 //#endif
 
-   gevLogStatPChar( _gev, "\nCANON (ver. 1.0)\nwritten by Benoit Chachuat\n\n");
+   gevLogStatPChar( _gev, "\nCANON\nwritten by Benoit Chachuat\n\n");
 
-   return _populate( init, disp );
+   return _populate( init, verb? true: false );
 }
 #endif
 
@@ -282,6 +366,9 @@ GAMSIO::_format_name
   return namecompat;
 }
 
+// _populate and _parse call the GAMS API: only with CANON__WITH_GAMS, so that the class compiles
+// without GAMS
+#if defined (CANON__WITH_GAMS)
 inline
 bool
 GAMSIO::_populate
@@ -300,7 +387,7 @@ GAMSIO::_populate
 
    // CANON cannot handle problems without decision variables
    if( !gmoN( _gmo ) ){
-     gevLogStat( _gev, "Error: CANON requires variables.\n" );
+     gevLogStat( _gev, "ERROR: CANON requires variables.\n" );
      gmoSolveStatSet( _gmo, gmoSolveStat_Capability );
      gmoModelStatSet( _gmo, gmoModelStat_NoSolutionReturned );
      return false;
@@ -337,7 +424,7 @@ GAMSIO::_populate
     }
   }
   catch( ... ){
-    gevLogStat( _gev, "ERROR: Option file could not be processes.\n");
+    gevLogStat( _gev, "ERROR: Failed to process option file.\n");
     return false;
   }
 
@@ -375,6 +462,7 @@ GAMSIO::_populate
     _var[i].set( _dag, _format_name( buffer ) );
     _varlm[i].set( _dag );
     _varum[i].set( _dag );
+
     switch( gmoGetVarTypeOne( _gmo, i ) ){
       case gmovar_SC:
         _varlb[i] = 0e0;
@@ -394,13 +482,22 @@ GAMSIO::_populate
         break;
 
       default:
-        gevLogStat( _gev, "Unknown variable type." );
+        gevLogStat( _gev, "ERROR: Unknown variable type." );
         return false;
     }
-    if( disp ){
-      std::cout << "variable " << _var[i]
-                << ": [ " << _varlb[i] << " : " << _varub[i] << " ] "
-                << (_vartyp[i]?"disc":"cont") << std::endl;
+
+    if( disp ) {
+      std::cout << _var[i] << ":" << std::scientific << std::setprecision(5) << std::right;
+      if( !_varini.empty() ) std::cout << std::setw(12) << _varini[i];
+      std::cout << " [";
+      if( _varlb[i] > -BASE_OPT::INF ) std::cout << std::setw(12) << _varlb[i];
+      else                             std::cout << "-INF";
+      std::cout << " : "; 
+      if( _varub[i] <  BASE_OPT::INF ) std::cout << std::setw(12) << _varub[i];
+      else                             std::cout << "+INF";
+      std::cout << " ] ";
+      if( _vartyp[i] ) std::cout << "INTEGER\n";
+      else             std::cout << "CONTINUOUS\n";
     }
   }
 
@@ -423,62 +520,87 @@ GAMSIO::_populate
   int codelen;
 
   // set objective function
-  gmoGetObjSparse( _gmo, lincolidx.data(), lincoefs.data(), nlflag.data(), &nz, &nlnz );
-  FFVar objvar( gmoObjConst(_gmo) ); // initialize with constant objective term
+  reset_obj();
 
-  // linear/quadratic objective
-  if( gmoGetObjOrder( _gmo ) <= gmoorder_Q ){
+  const int na   = gmoValNAInt(_gmo);          // integer N/A sentinel
+  const int base = gmoIndexBase(_gmo);         // 0 or 1 base
+  int jObj = gmoObjVar(_gmo);                  // objective variable index
+  if (jObj != na && jObj >= base && jObj < base + gmoN(_gmo)){
+    gmoGetVarNameOne( _gmo, jObj, buffer );
+  }
+  else{
+    int iObj = gmoObjRow(_gmo);                // objective row index
+    if( iObj != na && iObj >= base && iObj < base + gmoM(_gmo) )
+      gmoGetEquNameOne( _gmo, iObj, buffer );
+    else
+      jObj = -1;
+  }
 
-    //linear terms
-    for( int i=0; i<nz; ++i )
-      objvar += _var[lincolidx[i]] * lincoefs[i];
+  if( jObj ){
+    gmoGetObjSparse( _gmo, lincolidx.data(), lincoefs.data(), nlflag.data(), &nz, &nlnz );
+    FFVar objvar( gmoObjConst(_gmo) ); // initialize with constant objective term
 
-    // quadratic terms
-    if( gmoGetObjOrder( _gmo ) == gmoorder_Q ){
-      int qnz = gmoObjQNZ( _gmo );
-      gmoGetObjQ( _gmo, qcol.data(), qrow.data(), quadcoefs.data() );
-      for( int j=0; j<qnz; ++j ){
-        assert( qcol[j] >= 0 && qcol[j] < _nvar && qrow[j] >= 0 && qrow[j] < _nvar );
-        if( qcol[j] == qrow[j] )
-          objvar += ( quadcoefs[j] / 2.0 ) * sqr( _var[qcol[j]] );
-        else
-          objvar += quadcoefs[j] * ( _var[qcol[j]] * _var[qrow[j]] );
+    // linear/quadratic objective
+    if( gmoGetObjOrder( _gmo ) <= gmoorder_Q ){
+
+      //linear terms
+      for( int i=0; i<nz; ++i )
+        objvar += _var[lincolidx[i]] * lincoefs[i];
+
+      // quadratic terms
+      if( gmoGetObjOrder( _gmo ) == gmoorder_Q ){
+        int qnz = gmoObjQNZ( _gmo );
+        gmoGetObjQ( _gmo, qcol.data(), qrow.data(), quadcoefs.data() );
+        for( int j=0; j<qnz; ++j ){
+          assert( qcol[j] >= 0 && qcol[j] < _nvar && qrow[j] >= 0 && qrow[j] < _nvar );
+          if( qcol[j] == qrow[j] )
+            objvar += ( quadcoefs[j] / 2.0 ) * sqr( _var[qcol[j]] );
+          else
+            objvar += quadcoefs[j] * ( _var[qcol[j]] * _var[qrow[j]] );
+        }
       }
     }
-  }
 
-  // general nonlinear objective
-  else{
-    for( int i=0; i<nz; ++i ){
-      if( nlflag[i] ) continue;
-      objvar += _var[lincolidx[i]] * lincoefs[i];
-    }
+    // general nonlinear objective
+    else{
+      for( int i=0; i<nz; ++i ){
+        if( nlflag[i] ) continue;
+        objvar += _var[lincolidx[i]] * lincoefs[i];
+      }
 
-    gmoDirtyGetObjFNLInstr( _gmo, &codelen, opcodes.data(), fields.data() );
-    // Not sure what check this is making...
-    if( (gevGetIntOpt( _gev, gevInteger1) & 0x4) && (2651979 != gevGetIntOpt( _gev, gevInteger1)) )
-      std::clog << "parse instructions for objective" << std::endl;
+      gmoDirtyGetObjFNLInstr( _gmo, &codelen, opcodes.data(), fields.data() );
+      // Not sure what check this is making...
+      if( (gevGetIntOpt( _gev, gevInteger1) & 0x4) && (2651979 != gevGetIntOpt( _gev, gevInteger1)) )
+        std::clog << "parse instructions for objective" << std::endl;
     
-    auto [nlpart,def] = _parse( codelen, opcodes, fields, constants );
-    if( !def ){
-      gevLogStatPChar( _gev, "Error processing nonlinear instructions of objective equation.\n" );
-      return false;
+      auto [nlpart,def] = _parse( codelen, opcodes, fields, constants );
+      if( !def ){
+        gevLogStatPChar( _gev, "ERROR: Failed to process nonlinear instructions of objective equation.\n" );
+        return false;
+      }
+      // Not sure why division by ObjJacVal is needed...
+      objvar -= nlpart / gmoObjJacVal( _gmo );
     }
-    // Not sure why division by ObjJacVal is needed...
-    objvar -= nlpart / gmoObjJacVal( _gmo );
+
+    //objvar.set( _format_name( buffer ) );
+    //std::cout << "Objective variable: " << objvar << std::endl;
+    set_obj( gmoSense( _gmo ) == gmoObj_Min? BASE_OPT::MIN: BASE_OPT::MAX, objvar );
+
+    std::vector<FFExpr> ex_obj;
+    if( disp ){
+      auto sg_obj = _dag->subgraph( 1, &objvar );
+      ex_obj = FFExpr::subgraph( _dag, sg_obj );
+      std::cout << (gmoSense( _gmo ) == gmoObj_Min? "min: ": "max: ") << std::fixed
+                << ex_obj.front() << std::endl;
+    }
   }
-
-  if( disp )
-    _dag->output( _dag->subgraph( 1, &objvar ), " objective" );
-  //_objscal = (gmoSense( _gmo ) == gmoObj_Min? 1e0: -1e0);
-  set_obj( gmoSense( _gmo ) == gmoObj_Min? BASE_OPT::MIN: BASE_OPT::MAX, objvar );
-
-
+  
   // add constraints
   reset_ctr();
   _nctr = gmoM( _gmo );
   for( int j = 0; j < _nctr; ++j )
   {
+    gmoGetEquNameOne( _gmo, j, buffer );
     gmoGetRowSparse( _gmo, j, lincolidx.data(), lincoefs.data(), nlflag.data(), &nz, &nlnz );
     FFVar ctrvar( 0e0 ); // initialize to 0
 
@@ -515,49 +637,57 @@ GAMSIO::_populate
       if( (gevGetIntOpt( _gev, gevInteger1) & 0x4) && (2651979 != gevGetIntOpt( _gev, gevInteger1)) )
         std::clog << "parse instructions for constraint " << j << std::endl;
 
-      auto [nlpart,def] = _parse( codelen, opcodes, fields, constants );
+      auto [nlpart, def] = _parse( codelen, opcodes, fields, constants );
       if( !def ){
         char buffer[256];
-        sprintf( buffer, "Error processing nonlinear instructions of constraint equation %d.\n", j );
+        sprintf( buffer, "ERROR: Failed to process nonlinear instructions of constraint equation %d.\n", j );
         gevLogStatPChar( _gev, buffer );
         return false;
       }
       ctrvar += nlpart;
     }
 
+    std::vector<FFExpr> ex_ctr;
+    if( disp ){
+      auto sg_ctr = _dag->subgraph( 1, &ctrvar );
+      ex_ctr = FFExpr::subgraph( _dag, sg_ctr );
+    }
+
     switch( gmoGetEquTypeOne( _gmo, j ) )
     {
       case gmoequ_E:
-        ctrvar -= gmoGetRhsOne( _gmo, j );
-        add_ctr( BASE_OPT::EQ, ctrvar );
+        add_ctr( BASE_OPT::EQ, ctrvar - gmoGetRhsOne( _gmo, j ) );
+        std::get<1>(_ctr).back().set( _format_name( buffer ) );
+        if( disp ) std::cout << std::get<1>(_ctr).back() << ": " << ex_ctr.front()
+                             << " = " << gmoGetRhsOne( _gmo, j ) << std::endl;
         break;
       case gmoequ_L:
-        ctrvar -= gmoGetRhsOne( _gmo, j );
-        add_ctr( BASE_OPT::LE, ctrvar );
+        add_ctr( BASE_OPT::LE, ctrvar - gmoGetRhsOne( _gmo, j ) );
+        std::get<1>(_ctr).back().set( _format_name( buffer ) );
+        if( disp ) std::cout << std::get<1>(_ctr).back() << ": " << ex_ctr.front()
+                             << " <= " << gmoGetRhsOne( _gmo, j ) << std::endl;
         break;
       case gmoequ_G:
-        ctrvar -= gmoGetRhsOne( _gmo, j );
-        add_ctr( BASE_OPT::GE, ctrvar );
-        break;
-      case gmoequ_N:
-        // ignore free constraints, should have been permutated out anyway
+        add_ctr( BASE_OPT::GE, ctrvar - gmoGetRhsOne( _gmo, j ) );
+        std::get<1>(_ctr).back().set( _format_name( buffer ) );
+        if( disp ) std::cout << std::get<1>(_ctr).back() << ": " << ex_ctr.front()
+                             << " >= " << gmoGetRhsOne( _gmo, j ) << std::endl;
         break;
       case gmoequ_X:
-        gevLogStat( _gev, "GAMS external functions not supported.\n" );
+        gevLogStat( _gev, "ERROR: GAMS external functions not supported.\n" );
         return false;
       case gmoequ_C:
-        gevLogStat( _gev, "GAMS conic constraints not supported.\n" );
+        gevLogStat( _gev, "ERROR: GAMS conic constraints not supported.\n" );
         return false;
       case gmoequ_B:
-        gevLogStat( _gev, "GAMS logic constraints not supported.\n" );
+        gevLogStat( _gev, "ERROR: GAMS logic constraints not supported.\n" );
         return false;
+      case gmoequ_N:
+        // ignore free constraints, should have been permutated out anyway
       default:
-        gevLogStat( _gev, "Unexpected constraint type.\n" );
+        gevLogStat( _gev, "ERROR: Unexpected constraint type.\n" );
         return false;
     }
-
-    if( disp )
-      _dag->output( _dag->subgraph( 1, &ctrvar ), " constraint" );
   }
 
 //   if( (gevGetIntOpt(gev, gevInteger1) & 0x2) && (2651979 != gevGetIntOpt(gev, gevInteger1)) )
@@ -1029,6 +1159,7 @@ GAMSIO::_parse
   return std::make_pair( stack.back(), true );
 #undef debugout
 }
+#endif
 
 } // end: namespace mc
-#endif // MC__GAMSIO_HPP
+#endif // CANON__GAMSIO_HPP

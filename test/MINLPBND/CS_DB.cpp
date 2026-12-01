@@ -22,7 +22,7 @@
 #endif
 
 #include "minlpref.hpp"
-#include "nlpslv_snopt.hpp"
+#include "nlpslv.hpp"
 
 int main()
 {
@@ -48,12 +48,12 @@ int main()
   MINLP.export_model( "CS_DB_original.gms" );
 
 #ifdef CHECK_REFORMULATION
-  mc::NLPSLV_SNOPT NLP;
+  mc::NLPSLV NLP;
   NLP.options.DISPLEVEL = 0;
   NLP.options.MAXITER   = 100;
   NLP.options.FEASTOL   = 1e-8;
   NLP.options.OPTIMTOL  = 1e-8;
-  NLP.options.GRADMETH  = mc::NLPSLV_SNOPT<>::Options::FAD;
+  NLP.options.GRADMETH  = mc::NLPSLV::Options::FAD;
   NLP.options.GRADCHECK = false;
   NLP.options.MAXTHREAD = 0;
   NLP.read( "CS_DB_original.gms" );//, true );
@@ -83,10 +83,10 @@ int main()
   // Eliminating variables using invertible equality constraints
   MINLP.setup();
   MINLP.propagate_bounds();
-  MINLP.options.INVBNDGS            = 1;
-  MINLP.options.INVKEEPLIN          = 1;
+  MINLP.options.ELIMGSBND           = 1;
+  MINLP.options.ELIMLINCTR          = 0; // was INVKEEPLIN = 1
   MINLP.options.AEBND.DISPLEVEL     = 0;
-  MINLP.options.SELIM.MIPDISPLEVEL  = 0;
+  MINLP.options.SELIM.MIPSLV.DISPLEVEL = 0;
   MINLP.options.SELIM.ELIMMLIN      = 0;
   MINLP.options.SELIM.ELIMNLIN      = {};
   //MINLP.options.SELIM.ELIMNLIN      = {mc::FFInv::Options::INV,mc::FFInv::Options::SQRT,mc::FFInv::Options::EXP,
@@ -102,7 +102,7 @@ int main()
   MINLP.dag()->eval( NF0, MINLP.functions().data(), Df0, NP, MINLP.variables().data(), Dp0 );
   for( unsigned i=0; i<NF0; ++i ) std::cout << MINLP.functions()[i] << " = " << Df0[i] << std::endl;
 
-  mc::MINLPREF<mc::FFGraph<>,I> MINLP2;
+  mc::MINLPREF<I> MINLP2;
   std::string gamsfile2( "CS_DB_reduced.gms"); 
   !MINLP2.read( gamsfile2, true );
   MINLP2.setup();

@@ -212,7 +212,7 @@ pyBASE
  )
  .def(
    "reset_objective",
-   []( BASE& self ){ self.reset_ctr(); },
+   []( BASE& self ){ self.reset_obj(); },
    "reset model objectives"
  )
  .def(
@@ -223,4 +223,3 @@ pyBASE
 ;
 
 }
-

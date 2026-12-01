@@ -1,13 +1,13 @@
 // Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
 /*!
 \page page_MINLGO Global Mixed-Integer Nonlinear Optimization using MC++
 \author Benoit Chachuat <tt>(b.chachuat@imperial.ac.uk)</tt>
-\version 1.0
-\date 2020
-\bug No known bugs.
+\version 5
+\date 2026
 
 Consider a mixed-integer nonlinear optimization problem (MINLP) in the form:
 \f{align*}
@@ -58,7 +58,7 @@ Finally, set up the NLP model, presolve the model, then solve it using:
   MINLP.stats.display();
 \endcode
 
-The options can be modified through the public member mc::MINLPBND::options. The return value of mc::MINLGO is per the enumeration mc::MINLGO::STATUS. A computational breakdown may be obtained from the internal class <a>mc::MINLGO::Stats</a> or displayed using the method <a>mc::MINLGO::Stats::display</a>. The incumbent solution may be retrieved as an instance of <a>mc::SOLUTION_OPT</a> using the method <a>mc::MINLGO::incumbent</a>. In this instance, the following result is displayed:
+The options can be modified through the public member mc::MINLGO::options. The return values of mc::MINLGO::presolve and mc::MINLGO::optimize are per the enumeration mc::MINLGO::STATUS, also returned by mc::MINLGO::get_status. A computational breakdown may be obtained from the internal class <a>mc::MINLGO::Stats</a> or displayed using the method <a>mc::MINLGO::Stats::display</a>; the statistics are those of one solve, and mc::MINLGO::Options::TIMELIMIT is counted from them: mc::MINLGO::setup starts them anew, keeping the time of mc::MINLGO::read if a model was just read, and mc::MINLGO::presolve starts a new solve, keeping the time of the setup. The incumbent solution may be retrieved as an instance of <a>mc::SOLUTION_OPT</a> using the method <a>mc::MINLGO::get_incumbent</a>, its value with mc::MINLGO::get_incumbent_value and the best bound on the global optimum with mc::MINLGO::get_best_bound. In this instance, the following result is displayed:
 
 \verbatim
 #              |  VARIABLES      FUNCTIONS
@@ -95,27 +95,93 @@ The options can be modified through the public member mc::MINLPBND::options. The
 # MIP SOLVER:         0.02 SEC
 # TOTAL:              0.04 SEC
 \endverbatim
+
+\section sec_MINLGO_strategy Which global search strategies are available?
+
+The strategy is selected with mc::MINLGO::Options::STRATEGY. The default values of the other options depend on it, so that the options are best reset to those of a strategy first, then modified:
+
+\code
+  MINLP.options.reset( mc::MINLGO<>::Options::FSBB );
+  MINLP.options.CVRTOL = 1e-4;
+\endcode
+
+<TABLE border="1">
+<TR><TH><b>Strategy</b> <TH><b>Description</b>
+<TR><TD><tt>NCVX</tt> (default) <TD>Reformulation of the polynomial subexpressions as quadratic forms, then a single relaxation that retains the quadratic, nonlinear and disjunctive terms and is solved to global optimality by the MIP solver. Only GUROBI solves such relaxations: mc::MINLGO::optimize throws mc::MINLGO::Exceptions::SOLVER with another MIP solver, before anything is solved
+<TR><TD><tt>PWREF</tt> <TD>Hierarchy of piecewise-linear relaxations, refined with breakpoints and interleaved with local searches and bound tightening, for at most mc::MINLGO::Options::MAXITER iterations
+<TR><TD><tt>FSBB</tt> <TD>Spatial branch-and-bound in the full space of the variables, with mc::SBBSLV, on mc::MINLGO::Options::SBBTHREADS threads
+<TR><TD><tt>RSBB</tt> <TD>Spatial branch-and-bound after elimination of variables through invertible equality constraints, branching on the remaining variables only
+</TABLE>
+
+\section sec_MINLGO_solver Which solvers are used?
+
+The local NLP solver and the MIP solvers are selected at run time, among those compiled in (see mc::NLPSLV and mc::MIPSLV), by default the first ones compiled in:
+- mc::MINLGO::Options::MINLPSLV holds the options of the local search (mc::MINLPSLV): its NLP solver in <tt>MINLPSLV.NLPSLV.SOLVER</tt> and the MIP solver of its master problems in <tt>MINLPSLV.MIPSLV.SOLVER</tt>;
+- mc::MINLGO::Options::MINLPBND and mc::MINLGO::Options::MINLPPRE hold the options of the relaxations (mc::MINLPBND) during the global search and during presolve: their MIP solvers in <tt>MINLPBND.MIPSLV.SOLVER</tt> and <tt>MINLPPRE.MIPSLV.SOLVER</tt>.
+
+mc::MINLGO::Options::set_mip_solver selects one MIP solver in all these places, and in the reformulations; mc::MINLGO::Options::set_nlp_solver selects the NLP solver of the local search, the one place where an NLP solver is used. The options of a MIP solver are its common options (<tt>MIPSLV.MIPRELGAP</tt>, <tt>MIPSLV.DISPLEVEL</tt>, ...) and the options of each solver (<tt>MIPSLV.GUROBI</tt>, <tt>MIPSLV.CPLEX</tt>, <tt>MIPSLV.HIGHS</tt>). A solver that is not compiled in is refused by the class that uses it (mc::NLPSLV::Exceptions at setup, mc::MIPSLV::Exceptions at the first solve).
+
+The relaxations are solved with the safe bounds of mc::MINLPBND by default (<tt>MIPSLV.SAFEBND = SAFELP</tt>, see mc::MIPSLV): the bounds of the LP relaxations are proven, and their infeasibility is checked; that of a MIP relaxation is the word of the MIP solver.
+
+During presolve, a subproblem that holds the incumbent value -- as a cut, or through the variable bounds tightened with it -- and is found infeasible proves that no point improves on the incumbent: presolve then terminates with status SUCCESSFUL and the best bound equal to the incumbent value, and mc::MINLGO::optimize returns at once. This is checked first: if the relaxation of the model in its declared box, without the incumbent value, is infeasible too, the relaxation is invalid and the status is FAILED.
+
+In the iterations of PWREF, a relaxation holds the incumbent in exact arithmetic, the box and the cut on the objective being derived from its value, so that a relaxation found infeasible is checked before the incumbent is declared optimal:
+- with the cut (mc::MINLGO::Options::CUTINC), it is solved again without it, and its bound applies;
+- still infeasible, it is solved again with <tt>MIPSLV.SAFEBND = SAFEALL</tt>, i.e. with its integer variables relaxed and its infeasibility proven. Proven infeasible, no point improves on the incumbent (up to its feasibility tolerance): status SUCCESSFUL, unless the relaxation of the model in its declared box is infeasible too, in which case it is invalid (status FAILED). Feasible, its proven bound applies. Undecided, the MIP solver has failed on this relaxation: the previous bound is kept, the relaxation is refined by bisection, the iteration is flagged <tt>f</tt> in the display, and the search ends with status FAILED after more than three such iterations in a row.
+
+\section sec_MINLGO_pwref How does PWREF proceed?
+
+After presolve (local search, bound tightening), each iteration:
+-# solves the piecewise-linear relaxation with mc::MINLPBND, to gaps <tt>MINLPBND.MIPSLV.MIPRELGAP</tt> and <tt>MIPABSGAP</tt> of at most a tenth of mc::MINLGO::Options::CVRTOL and mc::MINLGO::Options::CVATOL; the best bound over the iterations is kept;
+-# takes the point of the relaxation as incumbent if it is better, and feasible in the model within mc::MINLGO::Options::FEASTOL, integrality included;
+-# runs the local search from that point, with the integer variables fixed at their rounded values. A local solution is feasible if it satisfies the bounds and constraints within mc::MINLGO::Options::FEASTOL, or else within <tt>MINLPSLV.NLPSLV.FEASREL</tt> relative to the size of the terms (mc::NLPSLV::is_feasible_scaled), which accepts the solutions that the NLP solver pushes slightly out of the bounds;
+-# stops if the gap between the incumbent value and the best bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL (status SUCCESSFUL), or after mc::MINLGO::Options::MAXITER iterations or at mc::MINLGO::Options::TIMELIMIT (status INTERRUPTED);
+-# refines the relaxation with mc::MINLPBND::refine_polrelax: breakpoints at the point of the relaxation, also at a distance of the width of its active interval divided by <tt>MINLPBND.BKPTDELTA</tt> on either side if nonzero, and at the incumbent with mc::MINLGO::Options::BKPTINC (at the first refinement and whenever the incumbent changes), for the variables selected by <tt>MINLPBND.BKPTVARS</tt>. If nothing new is added, the widest interval of each variable is bisected; the search ends with status INTERRUPTED when no interval is left to divide;
+-# tightens the variable bounds with the incumbent value, on the continuous relaxation (<tt>MINLPBND.OBBTCONT = 1</tt>, default) or on the relaxation with its partitions (<tt>MINLPBND.OBBTCONT = 0</tt>). The latter takes fewer iterations on small models, but the bounds it gives rest on the bounds reported by the MIP solver, which are not proven (see mc::MIPSLV::Options::SAFEBND).
+
+\section sec_MINLGO_extern What about external operations in the model?
+
+An external operation in the model -- mc::FFDAGEXT, mc::FFANN, mc::FFKAN and the other operations derived from mc::FFEXTERN -- is relaxed by the methods in its options (mc::FFEXTERN_OPTIONS::RELAX). The relaxation is valid with all of them, so that the best bound always is; whether the gap closes depends on the method and on the strategy:
+- every method but AUX (interval bounds, McCormick relaxations, spectral bounds, Chebyshev models, superposition models) depends on the ranges of the operands only. Such a relaxation narrows as the variable bounds tighten -- by branching with FSBB and RSBB -- but neither the breakpoints of PWREF nor the MIP solver of NCVX refine it;
+- AUX expands the expression tree of the operation in the relaxation, with the options of the latter. It is exact where the tree is piecewise linear and its terms are retained for the MIP solver, e.g. a network of ReLUs with <tt>MAXF</tt> in <tt>MINLPBND.POLIMG.ALLOW_DISJ</tt>: NCVX then solves the model as a single MIP. The breakpoints of PWREF do not reach the other nonlinear terms of the tree.
+
+With NCVX and PWREF, the search may therefore end with the incumbent, a valid bound, and a gap that is not closed (status INTERRUPTED): NCVX solves a single relaxation, and PWREF can then only narrow the gap by tightening the variable bounds between its refinements. This holds in particular after the elimination of variables in presolve (mc::MINLGO::Options::REDUCE), which holds the functions of the reduced model in one mc::FFDAGEXT operation, relaxed as set in <tt>MINLPBND.OPELIM</tt> (McCormick relaxations by default): mc::MINLGO::optimize displays a warning when it starts NCVX or PWREF on a model that holds an mc::FFDAGEXT operation.
+
+\section sec_MINLGO_sbb How do FSBB and RSBB proceed?
+
+Both run a spatial branch-and-bound with mc::SBBSLV after presolve, RSBB after the elimination of variables through invertible equality constraints (mc::MINLGO::Options::REDUCE), branching on the remaining variables only. The elimination holds the nonlinear functions of the reduced model in one mc::FFDAGEXT operation, whose relaxation depends on the ranges of its operands only and tightens as the boxes shrink. mc::MINLGO::Options::REDUCE can be set with FSBB too; with NCVX and PWREF, see \ref sec_MINLGO_extern. RSBB eliminates a variable only if the interval Gauss-Seidel method proves its inverted constraint uniquely solvable over the variable ranges (<tt>MINLPBND.ELIMGSBND</tt>): an inverse through a divider that can vanish, such as <tt>p = (3A+B)/(Px+Py)</tt> with <tt>Px, Py >= 0</tt>, would lose the points where the divider is zero, and its relaxation would fail in every box that holds them. Among the selections of as many variables, it prefers the variables that are linear in the whole model and their elimination through linear constraints (<tt>MINLPBND.ELIMLINPREF</tt>): such substitutions leave the nonlinear terms as they are, whereas a variable that enters a bilinear term, or one eliminated through a nonlinear constraint, can weaken the relaxations enough for the search not to converge. In each node:
+-# the variable bounds are tightened with the incumbent value, and the relaxation is solved with mc::MINLPBND, the cut on the objective included. The relaxation of a model with integer variables is a MIP, whose infeasibility the safe bounds do not prove: it is solved again with <tt>MIPSLV.SAFEBND = SAFEALL</tt> (integer variables relaxed, infeasibility proven), and a node is fathomed as infeasible only if the infeasibility is proven. A relaxation that fails keeps the bound of the parent node;
+-# the point of the relaxation is taken as incumbent if it is better, and feasible in the model within mc::MINLGO::Options::FEASTOL, integrality included;
+-# the local search runs from that point in the node box, with the integer variables fixed at their rounded values;
+-# a node whose bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL of the incumbent value is fathomed, also among the open nodes when the incumbent improves; otherwise it is split on its widest variable relative to the root range. A continuous variable narrower than mc::MINLGO::Options::SBBMINDIAM times its root range, or an integer variable with a single value left, is not split; a node with no variable left to split is left unresolved.
+
+The best bound reported is the weakest among the open nodes, the nodes fathomed within the tolerances, the unresolved nodes and the incumbent value. The status is SUCCESSFUL (or INFEASIBLE without incumbent) when no node is left, INTERRUPTED with nodes left open or unresolved, or at mc::MINLGO::Options::TIMELIMIT or after mc::MINLGO::Options::MAXITER nodes, and FAILED if the processing of a node aborted. With IPOPT before version 3.14 and its linear solver MUMPS, which cannot run in several threads, the search runs on one thread whatever mc::MINLGO::Options::SBBTHREADS.
+
+\section sec_MINLGO_optfile How are the options read from a file?
+
+mc::MINLGO::Options::read loads an option file with one <tt>KEY = VALUE</tt> per line, where the keys of the local search and of the relaxations stand in sections <tt>[MINLPSLV]</tt> and <tt>[MINLPBND]</tt> (or are written <tt>MINLPBND.KEY</tt>); mc::MINLGO::Options::user_options lists the keys, as does the executable <tt>canon --help</tt>. It returns false, with a message, for a file that cannot be read or holds an unknown key or an invalid value.
+- <tt>STRATEGY</tt> (NCVX, PWREF, FSBB, RSBB) resets all the options to the defaults of that strategy before the other keys are applied, wherever it stands in the file.
+- <tt>MIPSOLVER</tt> (GUROBI, CPLEX, HIGHS) selects the MIP solver in all places; <tt>MINLPBND.MIPSOLVER</tt>, <tt>MINLPBND.PREMIPSOLVER</tt> and <tt>MINLPSLV.MIPSOLVER</tt> select it for the relaxations, the presolve and the local search. <tt>NLPSOLVER</tt> (SNOPT, IPOPT, SLSQP, TORCH) selects the NLP solver in all places likewise, and <tt>MINLPSLV.NLPSOLVER</tt> selects it for the local search, the one place where an NLP solver is used.
+- The keys of a MIP solver come with three prefixes, <tt>MINLPBND.MIP</tt>, <tt>MINLPBND.PREMIP</tt> and <tt>MINLPSLV.MIP</tt>. Those that set an option of a particular solver (<tt>PRESOLVE</tt>, <tt>WARMSTART</tt>, <tt>FOCUS</tt>, <tt>NUMERIC</tt>, <tt>OBBT</tt>, <tt>HEURISTICS</tt>, <tt>QCPEQFACTOR</tt>, <tt>SCALE</tt>, <tt>FUNCNONLINEAR</tt>, <tt>FUNCMAXVAL</tt>, <tt>PWLRELGAP</tt>) are passed on to every solver compiled in that has the option, and ignored by the others, so that one file serves whichever solver is selected.
+- Options parsed from another source with mc::MINLGO::Options::user_options, e.g. a command line, may be passed to mc::MINLGO::Options::read, or set on their own with mc::MINLGO::Options::set: they take precedence over the file.
 */
 
 //TODO: 
 //- Detect the class of problems to determine the need for refinements/iterations
 
-#ifndef MC__MINLGO_HPP
-#define MC__MINLGO_HPP
+#ifndef CANON__MINLGO_HPP
+#define CANON__MINLGO_HPP
 
 #include <filesystem>
+#include <algorithm>
+#include <mutex>
 #include <boost/program_options.hpp> 
 namespace opt = boost::program_options; 
 
 #include "interval.hpp"
-#include "gamsio.hpp"
+#include "reader.hpp"
+
 #include "minlpslv.hpp"
-#ifdef MC__USE_SNOPT
-  #include "nlpslv_snopt.hpp"
-#elif  MC__USE_IPOPT
-  #include "nlpslv_ipopt.hpp"
-#endif
-#include "mipslv_gurobi.hpp"
 #include "minlpbnd.hpp"
 #include "sbbslv.hpp"
 
@@ -129,26 +195,22 @@ namespace mc
 //! nonconvex participating terms are generated using MC++. Further
 //! details can be found at: \ref page_MINLGO
 ////////////////////////////////////////////////////////////////////////
-template < typename T=Interval,
-#ifdef MC__USE_SNOPT
-          typename NLP=NLPSLV_SNOPT,
-#elif  MC__USE_IPOPT
-          typename NLP=NLPSLV_IPOPT,
-#endif
-          typename MIP=MIPSLV_GUROBI<T> >
+template< typename T=Interval >
 class MINLGO
-#if defined (MC__WITH_GAMS)
-: protected virtual GAMSIO,
-  protected SBBSLV<T>,
-  public virtual BASE_NLP
-#else
-: protected SBBSLV<T>,
-  public virtual BASE_NLP
-#endif
+: protected virtual  ModelReader,
+  protected          SBBSLV<T>,
+  public virtual     BASE_NLP
 {
+public:
+
+  //! @brief Local NLP solver, selected at run time through options.MINLPSLV.NLPSLV.SOLVER
+  typedef mc::NLPSLV    NLP;
+  //! @brief MIP solver, selected at run time through options.MINLPBND.MIPSLV.SOLVER (relaxations), options.MINLPPRE.MIPSLV.SOLVER (presolve) and options.MINLPSLV.MIPSLV.SOLVER (local search)
+  typedef mc::MIPSLV<T> MIP;
+
 protected:
 
-  using BASE_NLP::_dag; // Make sure _dag is from BASE_NLP, not GAMSIO
+  using BASE_NLP::_dag; // Make sure _dag is from BASE_NLP, not ModelReader
   using BASE_NLP::_var;
   using BASE_NLP::_vartyp;
   using BASE_NLP::_varlb;
@@ -159,10 +221,6 @@ protected:
   using BASE_NLP::_obj;
   using BASE_NLP::_ctr;
   using BASE_NLP::_nco;
-
-#if defined (MC__WITH_GAMS)
-  using GAMSIO::_varini;
-#endif
 
 public:
 
@@ -201,21 +259,31 @@ public:
   class Options
   {
    public:
-    //! @brief Constructor
+    //! @brief Global search strategies
+    enum STRATEGY_TYPE{
+      NCVX=0,	//!< Single relaxation retaining quadratic, nonlinear and disjunctive terms, solved to global optimality by the MIP solver (GUROBI only)
+      PWREF,	//!< Hierarchy of piecewise-linear relaxations refined with breakpoints
+      FSBB,	//!< Full-space spatial branch-and-bound
+      RSBB	//!< Reduced-space spatial branch-and-bound, after elimination of variables
+    };
+
+    //! @brief Constructor, with the default options of global search strategy <a>STRATEGY</a>
     Options
-      ();
+      ( int const STRATEGY = NCVX );
+
+    //! @brief Copy constructor
+    Options
+      ( Options const& other );
 
     //! @brief Assignment operator
     Options& operator=
       ( Options const& other );
 
-    //! @brief Global search strategy
-    enum METHOD{
-      PWR=0,	//!< Piecewise relaxation hierarchy
-      SBB	//!< Spatial branch-and-bound
-    };
+    //! @brief Reset to the default options of global search strategy <a>STRATEGY</a>
+    void reset
+      ( int const STRATEGY );
 
-    //! @brief Global search strategy
+    //! @brief Global search strategy (STRATEGY_TYPE) -- the default values of the other options depend on it: set them after a reset to another strategy
     int         STRATEGY;
     //! @brief Export GAMS model after preprocessing
     std::string GAMSEXPORT;
@@ -223,10 +291,10 @@ public:
     int         PRESOLVE;
     //! @brief Level of reformulation
     int         REFORM;
+    //! @brief Level of search-space reduction. 0: none; 1 or 2: bound propagation followed by the elimination of variables through invertible equality constraints. The reduced model is held in an mc::FFDAGEXT operation, whose relaxation branching narrows (FSBB, RSBB) but NCVX and PWREF do not refine: with these, the gap may not close
+    int         REDUCE;
     //! @brief Search and append redundant polynomial cuts
     int         REDCUTS;
-//    //! @brief Append NCO cuts
-//    bool        NCOCUTS;
     //! @brief Correct the incumbent for feasibility using multipliers
     bool        CORRINC;
     //! @brief Initialize relaxed problem at incumbent point
@@ -243,45 +311,132 @@ public:
     double      CVRTOL;
     //! @brief Maximum number of iterations in complete-search algorithim (0-no limit)
     unsigned    MAXITER;
-    //! @brief Maximum run time (seconds)
+    //! @brief Maximum run time of a solve (seconds): reading and setup, then presolve and search
     double      TIMELIMIT;
     //! @brief Overall display level
     int         DISPLEVEL;
     //! @brief Maximum run time for preprocessing (seconds)
     double      PRETIMELIMIT;
+    //! @brief Number of asynchronous worker threads in SBBSLV
+    unsigned    SBBTHREADS;
+    //! @brief Use lazy pruning when SBBSLV runs in parallel
+    bool        SBBLAZYPRUNE;
+    //! @brief Wall-clock interval (seconds) between SBBSLV one-line displays; <=0 means every iteration
+    double      SBBDISPFREQ;
+    //! @brief Width of a continuous variable, relative to its range at the root, below which SBBSLV no longer branches on it; a node with no variable left to branch on is left unresolved, and the search ends with status INTERRUPTED
+    double      SBBMINDIAM;
 
-    //! @brief MINLP local solver options
-    typename MINLPSLV<T,NLP,MIP>::Options  MINLPSLV;
-    //! @brief MINLP global bounder options
-    typename MINLPBND<T,MIP>::Options      MINLPBND;
-    //! @brief MINLP global bounder options for presolve
-    typename MINLPBND<T,MIP>::Options      MINLPPRE;
+    //! @brief MINLP local solver options, incl. the NLP solver in MINLPSLV.NLPSLV.SOLVER and the MIP solver of its master problems in MINLPSLV.MIPSLV.SOLVER
+    typename MINLPSLV<T>::Options  MINLPSLV;
+    //! @brief MINLP global bounder options, incl. the MIP solver in MINLPBND.MIPSLV.SOLVER
+    typename MINLPBND<T>::Options  MINLPBND;
+    //! @brief MINLP global bounder options for presolve, incl. the MIP solver in MINLPPRE.MIPSLV.SOLVER
+    typename MINLPBND<T>::Options  MINLPPRE;
 
-    //! @brief Load option file
+    //! @brief Select MIP solver <a>slv</a> in every place a MIP solver is used: the bounder, the presolve bounder, the local solver, and their reformulations
+    void set_mip_solver
+      ( typename MIP::SOLVER_TYPE const slv );
+
+    //! @brief Select NLP solver <a>slv</a> in every place an NLP solver is used: the local solver
+    void set_nlp_solver
+      ( typename NLP::SOLVER_TYPE const slv );
+
+    //! @brief Load option file <a>optionfilename</a>, and open the log file in <a>logfile</a> if the file gives one. See <a>read</a> below
     bool read
       ( std::string const& optionfilename, std::ofstream& logfile,
-        std::ostream& out=std::cout );
+        std::ostream& out=std::cout, opt::variables_map* over=nullptr );
+    //! @brief Load option file <a>optionfilename</a>, then the options in <a>over</a> if any (e.g. those of a command line, which take precedence). A key STRATEGY, in <a>over</a> or else in the file, resets all the options to the defaults of that strategy before the other keys are applied. Returns false, with a message in <a>out</a>, if the file cannot be read or holds an unknown key or an invalid value
     bool read
-      ( std::string const& optionfilename, std::ostream& out=std::cout );
-    //! @brief user options
+      ( std::string const& optionfilename, std::ostream& out=std::cout,
+        opt::variables_map* over=nullptr );
+    //! @brief Set the options in <a>map</a> (e.g. those of a command line). A key STRATEGY resets all the options to the defaults of that strategy before the other keys are applied. The map, like <a>over</a> in read, must have been parsed with user_options() of these very options: the keys hold the addresses of the options they set
+    bool set
+      ( opt::variables_map& map, std::ostream& out=std::cout );
+    //! @brief User options: the keys of the option file
     opt::options_description const& user_options
       () const
       { return _USROPT; }
+    //! @brief Name of the log file given by the key LOGFILE, empty if none
+    std::string const& logfile
+      () const
+      { return _LOGFILENAME; }
     //! @brief Display
     void display
       ( std::ostream& out=std::cout ) const;
 
+    //! @brief Name of global search strategy <a>STRATEGY</a>
+    static std::string name
+      ( int const STRATEGY )
+      {
+        switch( STRATEGY ){
+          case NCVX:  return "NCVX";
+          case PWREF: return "PWREF";
+          case FSBB:  return "FSBB";
+          case RSBB:  return "RSBB";
+          default:    return "UNKNOWN";
+        }
+      }
+
    private:
+    //! @brief Values of the option-file keys of a MIP solver that are passed on to the options of each solver compiled in
+    struct MIPKeys
+    {
+      std::string SOLVER;
+      int         SAFEBND       = 0;
+      int         PRESOLVE      = 0;
+      int         WARMSTART     = 0;
+      int         OBBT          = 0;
+      int         FUNCNONLINEAR = 0;
+      double      FUNCMAXVAL    = 0.;
+      double      PWLRELGAP     = 0.;
+      double      HEURISTICS    = 0.;
+      bool        QCPEQFACTOR   = false;
+      int         SCALE         = 0;
+      int         FOCUS         = 0;
+      int         NUMERIC       = 0;
+    };
+
     //! @brief Option description from file
     opt::options_description _USROPT;
-    //! @brief Option map
-    opt::variables_map _USRMAP; 
     //! @brief Log file
     std::string _LOGFILENAME;
-    //! @brief Relaxation approach
-    unsigned    _MINLPBND_ALLOW_NLIN;
-    bool        _MINLPBND_ALLOW_DISJ;
-    unsigned    _MINLPBND_QUADOPTIM;
+    //! @brief Values of keys that are not options themselves
+    std::string _STRATEGY;
+    std::string _MIPSOLVER;
+    std::string _NLPSOLVER;
+    std::string _NLPSOLVERSLV;
+    std::string _RELAXMETH;
+    unsigned    _MINLPBND_ALLOW_NLIN = 0;
+    bool        _MINLPBND_ALLOW_DISJ = false;
+    unsigned    _MINLPBND_QUADOPTIM  = 0;
+    MIPKeys     _KEYPRE, _KEYBND, _KEYSLV;
+
+    //! @brief Declare the keys of the option file
+    void _add_keys
+      ();
+    //! @brief Declare the keys of a MIP solver, with prefix <a>pre</a>
+    void _add_mip_keys
+      ( std::string const& pre, std::string const& where, typename MIP::Options& MIPOPT, MIPKeys& KEYS );
+    //! @brief Strategy given by key STRATEGY in <a>map</a>: -1 if the key is absent, -2 if its value is invalid
+    int _get_strategy
+      ( opt::variables_map const& map, std::ostream& out ) const;
+    //! @brief Set the options that derive from the keys in <a>map</a>, after their values are stored
+    bool _set_keys
+      ( opt::variables_map const& map, std::ostream& out );
+    //! @brief Set the solver-specific options of a MIP solver from the keys with prefix <a>pre</a> in <a>map</a>
+    bool _set_mip_keys
+      ( std::string const& pre, opt::variables_map const& map, typename MIP::Options& MIPOPT,
+        MIPKeys const& KEYS, std::ostream& out );
+    //! @brief MIP solver with name <a>name</a> (in any case), false if unknown
+    static bool _get_mip_solver
+      ( std::string const& name, typename MIP::SOLVER_TYPE& slv );
+    //! @brief NLP solver with name <a>name</a> (in any case), false if unknown
+    static bool _get_nlp_solver
+      ( std::string const& name, typename NLP::SOLVER_TYPE& slv );
+    //! @brief Upper-case copy
+    static std::string _upper
+      ( std::string s )
+      { for( auto& c : s ) c = std::toupper( (unsigned char)c ); return s; }
   } options;
 
   //! @brief Class managing exceptions for MINLGO
@@ -293,28 +448,29 @@ public:
       SETUP,		//!< Incomplete setup before a solve
       PARAM,	        //!< Undefined parameter values
       STRATEGY,		//!< Invalid global search strategy
+      SOLVER,		//!< MIP solver that cannot solve the relaxations of the global search strategy
       INTERN=-33	//!< Internal error
     };
-    //! @brief Constructor for error <a>ierr</a>
-    Exceptions( TYPE ierr ) : _ierr( ierr ){}
+    //! @brief Constructor for error <a>ierr</a>, with an optional message
+    Exceptions( TYPE ierr, std::string const& msg="" ) : _ierr( ierr ), _msg( msg ){}
     //! @brief Inline function returning the error flag
-    int ierr(){ return _ierr; }
+    int ierr() const { return _ierr; }
     //! @brief Inline function returning the error description
-    std::string what(){
+    std::string what() const {
+      std::string w;
       switch( _ierr ){
-      case SETUP:
-        return "MINLGO::Exceptions  Incomplete setup before a solve";
-      case PARAM:
-        return "MINLGO::Exceptions  Undefined parameter values";
-      case STRATEGY:
-        return "MINLGO::Exceptions  Invalid global search strategy";
+      case SETUP:    w = "MINLGO::Exceptions  Incomplete setup before a solve"; break;
+      case PARAM:    w = "MINLGO::Exceptions  Undefined parameter values"; break;
+      case STRATEGY: w = "MINLGO::Exceptions  Invalid global search strategy"; break;
+      case SOLVER:   w = "MINLGO::Exceptions  MIP solver unable to solve the relaxations of the global search strategy"; break;
       case INTERN:
-      default:
-        return "MINLGO::Exceptions  Internal error";
+      default:       w = "MINLGO::Exceptions  Internal error"; break;
       }
+      return _msg.empty()? w: w + ": " + _msg;
     }
   private:
     TYPE _ierr;
+    std::string _msg;
   };
 
   //! @brief Structure holding solve statistics
@@ -322,17 +478,25 @@ public:
     //! @brief Reset statistics
     void reset()
       { walltime_all = walltime_setup = walltime_preproc = walltime_slvloc = walltime_slvrel =
-        std::chrono::microseconds(0); }
+        std::chrono::microseconds(0);
+        threads = 1; }
+    //! @brief Reset the statistics of the solve, keeping the time of the setup
+    void reset_solve()
+      { auto const tsetup = walltime_setup;
+        reset();
+        walltime_all = walltime_setup = tsetup; }
     //! @brief Display statistics
     void display
       ( std::ostream&os=std::cout )
-      { os << std::fixed << std::setprecision(2) << std::right
+      { // The times of the solvers are summed over the threads of the search
+        std::string const thr = threads > 1? " SUMMED OVER " + std::to_string( threads ) + " THREADS": "";
+        os << std::fixed << std::setprecision(2) << std::right
            << std::endl
            << "# WALL-CLOCK TIMES" << std::endl
            << "# SETUP:        " << std::setw(10) << to_time( walltime_setup )   << " SEC" << std::endl
            << "# PREPROCESSOR: " << std::setw(10) << to_time( walltime_preproc ) << " SEC" << std::endl
-           << "# LOCAL SOLVER: " << std::setw(10) << to_time( walltime_slvloc )  << " SEC" << std::endl
-           << "# MIP SOLVER:   " << std::setw(10) << to_time( walltime_slvrel )  << " SEC" << std::endl
+           << "# LOCAL SOLVER: " << std::setw(10) << to_time( walltime_slvloc )  << " SEC" << thr << std::endl
+           << "# MIP SOLVER:   " << std::setw(10) << to_time( walltime_slvrel )  << " SEC" << thr << std::endl
            << "# TOTAL:        " << std::setw(10) << to_time( walltime_all )     << " SEC" << std::endl
            << std::endl; }
     //! @brief Total wall-clock time (in microseconds)
@@ -341,10 +505,12 @@ public:
     std::chrono::microseconds walltime_setup;
     //! @brief Cumulated wall-clock time used by preprocessing (in microseconds)
     std::chrono::microseconds walltime_preproc;
-    //! @brief Cumulated wall-clock time used by local solver (in microseconds)
+    //! @brief Cumulated time used by local solver (in microseconds, summed over the threads)
     std::chrono::microseconds walltime_slvloc;
-    //! @brief Cumulated wall-clock time used by relaxed solver (in microseconds)
+    //! @brief Cumulated time used by relaxed solver (in microseconds, summed over the threads)
     std::chrono::microseconds walltime_slvrel;
+    //! @brief Largest number of threads used by a search, over which the times of the solvers are summed
+    unsigned threads = 1;
     //! @brief Get current time point
     std::chrono::time_point<std::chrono::system_clock> start
       () const
@@ -370,11 +536,17 @@ protected:
   //! @brief Rounds of domain reduction
   unsigned                       _nred;
 
+  //! @brief Flag for a model read from a file and not set up yet: setup keeps the time of the reading
+  bool                           _isread;
+
   //! @brief Flag for setup function
   bool                           _issetup;
 
   //! @brief Flag for presolve function
   bool                           _ispresolved;
+
+  //! @brief Flag for an incumbent proven globally optimal during presolve
+  bool                           _isopt;
 
   //! @brief Flag for MIP problem
   bool                           _ismip;
@@ -415,11 +587,17 @@ protected:
   //! @brief Parameter values
   std::vector<double>            _Pval;
 
+  //! @brief Eliminated variables in reduced-space strategy
+  std::set<unsigned>             _varsel;
+
   //! @brief Local solver for factorable MINLP
-  MINLPSLV<T,NLP,MIP>            _MINLPSLV;
+  MINLPSLV<T>            _MINLPSLV;
 
   //! @brief Global bounder for factorable NLP
-  MINLPBND<T,MIP>                _MINLPBND;
+  MINLPBND<T>                _MINLPBND;
+
+  //! @brief Presolve bounder for factorable NLP
+  MINLPBND<T>                _MINLPPRE;
 
   //! @brief Structure holding NLP intermediate solution
   SOLUTION_OPT                   _solution;
@@ -439,6 +617,78 @@ protected:
   //! @brief Time point to enable TIMELIMIT option
   std::chrono::time_point<std::chrono::system_clock> _tstart;
 
+  //! @brief Per-worker thread-local context for SBBSLV callbacks
+  //!        Deep-copies the already configured local and relaxed solvers so
+  //!        each worker owns a fully separate, thread-safe solver stack.
+  struct WorkerContext
+  : public SBBSLV<T>::WorkerContextBase
+  {
+    MINLGO*                owner;
+    MINLPSLV<T>    minlpslv;
+    MINLPBND<T>        minlpbnd;
+    std::vector<T>         Xbndi;
+    SOLUTION_OPT           solution;
+    double                 Zcor;
+    unsigned               nred;
+
+    explicit WorkerContext
+      ( MINLGO& owner_ )
+      : owner( &owner_ ),
+        minlpslv( owner_._MINLPSLV ),
+        minlpbnd( owner_._MINLPBND ),
+        Xbndi( owner_._var.size() ), Zcor( 0. ), nred( 0 )
+    {
+      solution.reset();
+      owner->_sanitize_worker_local_solver( minlpslv );
+      owner->_sanitize_worker_bounder( minlpbnd );
+      minlpbnd.init_polrelax();  // prime polyhedral env: deep_copy_from resets it to empty
+      owner->_register_worker_context( this );
+    }
+
+    virtual ~WorkerContext()
+    {
+      if( owner ) owner->_unregister_worker_context( this );
+    }
+  };
+
+  //! @brief Mutex for shared wall-time accounting
+  mutable std::mutex              _stats_mtx;
+
+  //! @brief Mutex for registering active worker contexts
+  mutable std::mutex              _workerctx_mtx;
+
+  //! @brief Registry of active worker contexts, used for interruption
+  std::vector<WorkerContext*>     _workerctx_live;
+
+  //! @brief Create one worker context per SBBSLV worker thread
+  virtual std::unique_ptr<typename SBBSLV<T>::WorkerContextBase> make_worker_context
+    ()
+    override;
+
+  //! @brief Register active worker context
+  void _register_worker_context
+    ( WorkerContext* wctx );
+
+  //! @brief Unregister active worker context
+  void _unregister_worker_context
+    ( WorkerContext* wctx );
+
+  //! @brief Sanitise duplicated local MINLP solver for a worker context
+  void _sanitize_worker_local_solver
+    ( MINLPSLV<T>& minlpslv );
+
+  //! @brief Sanitise duplicated relaxed bounder for a worker context
+  void _sanitize_worker_bounder
+    ( MINLPBND<T>& minlpbnd );
+
+  //! @brief Thread-safe accumulation of local-solver wall time
+  void _add_walltime_slvloc
+    ( std::chrono::microseconds const& dt );
+
+  //! @brief Thread-safe accumulation of relaxed-solver wall time
+  void _add_walltime_slvrel
+    ( std::chrono::microseconds const& dt );
+
   //! @brief Set SBBSLV solver options
   void _set_options_sbbslv
     ();
@@ -446,6 +696,37 @@ protected:
   //! @brief Solve optimization model using piecewise relaxation hierarchy
   int _optimize_pwr
     ( std::ostream& os );
+
+  //! @brief Solve optimization model using spatial branch-and-bound
+  int _optimize_sbb
+    ( std::ostream& os );
+
+  //! @brief Record status and wall time on leaving presolve
+  int _presolved
+    ( STATUS const status, bool const done=true );
+
+  //! @brief Leave presolve after a subproblem is found infeasible: the model is infeasible
+  //!        without an incumbent; with one, whose value was used to tighten the bounds, no
+  //!        better point exists and the incumbent is globally optimal -- unless the relaxation
+  //!        of the model is itself infeasible (see _relaxation_consistent), which is a failure
+  int _presolved_infeasible
+    ( std::ostream& os, bool const done=true );
+
+  //! @brief Whether the relaxation of the model, in its declared box and without the incumbent
+  //!        value, is not proven infeasible. A relaxation found infeasible after the incumbent
+  //!        value tightened the bounds proves the incumbent optimal only if the relaxation is
+  //!        valid; one that excludes every point of the declared box, the incumbent included,
+  //!        is not (e.g. wrong constraint propagation or cuts, or round-off)
+  bool _relaxation_consistent
+    ( std::ostream& os );
+
+  //! @brief Feasibility correction of the incumbent value from the multipliers (options.CORRINC),
+  //!        kept only if it makes the value worse: a point within the tolerances is not taken as
+  //!        better than its objective value
+  double _correction
+    ( double const zcor )
+    const
+    { return _objscal * zcor > 0.? zcor: 0.; }
 
     //! @brief Test whether a variable vector is integer feasible
   bool _is_integer_feasible
@@ -486,25 +767,28 @@ protected:
     ( STATUS const status, std::ostream& os );
 
   //! @brief Test feasibility
+  bool _relaxation_point
+    ( double const* Xval, double const* Pval, double& f, WorkerContext* wctx, std::ostream& os );
+
   bool _test_feasible
-    ( double const* Xini, std::ostream& os );
+    ( double const* Xini, double const* Pval, WorkerContext* wctx, std::ostream& os );
 
   //! @brief Solve local NLP subproblem
   bool _solve_local
-    ( double const* Xini, T const* Xbnd, bool const mstart, std::ostream& os );
+    ( double const* Xini, T const* Xbnd, double const* Pval, bool const mstart, WorkerContext* wctx, std::ostream& os );
 
   //! @brief Bound reduction subproblem
   int _reduce_bounds
-    ( T* Xbnd, double const* Zinc, bool const reset, bool const reinit, std::ostream& os );
+    ( T* Xbnd, double const* Pval, double const* Zinc, bool const reset, bool const reinit, WorkerContext* wctx, std::ostream& os );
 
   //! @brief Solve relaxed MIP subproblem   
   int _solve_relax
-    ( T const* Xbnd, double const* Zinc, double const* pinc, bool const reinit, std::ostream& os );
+    ( T const* Xbnd, double const* Pval, double const* Zinc, double const* pinc, bool const reinit, WorkerContext* wctx, std::ostream& os );
     //( std::ostream& os );
       
   //! @brief Export relaxed MIP subproblem   
   bool _export_relax
-    ( std::ostream& os );
+    ( T const* Xbnd, double const* Pval, double const* Zinc, double const* pinc, std::ostream& os );
       
   //! @brief Convergence test for piecewise-linear relaxation approach 
   bool _converged
@@ -519,30 +803,42 @@ protected:
   //! @brief User-function to subproblems in SBB
   typename SBBSLV<T>::STATUS subproblems
     ( typename SBBSLV<T>::TASK const task, SBBNode<T>* node,
-      std::vector<double>& p, double& f, double const& INC, std::ostream& os );
+      std::vector<double>& p, double& f, double const& INC,
+      typename SBBSLV<T>::WorkerContextBase* wctx, std::ostream& os );
 
 public:
 
   //! @brief Constructor
   MINLGO()
-    : _issetup(false), _nP(0)
+    : _status      ( ABORTED ),
+      _iter        ( 0 ),
+      _nred        ( 0 ),
+      _isread      ( false ),
+      _issetup     ( false ),
+      _ispresolved ( false ),
+      _isopt       ( false ),
+      _ismip       ( false ),
+      _isbnd       ( false ),
+      _objscal     ( 1. ),
+      _Zrel        ( -BASE_OPT::INF ),
+      _Zinc        (  BASE_OPT::INF ),
+      _Zcor        ( 0. ),
+      _nP          ( 0 )
     { stats.reset(); }
 
   //! @brief Destructor
   virtual ~MINLGO()
     {}
 
-  //! @brief Status after last NLP call
+  //! @brief Status after the last call to presolve or optimize (ABORTED before any)
   STATUS get_status
     ()
     const
     { return _status; }
 
   //! @brief Load optimization model from GAMS file
-#if defined (MC__WITH_GAMS)
   bool read
-    ( std::string const& filename, bool const init=false, bool const disp=false );
-#endif
+    ( std::string const& filename, bool const init=false, int const disp=0 );
 
   //! @brief Setup DAG for cost and constraint evaluation
   void setup
@@ -561,19 +857,50 @@ public:
   int optimize
     ( std::ostream& os=std::cout );
 
-  //! @brief Get incumbent info
+  //! @brief Get incumbent info (no point x without an incumbent)
   SOLUTION_OPT const& get_incumbent
     () 
     const
     { return _incumbent; }
 
+  //! @brief Get incumbent value, including the feasibility correction with options.CORRINC -- BASE_OPT::INF in a minimization or -BASE_OPT::INF in a maximization without an incumbent
+  double get_incumbent_value
+    () 
+    const
+    { return _Zinc; }
+
+  //! @brief Get best bound on the global optimum: a lower bound in a minimization, an upper bound in a maximization
+  double get_best_bound
+    () 
+    const
+    { return _Zrel; }
+
+  //! @brief Get the number of nodes left unresolved by the last branch-and-bound search (FSBB, RSBB): not fathomed, with no variable left to branch on (see Options::SBBMINDIAM)
+  unsigned unresolved_nodes
+    ()
+    const
+    { return SBBSLV<T>::unresolved_nodes(); }
+
+  //! @brief Get the bounds of the variables after presolve, as tightened with the incumbent value if any: they enclose the points that improve on the incumbent, not all the feasible points
+  std::vector<T> const& variable_bounds
+    () 
+    const
+    { return _Xbnd; }
+
   //! @brief Interrupt solve process
   void interrupt
     ()
     { _MINLPSLV.master_solver().terminate();
-      _MINLPBND.relax_solver()->terminate(); }
+      _MINLPPRE.relax_solver()->terminate();
+      _MINLPBND.relax_solver()->terminate();
+      std::lock_guard<std::mutex> lk( _workerctx_mtx );
+      for( auto* wctx : _workerctx_live ){
+        if( !wctx ) continue;
+        wctx->minlpslv.master_solver().terminate();
+        wctx->minlpbnd.relax_solver()->terminate();
+      } }
 
-  //! @brief Interrupt solve process
+  //! @brief Find variable of the model by name
   FFVar* find_var
     ( std::string const& name )
     const
@@ -582,35 +909,40 @@ public:
 private:
   //! @brief Private methods to block default compiler methods
   MINLGO
-    ( MINLGO<T,NLP,MIP> const& ) =delete;
-  MINLGO<T,NLP,MIP>& operator=
-    ( MINLGO<T,NLP,MIP> const& ) =delete;
+    ( MINLGO<T> const& ) =delete;
+  MINLGO<T>& operator=
+    ( MINLGO<T> const& ) =delete;
 };
 
-#if defined (MC__WITH_GAMS)
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::read
-( std::string const& filename, bool const init, bool const disp )
+MINLGO<T>::read
+( std::string const& filename, bool const init, int const verb )
 {
+  // The statistics start anew with the model read: the time of the reading is kept by setup
+  stats.reset();
+  _isread = true;
   _tstart = stats.start();
 
-  bool flag = this->GAMSIO::read( filename, init, disp );
+  bool flag = this->ModelReader::read( filename, init, verb );
 
   stats.walltime_setup += stats.walltime( _tstart );
   stats.walltime_all   += stats.walltime( _tstart );
   return flag;
 }
-#endif
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::setup
+MINLGO<T>::setup
 ()
 {
-  //stats.reset();
+  // The statistics start anew, unless a model was just read: they are those of one solve, and
+  // options.TIMELIMIT is counted from here, not from the earlier solves of this object
+  if( !_isread ) stats.reset();
+  _isread = false;
   _tstart = stats.start();
-
+  _issetup = false;
+  
   // full set of parameters
   _Pvar = _par;
   _nP = _Pvar.size();
@@ -629,7 +961,7 @@ MINLGO<T,NLP,MIP>::setup
     case BASE_OPT::MAX: _objscal = -1e0; break;
   }
 
-#ifdef MC__MINLGO_SETUP_DEBUG
+#ifdef CANON__MINLGO_SETUP_DEBUG
   std::cout << "MINLPBND set-up" << std::endl;
 #endif
   _MINLPBND.options = options.MINLPBND;
@@ -637,8 +969,18 @@ MINLGO<T,NLP,MIP>::setup
   _MINLPBND.setup();
   _Xbnd.clear();
   _Xbndi.clear();
+
+#ifdef CANON__MINLGO_SETUP_DEBUG
+  std::cout << "MINLPPRE set-up" << std::endl;
+#endif
+  _MINLPPRE.options = options.MINLPPRE;
+  _MINLPPRE.set( *this );
+  std::ostream onul( nullptr ); // the model summary is displayed once, by the main bounder
+  _MINLPPRE.setup( onul );
+  _Xbnd.clear();
+  _Xbndi.clear();
   
-#ifdef MC__MINLGO_SETUP_DEBUG
+#ifdef CANON__MINLGO_SETUP_DEBUG
   std::cout << "MINLPSLV set-up" << std::endl;
 #endif
   _MINLPSLV.options = options.MINLPSLV;
@@ -652,9 +994,9 @@ MINLGO<T,NLP,MIP>::setup
   stats.walltime_all   += stats.walltime( _tstart );
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::_is_integer_feasible
+MINLGO<T>::_is_integer_feasible
 ( double const* Xval, double const& feastol )
 const
 {
@@ -667,13 +1009,17 @@ const
   return true;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline int
-MINLGO<T,NLP,MIP>::presolve
+MINLGO<T>::presolve
 (  T* Xbnd, double const* Xini, double const* Pval, std::ostream& os )
 {
   if( !_issetup ) throw Exceptions( Exceptions::SETUP );
   _ispresolved = false;
+  _isopt = false;
+
+  // A solve starts here: the statistics keep the time of the setup only
+  stats.reset_solve();
   _tstart = stats.start();
   if( options.PRETIMELIMIT > options.TIMELIMIT ) options.PRETIMELIMIT = options.TIMELIMIT; 
 
@@ -687,15 +1033,15 @@ MINLGO<T,NLP,MIP>::presolve
   // Update parameter values
   if( !_Pvar.empty() && !Pval ) throw Exceptions( Exceptions::PARAM );
   if( Pval ) _Pval.assign( Pval, Pval+_nP );
-#ifdef MC__MINLPSLV_DEBUG
-  for( size_t i=0; !Pvar.empty() && P0 && i<_nP; i++ )
+#ifdef CANON__MINLGO_DEBUG
+  for( size_t i=0; !_Pvar.empty() && P0 && i<_nP; i++ )
     std::cout << "  Pval[" << i << "] = " << Pval[i] << std::endl;
 #endif
 
   // User-supplied initial point
   if( Xini )
     _varini.assign( Xini, Xini+_var.size() );
-#ifdef MC__MINLGO_PREPROCESS_DEBUG
+#ifdef CANON__MINLGO_PREPROCESS_DEBUG
   std::cout << std::scientific << std::setprecision(4);
   std::cout << "Initial point\n@";
   for( auto const& Xi : _varini ) std::cout << " " << Xi;
@@ -704,66 +1050,33 @@ MINLGO<T,NLP,MIP>::presolve
 #endif
 
   // User-supplied variable bounds
+  bool resetbnd = true;
   if( Xbnd )
     _Xbnd.assign( Xbnd, Xbnd+_var.size() );
   else
     _Xbnd.assign( _var.size(), T( -BASE_OPT::INF, BASE_OPT::INF ) );
 
   // Check feasibility of user-supplied point
-  if( _MINLPSLV.is_feasible( _varini.data(), options.CORRINC? 0.: options.FEASTOL ) ){
+  if( _varini.size() == _var.size()
+   && _MINLPSLV.is_feasible( options.CORRINC? 0.: options.FEASTOL, _varini.data(), _Pval.data() ) ){
     _incumbent = _MINLPSLV.local_solver().solution();
     _Zinc = _MINLPSLV.local_solver().solution().f[0];
   }
 
-  // Apply bounder reformulations
-  _MINLPBND.options = options.MINLPPRE;
-  _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
-  if( options.DISPLEVEL > 1 )
-    _MINLPBND.options.SQUAD.MIPDISPLEVEL = _MINLPBND.options.SRED.MIPDISPLEVEL = 1;
-
-  if( options.REFORM ){
-    if( options.REFORM == 1 || options.REFORM == 2 ){
-      _MINLPBND.options.SLIFT.LIFTDIV  = 0;
-      _MINLPBND.options.SLIFT.LIFTIPOW = 0;
-      _MINLPBND.options.SLIFT.KEEPFACT = 1;
-    }
-    else if( options.REFORM == 3 || options.REFORM == 4 ){
-      _MINLPBND.options.SLIFT.LIFTDIV  = 1;
-      _MINLPBND.options.SLIFT.LIFTIPOW = 0;
-      _MINLPBND.options.SLIFT.KEEPFACT = 0;
-    }
-    _MINLPBND.lift_polynomial_subexpressions( true );
-    _MINLPBND.flatten_linear_functions( true );
-    if( options.REFORM == 2 || options.REFORM == 4 )
-      _MINLPBND.quadratize_polynomial_functions( true );
-    else{
-      _MINLPBND.flatten_quadratic_functions( true );
-      _MINLPBND.flatten_polynomial_functions( true );
-    }
-  }
-
-  // Search for redundant constraints
-  _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
-  if( options.REDCUTS )
-    _MINLPBND.append_reduction_constraints( true );
-
   // Simple bound propagation if presolve is turned off
-  if( !options.PRESOLVE ){
+  if( options.PRESOLVE <= 0 ){
     // Set presolve bounder options
-    //_MINLPBND.options = options.MINLPPRE;
-    _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+    //_MINLPPRE.options = options.MINLPPRE;
+    _MINLPPRE.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
 
     // Apply domain contraction for both linear and nonlinear constraints
-    if( !_MINLPBND.propagate_bounds( _Xbnd.data(), !_incumbent.x.empty()? &_Zinc: nullptr, true ) ){
-      stats.walltime_preproc += stats.walltime( _tstart );
-      stats.walltime_all     += stats.walltime( _tstart );
-      return STATUS::INFEASIBLE;
-    }
-    _Xbnd = _MINLPBND.variable_bounds();
+    if( !_MINLPPRE.propagate_bounds( _Xbnd.data(), _Pval.data(), !_incumbent.x.empty()? &_Zinc: nullptr, resetbnd ) )
+      return _presolved_infeasible( os, false );
+    _Xbnd = _MINLPPRE.variable_bounds();
     for( unsigned i=0; Xbnd && i<_var.size(); i++ )
       Xbnd[i] = _Xbnd[i];
 
-#ifdef MC__MINLGO_PREPROCESS_DEBUG
+#ifdef CANON__MINLGO_PREPROCESS_DEBUG
     std::cout << "Reduced bounds:" << std::endl;
     for( auto const& Xi : _Xbnd ) std::cout << " " << Xi;
     std::cout << std::endl;
@@ -771,12 +1084,8 @@ MINLGO<T,NLP,MIP>::presolve
 #endif
 
     // Check boundedness of general variables
-    _isbnd = _MINLPBND.bounded_domain( BASE_OPT::INF/10, FFDep::N );
-  
-    stats.walltime_preproc += stats.walltime( _tstart );
-    stats.walltime_all     += stats.walltime( _tstart );
-    _ispresolved = true;
-    return( _isbnd? STATUS::SUCCESSFUL: STATUS::UNBOUNDED );
+    _isbnd = _MINLPPRE.bounded_domain( BASE_OPT::INF/10, FFDep::N );
+    return _presolved( _isbnd? STATUS::SUCCESSFUL: STATUS::UNBOUNDED );
   }
 
   // Apply MINLP feasibility pump
@@ -786,14 +1095,14 @@ MINLGO<T,NLP,MIP>::presolve
     os << "# PERFORMING LOCAL SEARCH" << std::endl;
   _MINLPSLV.optimize( _varini.data(), _Xbnd.data(), _Pval.data(), _MINLPSLV.nearest, os );
   if( _MINLPSLV.is_feasible( options.FEASTOL ) ){
-    _Zcor = options.CORRINC? _MINLPSLV.cost_correction(): 0.;
+    _Zcor = options.CORRINC? _correction( _MINLPSLV.cost_correction() ): 0.;
     if( _objscal*(_MINLPSLV.get_incumbent().f[0]+_Zcor) < _objscal*_Zinc ){
       _incumbent = _MINLPSLV.get_incumbent();
       _Zinc = _MINLPSLV.get_incumbent().f[0] + _Zcor;
     }
   }
 
-#ifdef MC__MINLGO_PREPROCESS_DEBUG
+#ifdef CANON__MINLGO_PREPROCESS_DEBUG
   if( _incumbent.x.empty() )
     std::cout << "Incumbent found: -" << std::endl;
   else{
@@ -807,24 +1116,21 @@ MINLGO<T,NLP,MIP>::presolve
 #endif
   
   // Apply domain contraction for both linear and nonlinear constraints
-  //_MINLPBND.options = options.MINLPPRE;
-  _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  //_MINLPPRE.options = options.MINLPPRE;
+  _MINLPPRE.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
   if( options.DISPLEVEL )
-    os << "# PERFORMING DOMAIN CONTRACTION" << std::endl;
-  switch( _MINLPBND.reduce_bounds( _nred, _Xbnd.data(), !_incumbent.x.empty()? &_Zinc: nullptr, true, true ) ){
+    os << "\n# PERFORMING DOMAIN CONTRACTION" << std::endl;
+  switch( _MINLPPRE.reduce_bounds( _nred, _Xbnd.data(), _Pval.data(), !_incumbent.x.empty()? &_Zinc: nullptr, resetbnd, true ) ){
     case MIP::STATUS::INFEASIBLE:
-      stats.walltime_preproc += stats.walltime( _tstart );
-      stats.walltime_all     += stats.walltime( _tstart );
-      _ispresolved = true;
-      return STATUS::INFEASIBLE;
+      return _presolved_infeasible( os );
     default:
       break;
   }
-  _Xbnd = _MINLPBND.variable_bounds();
+  _Xbnd = _MINLPPRE.variable_bounds();
   for( unsigned i=0; Xbnd && i<_var.size(); i++ )
     Xbnd[i] = _Xbnd[i];
 
-#ifdef MC__MINLGO_PREPROCESS_DEBUG
+#ifdef CANON__MINLGO_PREPROCESS_DEBUG
   std::cout << "Reduced bounds:" << std::endl;
   for( auto const& Xi : _Xbnd ) std::cout << " " << Xi;
   std::cout << std::endl;
@@ -833,89 +1139,155 @@ MINLGO<T,NLP,MIP>::presolve
 
   // Compute relaxation -- COULD EXIT HERE, BENEFIT OF EXTRA FEASIBILITY PUMP?!?
   if( options.PRESOLVE > 1 ){
-    _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
-    _MINLPBND.relax_model( nullptr, nullptr, nullptr, 0, false, false, "", os ); // reset cuts but not variables or bounds 
-    switch( _MINLPBND.relax_solver()->get_status() ){
+    _MINLPPRE.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+    // A relaxation whose status is undecided (INFORUNBND: neither a bound nor a proof of
+    // infeasibility, e.g. an LP that could not be proven infeasible with safe bounds) gives
+    // no information: the presolve goes on without it
+    bool hasrel = false;
+    switch( _MINLPPRE.relax_model( nullptr, _Pval.data(), nullptr, nullptr, 0, false, false, "", os ) ){ // reset cuts but not variables or bounds
       case MIP::STATUS::OPTIMAL:
       case MIP::STATUS::SUBOPTIMAL:
-        _Zrel = _MINLPBND.relax_solver()->get_objective_bound();
+        _Zrel = _MINLPPRE.relax_solver()->get_objective_bound();
         for( unsigned i=0; i<_var.size(); i++ )
-          _Xrel[i] = _MINLPBND.relax_solver()->get_variable( _var[i] );
+          _Xrel[i] = _MINLPPRE.relax_solver()->get_variable( _var[i] );
+        hasrel = true;
+        break;
+      case MIP::STATUS::INFORUNBND:
         break;
       case MIP::STATUS::INFEASIBLE:
-      case MIP::STATUS::INFORUNBND:
-        stats.walltime_preproc += stats.walltime( _tstart );
-        stats.walltime_all     += stats.walltime( _tstart );
-        _ispresolved = true;
-        return STATUS::INFEASIBLE;
+        return _presolved_infeasible( os );
       case MIP::STATUS::UNBOUNDED:
-        stats.walltime_preproc += stats.walltime( _tstart );
-        stats.walltime_all     += stats.walltime( _tstart );
-        _ispresolved = true;
-        return STATUS::UNBOUNDED;
+        return _presolved( STATUS::UNBOUNDED );
       case MIP::STATUS::TIMELIMIT:
-        stats.walltime_preproc += stats.walltime( _tstart );
-        stats.walltime_all     += stats.walltime( _tstart );
-        _ispresolved = true;
-        return STATUS::INTERRUPTED;
+        return _presolved( STATUS::INTERRUPTED );
       case MIP::STATUS::OTHER:
       default:
-        stats.walltime_preproc += stats.walltime( _tstart );
-        stats.walltime_all     += stats.walltime( _tstart );
-        _ispresolved = true;
-        return STATUS::FAILED;
+        return _presolved( STATUS::FAILED );
     }
 
-#ifdef MC__MINLGO_PREPROCESS_DEBUG
-    std::cout << std::scientific << std::setprecision(4);
-    std::cout << "Relaxation bound: " << _Zrel << std::endl
-              << "@";
-    for( unsigned i=0; i<_var.size(); i++ ) std::cout << " " << _Xrel[i];
-    std::cout << std::endl;
-    { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
-#endif
-
-    // Apply MINLP feasibility pump from relaxation optimum and using tightened bounds
-    if( _varini.empty() )
-      _varini.resize( _var.size() );
-    for( unsigned i=0; i<_var.size(); i++ )
-      _varini[i] = _MINLPBND.relax_solver()->get_variable( _var[i] );
-    _MINLPSLV.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
-    _MINLPSLV.optimize( _varini.data(), _Xbnd.data(), _Pval.data(), _MINLPSLV.nearest, os );
-    if( _MINLPSLV.is_feasible( options.FEASTOL ) ){
-      _Zcor = options.CORRINC? _MINLPSLV.cost_correction(): 0.;
-      if( _objscal*(_MINLPSLV.get_incumbent().f[0]+_Zcor) < _objscal*_Zinc ){
-        _incumbent = _MINLPSLV.get_incumbent();
-        _Zinc = _MINLPSLV.get_incumbent().f[0] + _Zcor;
-      }
-    }
-
-#ifdef MC__MINLGO_PREPROCESS_DEBUG
-    if( _incumbent.x.empty() )
-      std::cout << "Incumbent found: -" << std::endl;
-    else{
+    if( hasrel ){
+#ifdef CANON__MINLGO_PREPROCESS_DEBUG
       std::cout << std::scientific << std::setprecision(4);
-      std::cout << "Incumbent found: " << _Zinc << std::endl
+      std::cout << "Relaxation bound: " << _Zrel << std::endl
                 << "@";
-      for( auto const& Xi : _incumbent.x ) std::cout << " " << Xi;
+      for( unsigned i=0; i<_var.size(); i++ ) std::cout << " " << _Xrel[i];
       std::cout << std::endl;
-    }
-    { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
+      { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
 #endif
+
+      // Apply MINLP feasibility pump from relaxation optimum and using tightened bounds
+      if( _varini.empty() )
+        _varini.resize( _var.size() );
+      for( unsigned i=0; i<_var.size(); i++ )
+        _varini[i] = _Xrel[i];
+      _MINLPSLV.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+      _MINLPSLV.optimize( _varini.data(), _Xbnd.data(), _Pval.data(), _MINLPSLV.nearest, os );
+      if( _MINLPSLV.is_feasible( options.FEASTOL ) ){
+        _Zcor = options.CORRINC? _correction( _MINLPSLV.cost_correction() ): 0.;
+        if( _objscal*(_MINLPSLV.get_incumbent().f[0]+_Zcor) < _objscal*_Zinc ){
+          _incumbent = _MINLPSLV.get_incumbent();
+          _Zinc = _MINLPSLV.get_incumbent().f[0] + _Zcor;
+        }
+      }
+
+#ifdef CANON__MINLGO_PREPROCESS_DEBUG
+      if( _incumbent.x.empty() )
+        std::cout << "Incumbent found: -" << std::endl;
+      else{
+        std::cout << std::scientific << std::setprecision(4);
+        std::cout << "Incumbent found: " << _Zinc << std::endl
+                  << "@";
+        for( auto const& Xi : _incumbent.x ) std::cout << " " << Xi;
+        std::cout << std::endl;
+      }
+      { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
+#endif
+    }
   }
   
   // Check boundedness of general variables
-  _isbnd = _MINLPBND.bounded_domain( BASE_OPT::INF/10, FFDep::N );
-  
-  stats.walltime_preproc += stats.walltime( _tstart );
-  stats.walltime_all     += stats.walltime( _tstart );
-  _ispresolved = true;
-  return( _isbnd? STATUS::SUCCESSFUL: STATUS::UNBOUNDED );
+  _isbnd = _MINLPPRE.bounded_domain( BASE_OPT::INF/10, FFDep::N );
+
+
+  // Apply bounder manipulations
+  _MINLPBND.options = options.MINLPBND;
+  if( options.DISPLEVEL > 1 )
+    _MINLPBND.options.SQUAD.MIPSLV.DISPLEVEL = 
+    _MINLPBND.options.SELIM.MIPSLV.DISPLEVEL = 
+    _MINLPBND.options.SRED.MIPSLV.DISPLEVEL  = 1;
+
+  // Apply bound propagation and elimination
+  _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  if( options.REDUCE >= 1 && options.REDUCE <= 2 ){
+    if( !_MINLPBND.reduce_model( options.REDUCE, _Xbnd.data(), _Pval.data(), os ) )
+      return _presolved_infeasible( os, false );
+    for( unsigned i=0; Xbnd && i<_var.size(); i++ )
+      Xbnd[i] = _Xbnd[i];
+    resetbnd = false;
+  }
+
+  // Apply lifting & quadratization & flattening, then search for redundant constraints
+  _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  _MINLPBND.reformulate_model( options.REFORM, options.REDCUTS, os );
+
+  return _presolved( _isbnd? STATUS::SUCCESSFUL: STATUS::UNBOUNDED );
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
+inline int
+MINLGO<T>::_presolved
+( STATUS const status, bool const done )
+{
+  stats.walltime_preproc += stats.walltime( _tstart );
+  stats.walltime_all     += stats.walltime( _tstart );
+  if( done ) _ispresolved = true;
+  _status = status;
+  return _status;
+}
+
+template <typename T>
+inline int
+MINLGO<T>::_presolved_infeasible
+( std::ostream& os, bool const done )
+{
+  if( _incumbent.x.empty() ){
+    _Zrel = _objscal * BASE_OPT::INF;
+    return _presolved( STATUS::INFEASIBLE, done );
+  }
+  if( !_relaxation_consistent( os ) )
+    return _presolved( STATUS::FAILED );
+  _isopt = true;
+  _Zrel  = _Zinc;
+  return _presolved( STATUS::SUCCESSFUL );
+}
+
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::GAMSexport
+MINLGO<T>::_relaxation_consistent
+( std::ostream& os )
+{
+  if( _incumbent.x.empty() ) return true;
+
+  // Relaxation of the presolve bounder in the declared box, without the incumbent value; the
+  // polyhedral image is rebuilt, which is only done before leaving
+  int flag = MIP::OTHER;
+  try{
+    double const tleft = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+    _MINLPPRE.options.TIMELIMIT = std::max( tleft, std::min( 10., options.TIMELIMIT ) );
+    flag = _MINLPPRE.relax_model( nullptr, _Pval.data(), nullptr, nullptr, 0, true, true, "", os );
+  }
+  catch(...){
+    return true; // undecided
+  }
+  if( flag != MIP::INFEASIBLE ) return true;
+  if( options.DISPLEVEL )
+    os << "# WARNING: THE RELAXATION OF THE MODEL IS INFEASIBLE WHILE THE INCUMBENT IS FEASIBLE: INVALID RELAXATION" << std::endl;
+  return false;
+}
+
+template <typename T>
+inline bool
+MINLGO<T>::GAMSexport
 ( bool const relax, std::ostream& os )
 {
   if( !_issetup || !_ispresolved ) throw Exceptions( Exceptions::SETUP );
@@ -930,50 +1302,88 @@ MINLGO<T,NLP,MIP>::GAMSexport
     if( options.DISPLEVEL )
       os << "# EXPORTING RELAXED PREPROCESSED MODEL TO GAMS" << std::endl;
     _MINLPBND.options = options.MINLPBND;
-    return _export_relax( os );
+    //return _export_relax( os );
+    return _export_relax( _Xbnd.data(), _Pval.data(), options.CUTINC && !_incumbent.x.empty()? &_Zinc: nullptr,
+                          options.INIINC && !_incumbent.x.empty()? _incumbent.x.data(): nullptr, os );
   }
 
   // Export preprocessed model
   if( options.DISPLEVEL )
     os << "# EXPORTING PREPROCESSED MODEL TO GAMS" << std::endl;
-  return _MINLPBND.export_model( options.GAMSEXPORT, options.INIINC? _incumbent.x.data(): nullptr, os );
+  return _MINLPBND.export_model( options.GAMSEXPORT, options.INIINC && !_incumbent.x.empty()? _incumbent.x.data(): nullptr, os );
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline int
-MINLGO<T,NLP,MIP>::optimize
+MINLGO<T>::optimize
 ( std::ostream& os )
 {
   if( !_issetup || !_ispresolved ) throw Exceptions( Exceptions::SETUP );
   //if( !_isbnd ) return _finalize( STATUS::UNBOUNDED, os );
+
+  // Strategy checked first, also when presolve has already proven the incumbent optimal
+  if( options.STRATEGY < Options::NCVX || options.STRATEGY > Options::RSBB )
+    throw Exceptions( Exceptions::STRATEGY );
+
+  // The relaxations of strategy NCVX retain quadratic, nonlinear and disjunctive terms, which
+  // only GUROBI solves: refused with another MIP solver before anything is solved
+  if( options.STRATEGY == Options::NCVX && options.MINLPBND.MIPSLV.SOLVER != MIP::GUROBI )
+    throw Exceptions( Exceptions::SOLVER, "strategy NCVX needs GUROBI in options.MINLPBND.MIPSLV.SOLVER, not "
+                      + MIP::name( options.MINLPBND.MIPSLV.SOLVER ) + " -- select strategy PWREF, FSBB or RSBB with this solver" );
+
   if( options.DISPLEVEL )
-    os << "# PERFORMING GLOBAL SEARCH" << std::endl;
+    os << "\n# PERFORMING GLOBAL SEARCH" << std::endl;
 
   // Initialize solve
   _tstart = stats.start();
   _iter = 0;
   _nred = 0;
   
+  // NEED TO PASS PRESOLVE BOUNDS / TO GLOBAL SOLVER?
+  
   // Set bounder options
   _MINLPBND.options = options.MINLPBND;
   if( options.DISPLEVEL > 1 )
     _MINLPBND.options.MIPSLV.DISPLEVEL = 1;
 
+  // The relaxations are solved to gaps below a tenth of the convergence tolerances: with NCVX and
+  // PWREF, the point of a relaxation stopped at its gap may not be cut off by refinement; with
+  // FSBB and RSBB, a node whose bound is short of the MIP optimum by the gap may never be
+  // fathomed. Either way the search would stall
+  _MINLPBND.options.MIPSLV.MIPRELGAP = std::min( _MINLPBND.options.MIPSLV.MIPRELGAP, 0.1 * options.CVRTOL );
+  _MINLPBND.options.MIPSLV.MIPABSGAP = std::min( _MINLPBND.options.MIPSLV.MIPABSGAP, 0.1 * options.CVATOL );
+
+  // Incumbent proven globally optimal during presolve
+  if( _isopt ){
+    _display_init( os );
+    _display_add( _iter );
+    _display_add( std::string( "P*" ) );
+    _display_add( _Zinc );
+    _display_add( _Zrel );
+    _display_time();
+    _display_flush( os );
+    return _finalize( STATUS::SUCCESSFUL, os );
+  }
+
   // Search strategy
   int flag = 0;
   switch( options.STRATEGY ){
-    case Options::PWR:
+    case Options::NCVX:
+    case Options::PWREF:
+      // The relaxation of an mc::FFDAGEXT operation is valid, but depends on the ranges of its
+      // operands only (with any relaxation but AUX): neither the breakpoints of PWREF nor the
+      // MIP solver of NCVX refine it, and the gap may stay open. The model holds one after the
+      // elimination of variables in presolve (options.REDUCE), or as it was given
+      if( options.DISPLEVEL && _MINLPBND.contains_dagext() )
+        os << "# WARNING: FFDAGEXT OPERATION IN THE MODEL"
+           << ( _MINLPBND.eliminated_variables().empty()? "": " AFTER THE ELIMINATION OF VARIABLES (REDUCE)" )
+           << " -- " << Options::name( options.STRATEGY ) << " DOES NOT REFINE ITS RELAXATION, THE GAP MAY NOT CLOSE" << std::endl;
       flag = _optimize_pwr( os );
       break;
 
-    case Options::SBB:
-      _set_options_sbbslv();        // setting SBBSLV solver options
-      _Xbndi.resize( _var.size() ); // storing bounds for local NLP solver
-      _MINLPBND.init_polrelax();    // reinitialising polyhedral relaxation for relaxed MIP solver
-      flag = SBBSLV<T>::solve( std::get<0>(_obj)[0], _var.size(), _Xbnd.data(),
-                               _incumbent.x.data(), !_incumbent.x.empty()? &_Zinc: nullptr,
-                               _vartyp.data(), std::set<unsigned>(), os );
-      stats.walltime_all += stats.walltime( _tstart );
+    case Options::FSBB:
+    case Options::RSBB:
+      flag = _optimize_sbb( os );
       break;
 
     default:
@@ -983,31 +1393,81 @@ MINLGO<T,NLP,MIP>::optimize
   return flag;
 }
 
-template <typename T, typename NLP, typename MIP>
-inline typename SBBSLV<T>::STATUS
-MINLGO<T,NLP,MIP>::subproblems
-( typename SBBSLV<T>::TASK const task, SBBNode<T>* node,
-  std::vector<double>& p, double& f, double const& INC, std::ostream& os )
+template <typename T>
+inline int
+MINLGO<T>::_optimize_sbb
+( std::ostream& os )
 {
+  _set_options_sbbslv();        // setting SBBSLV solver options
+  stats.threads = std::max( { stats.threads, SBBSLV<T>::options.MAX_THREADS, 1u } );
+  _Xbndi.resize( _var.size() ); // storing bounds for local NLP solver
+  _MINLPBND.update_parameters( _Pval.data() ); // the bounder may not have seen the parameter values yet
+  _MINLPBND.init_polrelax();    // reinitialising polyhedral relaxation for relaxed MIP solver
+  _varsel.clear();
+  for( auto const& [ndx,var] : _MINLPBND.eliminated_variables() )
+    _varsel.insert( ndx );
+  int const flag = SBBSLV<T>::solve( std::get<0>(_obj)[0], _var.size(), _Xbnd.data(),
+                                     !_incumbent.x.empty()? _incumbent.x.data(): nullptr,
+                                     !_incumbent.x.empty()? &_Zinc: nullptr,
+                                     _vartyp.data(), _varsel, os );
+  stats.walltime_all += stats.walltime( _tstart );
+
+  // Recover the incumbent from SBBSLV: its value holds the feasibility correction if any
+  auto inc = SBBSLV<T>::get_incumbent_copy();
+  if( !inc.second.empty() ){
+    _incumbent.x = std::move( inc.second );
+    _Zinc = inc.first;
+    _incumbent.f.assign( { _Zinc } );
+  }
+
+  // Best bound: the weakest among the open nodes, the nodes fathomed within the tolerances, the
+  // unresolved nodes, and the incumbent value
+  _Zrel = SBBSLV<T>::get_best_bound();
+  if( _incumbent.x.empty() && !std::isfinite( _Zrel ) )
+    _Zrel = _objscal * BASE_OPT::INF;
+
+  // Map SBBSLV status to MINLGO status: a search with open or unresolved nodes is interrupted, one
+  // in which a node aborted has failed
+  switch( flag ){
+    case SBBSLV<T>::NORMAL:     _status = _incumbent.x.empty()? STATUS::INFEASIBLE: STATUS::SUCCESSFUL; break;
+    case SBBSLV<T>::INFEASIBLE: _status = STATUS::INFEASIBLE;  break;
+    case SBBSLV<T>::FAILURE:    _status = STATUS::INTERRUPTED; break;
+    case SBBSLV<T>::FATAL:
+    default:                    _status = STATUS::FAILED;      break;
+  }
+  return _status;
+}
+
+template <typename T>
+inline typename SBBSLV<T>::STATUS
+MINLGO<T>::subproblems
+( typename SBBSLV<T>::TASK const task, SBBNode<T>* node,
+  std::vector<double>& p, double& f, double const& INC,
+  typename SBBSLV<T>::WorkerContextBase* wctx, std::ostream& os )
+{
+  // In serial mode (MAX_THREADS=1) wctx is nullptr and this object is used directly.
+  // In parallel mode wctx points to the per-thread WorkerContext.
   typename SBBSLV<T>::STATUS status = SBBSLV<T>::FATAL;
+  WorkerContext* wctxloc = static_cast<WorkerContext*>( wctx );
+  std::vector<T>& Xbndi  = wctxloc? wctxloc->Xbndi:    _Xbndi;
+  SOLUTION_OPT&  solution = wctxloc? wctxloc->solution: _solution;
+  double&        Zcor     = wctxloc? wctxloc->Zcor:     _Zcor;
+  auto&          minlpbnd = wctxloc? wctxloc->minlpbnd: _MINLPBND;
 
-  //if( SBBSLV<T>::_node_index == 207 )
-  //  std::cout << "iteration 207\n";
-
-  // Compute local solution
-  if( (task == SBBSLV<T>::UPPERBD && _objscal > 0.) 
+  // Upper-bound (local NLP) task: MIN→UPPERBD, MAX→LOWERBD
+  if( (task == SBBSLV<T>::UPPERBD && _objscal > 0.)
    || (task == SBBSLV<T>::LOWERBD && _objscal < 0.) ){
 
-    // Solve local NLP model (integer variable bounds fixed to relaxed solution if MIP)
+    // Fix integer variable bounds to the rounded relaxed solution, keep continuous bounds
     for( unsigned i=0; i<_var.size(); i++ ){
-      if( _vartyp[i] ) _Xbndi[i] = p[i];
-      else             _Xbndi[i] = node->P(i);
+      if( _vartyp[i] ) Xbndi[i] = std::round( p[i] );
+      else             Xbndi[i] = node->P(i);
     }
     try{
-      if( _solve_local( p.data(), _Xbndi.data(), false, os ) ){
-        f = _solution.f[0] + _Zcor;
-        p = _solution.x;
-#ifdef MC__MINLGO_DEBUG_SBB
+      if( _solve_local( p.data(), Xbndi.data(), _Pval.data(), false, wctxloc, os ) ){
+        f = solution.f[0] + Zcor;
+        p = solution.x;
+#ifdef CANON__MINLGO_DEBUG_SBB
         std::cout << "Local solution: " << f << std::endl;
 #endif
         status = SBBSLV<T>::NORMAL;
@@ -1016,40 +1476,48 @@ MINLGO<T,NLP,MIP>::subproblems
         status = SBBSLV<T>::FAILURE;
     }
     catch(...){
-     status = SBBSLV<T>::FAILURE;
+      status = SBBSLV<T>::FAILURE;
     }
   }
 
-  // compute relaxed solution
-  else if( (task == SBBSLV<T>::UPPERBD && _objscal < 0.) 
-        || (task == SBBSLV<T>::LOWERBD && _objscal > 0.) ){
+  // Lower-bound (relaxed MIP) task: MIN→LOWERBD, MAX→UPPERBD
+  else if( (task == SBBSLV<T>::LOWERBD && _objscal > 0.)
+        || (task == SBBSLV<T>::UPPERBD && _objscal < 0.) ){
     try{
-#ifdef MC__MINLGO_DEBUG_SBB
+#ifdef CANON__MINLGO_DEBUG_SBB
       std::cout << "Initial box: " << std::endl;
       for( auto const& Pi : node->P() ) std::cout << " " << Pi;
       std::cout << std::endl;
-      //{ int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
 #endif
-      // Not testing for infeasibility here, because contraction problem may
-      // become infeasible due to round-off in LP solver
-      _reduce_bounds( node->P().data(), &INC, true, false, os );
-      //if( _reduce_bounds( node->P().data(), &INC, true, false, os ) == MIP::INFEASIBLE )
-      //  return SBBSLV<T>::INFEASIBLE;
-#ifdef MC__MINLGO_DEBUG_SBB
-      std::cout << "Reduced box (" << _nred << "):" << std::endl;
+      // Bound reduction (not testing for infeasibility: LP round-off may cause false infeasibility)
+      _reduce_bounds( node->P().data(), _Pval.data(), &INC, true, false, wctxloc, os );
+#ifdef CANON__MINLGO_DEBUG_SBB
+      auto& nred = wctxloc? wctxloc->nred: _nred;
+      std::cout << "Reduced box (" << nred << "):" << std::endl;
       for( auto const& Pi : node->P() ) std::cout << " " << Pi;
       std::cout << std::endl;
-      //{ int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
 #endif
 
-      // Setup and solve relaxed MINLP model
-      switch( _solve_relax( node->P().data(), &INC, p.data(), false, os ) ){
+      // Solve relaxed MIP subproblem. The infeasibility of an LP relaxation is proven with the safe
+      // bounds, that of a MIP relaxation is not: the latter is solved again with SAFEALL, under
+      // which its integer variables are relaxed and its infeasibility proven; a feasible LP
+      // relaxation then gives a proven bound, an undecided one (INFORUNBND) a failed node
+      int flag = _solve_relax( node->P().data(), _Pval.data(), &INC, p.data(), false, wctxloc, os );
+      if( flag == MIP::INFEASIBLE && minlpbnd.options.MIPSLV.SAFEBND != MIP::SAFEALL
+       && std::any_of( _vartyp.begin(), _vartyp.end(), []( unsigned const t ){ return t > 0; } ) ){
+        auto const SAFEBND = minlpbnd.options.MIPSLV.SAFEBND;
+        minlpbnd.options.MIPSLV.SAFEBND = MIP::SAFEALL;
+        try{ flag = _solve_relax( node->P().data(), _Pval.data(), &INC, p.data(), false, wctxloc, os ); }
+        catch(...){ flag = MIP::OTHER; }
+        minlpbnd.options.MIPSLV.SAFEBND = SAFEBND;
+      }
+      switch( flag ){
         case MIP::OPTIMAL:
         case MIP::SUBOPTIMAL:
-          f = _MINLPBND.relax_solver()->get_objective_bound();
+          f = minlpbnd.relax_solver()->get_objective_bound();
           for( unsigned i=0; i<_var.size(); i++ )
-            p[i] = _MINLPBND.relax_solver()->get_variable( _var[i] );
-#ifdef MC__MINLGO_DEBUG_SBB
+            p[i] = minlpbnd.relax_solver()->get_variable( _var[i] );
+#ifdef CANON__MINLGO_DEBUG_SBB
           std::cout << "Relaxed bound: " << f << std::endl;
 #endif
           status = SBBSLV<T>::NORMAL;
@@ -1059,8 +1527,6 @@ MINLGO<T,NLP,MIP>::subproblems
           status = SBBSLV<T>::INFEASIBLE;
           break;
         case MIP::TIMELIMIT:
-          //status = SBBSLV<T>::FATAL;
-          //break;
         case MIP::UNBOUNDED:
         default:
           status = SBBSLV<T>::FAILURE;
@@ -1072,29 +1538,32 @@ MINLGO<T,NLP,MIP>::subproblems
     }
   }
 
-  // assess feasibility
+  // Feasibility test task: the point of the relaxation, with its objective value in f, which
+  // SBBSLV compares with the incumbent
   else if( task == SBBSLV<T>::FEASTEST ){
-    if( _test_feasible( p.data(), os ) )
+    double fp = 0.;
+    if( _relaxation_point( p.data(), _Pval.empty()? nullptr: _Pval.data(), fp, wctxloc, os ) ){
+      f = fp;
       status = SBBSLV<T>::NORMAL;
+    }
     else
       status = SBBSLV<T>::INFEASIBLE;
   }
 
-  // perform preprocessing/postprocessing
+  // Preprocessing / postprocessing: no-op here (constraint propagation is in MINLPBND)
   else if( task == SBBSLV<T>::PREPROC
         || task == SBBSLV<T>::POSTPROC )
     status = SBBSLV<T>::NORMAL;
 
-  // other
   else
     status = SBBSLV<T>::FATAL;
 
   return status;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline int
-MINLGO<T,NLP,MIP>::_optimize_pwr
+MINLGO<T>::_optimize_pwr
 ( std::ostream& os )
 {
   // Display presolve results
@@ -1112,44 +1581,118 @@ MINLGO<T,NLP,MIP>::_optimize_pwr
   // Iterative relaxation solution and refinement
   _Xbndi.resize( _var.size() ); // storing bounds for local NLP solver
   bool locfeas = false, updinc = false;
+  unsigned nrelfail = 0; // consecutive relaxations reported infeasible despite the incumbent
   for( ++_iter; options.MAXITER; ++_iter ){
 
-    // Set-up and solve MIP relaxation
-    switch( _solve_relax( _Xbnd.data(), options.CUTINC && !_incumbent.x.empty()? &_Zinc: nullptr,
-                          options.INIINC? _incumbent.x.data(): nullptr, _iter>1? false: true, os ) ){
+    // Set-up and solve MIP relaxation; the best bound is kept, every relaxation bounding the
+    // points of the current box, which holds those better than the incumbent
+    double const Zprev = _Zrel;
+    auto keep_best = [&](){ if( _objscal*Zprev > _objscal*_Zrel ) _Zrel = Zprev; };
+    bool const cutinc = options.CUTINC && !_incumbent.x.empty();
+    int flag = _solve_relax( _Xbnd.data(), _Pval.data(), cutinc? &_Zinc: nullptr,
+                             options.INIINC && !_incumbent.x.empty()? _incumbent.x.data(): nullptr,
+                             _iter>1? false: true, nullptr, os );
+    // With an incumbent, the relaxation admits it -- the box and the cut on the objective were
+    // derived from its value -- so an infeasible relaxation comes either from round-off near
+    // convergence or from a failure of the MIP solver: solved again without the cut, the
+    // relaxation gives the bound in the first case
+    if( flag == MIP::INFEASIBLE && cutinc )
+      flag = _solve_relax( _Xbnd.data(), _Pval.data(), nullptr,
+                           options.INIINC? _incumbent.x.data(): nullptr, false, nullptr, os );
+    // Still infeasible: verified with the safe bounds SAFEALL, under which the relaxation is
+    // solved with its integer variables relaxed and its infeasibility proven; it otherwise gives
+    // a proven bound and a point, or is undecided (INFORUNBND) if the MIP solver failed
+    bool verified = false;
+    if( flag == MIP::INFEASIBLE && !_incumbent.x.empty()
+     && _MINLPBND.options.MIPSLV.SAFEBND != MIP::SAFEALL ){
+      auto const SAFEBND = _MINLPBND.options.MIPSLV.SAFEBND;
+      _MINLPBND.options.MIPSLV.SAFEBND = MIP::SAFEALL;
+      flag = _solve_relax( _Xbnd.data(), _Pval.data(), nullptr,
+                           options.INIINC? _incumbent.x.data(): nullptr, false, nullptr, os );
+      _MINLPBND.options.MIPSLV.SAFEBND = SAFEBND;
+      verified = true;
+    }
+    bool relfail = false;
+    switch( flag ){
       case MIP::OPTIMAL:
+      case MIP::SUBOPTIMAL:
+        keep_best();
         break;
       case MIP::INFEASIBLE:
-        _Zrel = _objscal * BASE_OPT::INF;
-        return _finalize( STATUS::INFEASIBLE, os );
+        // Without an incumbent the model is infeasible
+        if( _incumbent.x.empty() ){
+          _Zrel = _objscal * BASE_OPT::INF;
+          return _finalize( STATUS::INFEASIBLE, os );
+        }
+        // With one, whose value tightened the bounds, no better point exists (infeasibility
+        // proven, up to the feasibility tolerance of the incumbent) -- unless the relaxation of
+        // the model in its declared box is also infeasible, then invalid
+        if( !_relaxation_consistent( os ) )
+          return _finalize( STATUS::FAILED, os );
+        _Zrel = _Zinc;
+        return _finalize( STATUS::SUCCESSFUL, os );
+      case MIP::INFORUNBND:
+        // The MIP solver reported the relaxation infeasible, which is not proven: the previous
+        // bound is kept and the relaxation refined by bisection, up to three times in a row
+        if( !verified ){
+          _Zrel = Zprev;
+          return _finalize( STATUS::FAILED, os );
+        }
+        _Zrel = Zprev;
+        if( ++nrelfail > 3 ){
+          if( options.DISPLEVEL )
+            os << "# WARNING: THE MIP SOLVER REPORTS THE RELAXATION INFEASIBLE WHILE THE INCUMBENT IS FEASIBLE" << std::endl;
+          return _finalize( STATUS::FAILED, os );
+        }
+        relfail = true;
+        break;
       case MIP::UNBOUNDED:
         return _finalize( STATUS::UNBOUNDED, os );
       case MIP::TIMELIMIT:
-        _Zrel = _MINLPBND.relax_solver()->get_objective_bound();
+        keep_best();
         return _finalize( STATUS::INTERRUPTED, os );
       default:
+        _Zrel = Zprev;
         return _finalize( STATUS::FAILED, os );
     }
+    if( !relfail ) nrelfail = 0;
 /*
     // Retrieve MIP solution - use bound on objective, not incumbent!
     _Zrel = _MINLPBND.relax_solver()->get_objective_bound();
     for( unsigned i=0; i<_var.size(); i++ )
       _Xrel[i] = _MINLPBND.relax_solver()->get_variable( _var[i] );
-#ifdef MC__MINLGO_DEBUG
+#ifdef CANON__MINLGO_DEBUG
     std::cout << "_Zrel = " << _Zrel << std::endl;
     for( unsigned i=0; i<_var.size(); i++ )
       std::cout << "_Xrel[" << i << "] = " << _Xrel[i] << std::endl;
 #endif
 */
+    // The point of the relaxation, if feasible in the model, is a candidate incumbent; tested
+    // with the absolute tolerance only, the relaxation being exact up to that of the MIP solver
+    updinc = false;
+    double Zrelpt = 0.;
+    if( !relfail
+     && _MINLPBND.relax_solver()->has_solution()
+     && _relaxation_point( _Xrel.data(), _Pval.empty()? nullptr: _Pval.data(), Zrelpt, nullptr, os ) ){
+      if( _objscal*Zrelpt < _objscal*_Zinc ){
+        updinc = true;
+        _Zinc  = Zrelpt;
+        _incumbent.reset();
+        _incumbent.stat = NLP::SUCCESSFUL;
+        _incumbent.x    = _Xrel;
+        _incumbent.f.assign( 1, Zrelpt );
+        _incumbent.p    = _Pval;
+      }
+    }
+
     // Solve local NLP model (integer variable bounds fixed to relaxed solution if MIP)
     for( unsigned i=0; i<_var.size(); i++ ){
-      if( _vartyp[i] ) _Xbndi[i] = _Xrel[i];
+      if( _vartyp[i] ) _Xbndi[i] = std::round( _Xrel[i] );
       else             _Xbndi[i] = _Xbnd[i];
     }
-    locfeas = _solve_local( _Xrel.data(), _Xbndi.data(), false, os );
+    locfeas = relfail? false: _solve_local( _Xrel.data(), _Xbndi.data(), _Pval.data(), false, nullptr, os );
 
     // Update incumbent
-    updinc = false;
     if( locfeas && _objscal*_Zinc > _objscal*(_solution.f[0]+_Zcor) ){
       updinc = true;
       _Zinc = _solution.f[0] + _Zcor;
@@ -1161,7 +1704,8 @@ MINLGO<T,NLP,MIP>::_optimize_pwr
     std::ostringstream oflag;
     if( _nred )    oflag << "R" << _nred;
     if( updinc )   oflag << "*";
-    if( !locfeas ) oflag << "i";
+    if( relfail )  oflag << "f";
+    else if( !locfeas ) oflag << "i";
     _display_add( oflag.str() );
     _display_add( _Zinc );
     _display_add( _Zrel );
@@ -1175,15 +1719,19 @@ MINLGO<T,NLP,MIP>::_optimize_pwr
       return _finalize( STATUS::INTERRUPTED, os );
 
     // Refine relaxation via additional breakpoints
-    _MINLPBND.refine_polrelax( options.BKPTINC && updinc? _incumbent.x.data(): nullptr );
+    // with BKPTINC, a breakpoint at the incumbent at the first refinement and whenever it changes;
+    // the search ends if no interval is left to divide
+    if( !_MINLPBND.refine_polrelax( options.BKPTINC && ( updinc || _iter == 1 ) && !_incumbent.x.empty()?
+                                    _incumbent.x.data(): nullptr ) )
+      return _finalize( STATUS::INTERRUPTED, os );
 
     // Apply domain contraction
     // Do NOT test for infeasibility here, because contraction problem may
     // become infeasible due to round-off in LP solver
     auto tMIP = stats.start();
-    _MINLPBND.reduce_bounds( _nred, _Xbnd.data(), !_incumbent.x.empty()? &_Zinc: nullptr, false, false );
+    _reduce_bounds( _Xbnd.data(), _Pval.data(), !_incumbent.x.empty()? &_Zinc: nullptr, false, false, nullptr, os );
     stats.walltime_slvrel += stats.walltime( tMIP );
-#ifdef MC__MINLGO_DEBUG
+#ifdef CANON__MINLGO_DEBUG
     std::cout << "Reduced bounds: x" << _nred << std::endl;
     for( auto const& Xi : _Xbnd ) std::cout << " " << Xi;
     std::cout << std::endl;
@@ -1191,105 +1739,136 @@ MINLGO<T,NLP,MIP>::_optimize_pwr
 #endif
   }
 
-  return _finalize( STATUS::SUCCESSFUL, os );
+  // The loop is left on convergence, or without any iteration if MAXITER is zero
+  return _finalize( _converged()? STATUS::SUCCESSFUL: STATUS::INTERRUPTED, os );
 }
 
-template <typename T, typename NLP, typename MIP>
+//! @brief Whether the point <a>Xval</a> of a relaxation is feasible in the model, integrality
+//!        included, within the absolute tolerance options.FEASTOL only -- the relaxation is exact up
+//!        to the tolerances of the MIP solver, and the relative test (MINLPSLV.NLPSLV.FEASREL) would
+//!        accept points better than the optimum -- and its objective value in <a>f</a>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::_test_feasible
-( double const* Xini, std::ostream& os )
+MINLGO<T>::_relaxation_point
+( double const* Xval, double const* Pval, double& f, WorkerContext* wctx, std::ostream& os )
+{
+  if( !_is_integer_feasible( Xval, options.FEASTOL ) ) return false;
+  auto& minlpslv = wctx? wctx->minlpslv: _MINLPSLV;
+  auto& NLPOPT = minlpslv.local_solver().options;
+  double const FEASREL = NLPOPT.FEASREL;
+  NLPOPT.FEASREL = 0.;
+  bool feas = false;
+  try{ feas = _test_feasible( Xval, Pval, wctx, os ); }
+  catch(...){ feas = false; }
+  NLPOPT.FEASREL = FEASREL;
+  if( !feas ) return false;
+  try{ f = minlpslv.local_solver().cost_value( Xval, Pval ); }
+  catch(...){ return false; }
+  return std::isfinite( f );
+}
+
+template <typename T>
+inline bool
+MINLGO<T>::_test_feasible
+( double const* Xini, double const* Pval, WorkerContext* wctx, std::ostream& os )
 {
   auto tNLP = stats.start();
-  auto& _NLPSLV = _MINLPSLV.local_solver();
-  _NLPSLV.restore_model();
-  bool flag = _NLPSLV.is_feasible( Xini, options.FEASTOL );
-  stats.walltime_slvloc += stats.walltime( tNLP );
+  auto& minlpslv = wctx? wctx->minlpslv: _MINLPSLV;
+  auto& NLPSLV = minlpslv.local_solver();
+  NLPSLV.restore_model();
+  bool flag = NLPSLV.is_feasible( options.FEASTOL, Xini, Pval );
+  _add_walltime_slvloc( stats.walltime( tNLP ) );
   return flag;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::_solve_local
-( double const* Xini, T const* Xbnd, bool const mstart, std::ostream& os )
+MINLGO<T>::_solve_local
+( double const* Xini, T const* Xbnd, double const* Pval, bool const mstart, WorkerContext* wctx, std::ostream& os )
 {
   auto tNLP = stats.start();
-  auto& _NLPSLV = _MINLPSLV.local_solver();
-  _NLPSLV.restore_model();
-      
+  auto& minlpslv = wctx? wctx->minlpslv: _MINLPSLV;
+  auto& NLPSLV = minlpslv.local_solver();
+  auto& solution = wctx? wctx->solution: _solution;
+  double& Zcor = wctx? wctx->Zcor: _Zcor;
+
+  NLPSLV.restore_model();
+
   // Local solve from provided initial point
-  _solution.reset();
-  _NLPSLV.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
-  if( _NLPSLV.options.TIMELIMIT > 0 ){
-    _NLPSLV.solve( Xini, Xbnd );
-    if( _NLPSLV.is_feasible( options.FEASTOL ) )
-      _solution = _NLPSLV.solution();
+  solution.reset();
+  NLPSLV.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  if( NLPSLV.options.TIMELIMIT > 0 ){
+    NLPSLV.solve( Xini, Xbnd, Pval );
+    if( NLPSLV.is_feasible( options.FEASTOL ) )
+      solution = NLPSLV.solution();
   }
-  
+
   // Extra local solves from random starting points
-  _NLPSLV.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  NLPSLV.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
   bool dombnd = true;
   for( unsigned i=0; dombnd && i<_var.size(); i++ ){
     if( Op<T>::diam(Xbnd[i]) < BASE_OPT::INF/10 ) continue;
     dombnd = false;
   }
-  if( mstart && dombnd && options.MINLPSLV.MSLOC > 1 && _NLPSLV.options.TIMELIMIT > 0 ){
-    _NLPSLV.solve( options.MINLPSLV.MSLOC-1, Xbnd );
-    if( _NLPSLV.is_feasible( options.FEASTOL )
-     && (_solution.x.empty() || _objscal*_NLPSLV.solution().f[0] < _objscal*_solution.f[0]) )
-      _solution = _NLPSLV.solution();
+  if( mstart && dombnd && options.MINLPSLV.MSLOC > 1 && NLPSLV.options.TIMELIMIT > 0 ){
+    NLPSLV.solve( options.MINLPSLV.MSLOC-1, Xbnd, Pval );
+    if( NLPSLV.is_feasible( options.FEASTOL )
+     && (solution.x.empty() || _objscal*NLPSLV.solution().f[0] < _objscal*solution.f[0]) )
+      solution = NLPSLV.solution();
   }
 
   // Compute correction
-  _Zcor = 0.;
-  if( !_solution.x.empty() && options.CORRINC )
-    _Zcor = _NLPSLV.cost_correction();
+  Zcor = 0.;
+  if( !solution.x.empty() && options.CORRINC )
+    Zcor = _correction( NLPSLV.cost_correction() );
 
-  stats.walltime_slvloc += stats.walltime( tNLP );
-  return !_solution.x.empty();
+  _add_walltime_slvloc( stats.walltime( tNLP ) );
+  return !solution.x.empty();
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::_export_relax
-( std::ostream& os )
+MINLGO<T>::_export_relax
+( T const* Xbnd, double const* Pval, double const* Zinc, double const* pinc, std::ostream& os )
 {
   // Check GAMS export filename
   std::string extfile = std::filesystem::path(options.GAMSEXPORT).extension();
   if( extfile != ".gms" ) return false;
-  
+
   // Call master MIP problem - do NOT reset bounds, otherwise reinitializing lifted variable bounds
-  int flag = _MINLPBND.relax_model( _Xbnd.data(), options.CUTINC && !_incumbent.x.empty()? &_Zinc: nullptr,
-                                    options.INIINC? _incumbent.x.data(): nullptr, 0, false, _iter>1? false: true,
-                                    options.GAMSEXPORT, os );
+  int flag = _MINLPBND.relax_model( Xbnd, Pval, Zinc, pinc, 0, false, _iter>1? false: true, options.GAMSEXPORT, os );
+  //int flag = _MINLPBND.relax_model( _Xbnd.data(), _Pval.data(), options.CUTINC && !_incumbent.x.empty()? &_Zinc: nullptr,
+  //                                  options.INIINC? _incumbent.x.data(): nullptr, 0, false, _iter>1? false: true,
+  //                                  options.GAMSEXPORT, os );
 
   return( flag==MIP::OTHER? true: false );
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline int
-MINLGO<T,NLP,MIP>::_solve_relax
-( T const* Xbnd, double const* Zinc, double const* pinc, bool const reinit, std::ostream& os )
-//( std::ostream& os )
+MINLGO<T>::_solve_relax
+( T const* Xbnd, double const* Pval, double const* Zinc, double const* pinc, bool const reinit, WorkerContext* wctx, std::ostream& os )
 {
+  auto& minlpbnd = wctx? wctx->minlpbnd: _MINLPBND;
+
   // Update time limit
-  _MINLPBND.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
-  if( _MINLPBND.options.TIMELIMIT <= 0 )
+  minlpbnd.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  if( minlpbnd.options.TIMELIMIT <= 0 )
     return MIP::TIMELIMIT;
-  
+
   // Solve master MIP problem - do NOT reset bounds, otherwise reinitializing lifted variable bounds
   auto tMIP = stats.start();
-  int flag = _MINLPBND.relax_model( Xbnd, Zinc, pinc, 0, false, reinit, "", os );
-  //int flag = _MINLPBND.relax_model( _Xbnd.data(), options.CUTINC && !_incumbent.x.empty()? &_Zinc: nullptr,
-  //                                  options.INIINC? _incumbent.x.data(): nullptr, 0, false, _iter>1? false: true,
-  //                                  "", os );
-  stats.walltime_slvrel += stats.walltime( tMIP );
+  int flag = minlpbnd.relax_model( Xbnd, Pval, Zinc, pinc, 0, false, reinit, "", os );
+  _add_walltime_slvrel( stats.walltime( tMIP ) );
 
-  if( flag == MIP::OPTIMAL
-   || flag == MIP::TIMELIMIT ){
-    _Zrel = _MINLPBND.relax_solver()->get_objective_bound();
-    for( unsigned i=0; i<_var.size(); i++ )
-      _Xrel[i] = _MINLPBND.relax_solver()->get_variable( _var[i] );
-#ifdef MC__MINLGO_DEBUG
+  // Bound of the relaxation, and its solution point if any (none at a time limit without incumbent)
+  if( !wctx && ( flag == MIP::OPTIMAL
+              || flag == MIP::SUBOPTIMAL
+              || flag == MIP::TIMELIMIT ) ){
+    _Zrel = minlpbnd.relax_solver()->get_objective_bound();
+    for( unsigned i=0; minlpbnd.relax_solver()->has_solution() && i<_var.size(); i++ )
+      _Xrel[i] = minlpbnd.relax_solver()->get_variable( _var[i] );
+#ifdef CANON__MINLGO_DEBUG
     std::cout << "_Zrel = " << _Zrel << std::endl;
     for( unsigned i=0; i<_var.size(); i++ )
       std::cout << "_Xrel[" << i << "] = " << _Xrel[i] << std::endl;
@@ -1299,27 +1878,30 @@ MINLGO<T,NLP,MIP>::_solve_relax
   return flag;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline int
-MINLGO<T,NLP,MIP>::_reduce_bounds
-( T* Xbnd, double const* Zinc, bool const reset, bool const reinit, std::ostream& os )
+MINLGO<T>::_reduce_bounds
+( T* Xbnd, double const* Pval, double const* Zinc, bool const reset, bool const reinit, WorkerContext* wctx, std::ostream& os )
 {
+  auto& minlpbnd = wctx? wctx->minlpbnd: _MINLPBND;
+  unsigned& nred = wctx? wctx->nred: _nred;
+
   // Update time limit
-  _MINLPBND.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
-  if( _MINLPBND.options.TIMELIMIT <= 0 )
+  minlpbnd.options.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  if( minlpbnd.options.TIMELIMIT <= 0 )
     return MIP::TIMELIMIT;
-  
+
   // Solve master MIP problem - do NOT reset bounds, otherwise reinitializing lifted variable bounds
   auto tMIP = stats.start();
-  int flag = _MINLPBND.reduce_bounds( _nred, Xbnd, Zinc, reset, reinit );
-  stats.walltime_slvrel += stats.walltime( tMIP );
+  int flag = minlpbnd.reduce_bounds( nred, Xbnd, Pval, Zinc, reset, reinit );
+  _add_walltime_slvrel( stats.walltime( tMIP ) );
 
   return flag;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::_converged
+MINLGO<T>::_converged
 ()
 const
 {
@@ -1332,9 +1914,9 @@ const
   return false;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::_interrupted
+MINLGO<T>::_interrupted
 ()
 const
 {
@@ -1345,9 +1927,9 @@ const
   return false;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline int
-MINLGO<T,NLP,MIP>::_finalize
+MINLGO<T>::_finalize
 ( STATUS const status, std::ostream& os )
 {
   _status = status;
@@ -1356,9 +1938,9 @@ MINLGO<T,NLP,MIP>::_finalize
   return _status;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::_display_init
+MINLGO<T>::_display_init
 ( std::ostream& os )
 {
   _odisp.str("");
@@ -1372,9 +1954,9 @@ MINLGO<T,NLP,MIP>::_display_init
   _display_flush( os ); 
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::_display_final
+MINLGO<T>::_display_final
 ( std::chrono::microseconds const& walltime,
   std::ostream& os )
 {
@@ -1413,9 +1995,9 @@ MINLGO<T,NLP,MIP>::_display_final
   _display_flush( os );
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::_display_add
+MINLGO<T>::_display_add
 ( const double dval )
 {
   if( options.DISPLEVEL < 1 ) return;
@@ -1423,27 +2005,27 @@ MINLGO<T,NLP,MIP>::_display_add
          << std::setw(_DPREC+8) << dval;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::_display_add
+MINLGO<T>::_display_add
 ( const unsigned ival )
 {
   if( options.DISPLEVEL < 1 ) return;
   _odisp << std::right << std::setw(_IPREC) << ival;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::_display_add
+MINLGO<T>::_display_add
 ( const std::string &sval )
 {
   if( options.DISPLEVEL < 1 ) return;
   _odisp << std::right << std::setw(4) << sval;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::_display_time
+MINLGO<T>::_display_time
 ()
 {
   if( options.DISPLEVEL < 1 ) return;
@@ -1451,9 +2033,9 @@ MINLGO<T,NLP,MIP>::_display_time
          << stats.to_time( stats.walltime_all + stats.walltime( _tstart ) ) << "s";
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::_display_flush
+MINLGO<T>::_display_flush
 ( std::ostream &os )
 {
   if( _odisp.str() == "" ) return;
@@ -1462,129 +2044,282 @@ MINLGO<T,NLP,MIP>::_display_flush
   return;
 }
 
-template <typename T, typename NLP, typename MIP>
-inline void
-MINLGO<T,NLP,MIP>::_set_options_sbbslv
+template <typename T>
+inline std::unique_ptr<typename SBBSLV<T>::WorkerContextBase>
+MINLGO<T>::make_worker_context
 ()
 {
-  SBBSLV<T>::options.STOPPING_ABSTOL = options.CVATOL;
-  SBBSLV<T>::options.STOPPING_RELTOL = options.CVRTOL;
-  SBBSLV<T>::options.DISPLAY_LEVEL   = options.DISPLEVEL?2:0;
-  SBBSLV<T>::options.MAX_NODES       = options.MAXITER;
-  SBBSLV<T>::options.MAX_WALLTIME    = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  return std::unique_ptr<typename SBBSLV<T>::WorkerContextBase>( new WorkerContext( *this ) );
 }
 
-template <typename T, typename NLP, typename MIP>
-inline
-MINLGO<T,NLP,MIP>::Options::Options()
-: STRATEGY( PWR ),
-  GAMSEXPORT( "" ),
-  PRESOLVE( 1 ),
-  REFORM( 2 ),
-  REDCUTS( 0 ),
-  CORRINC( 1 ),
-  INIINC( 1 ),
-  CUTINC( 0 ),
-  BKPTINC( 0 ),
-  FEASTOL( 1e-5 ),
-  CVATOL( 1e-5 ),
-  CVRTOL( 1e-3 ),
-  MAXITER( 1 ),
-  TIMELIMIT( 72e2 ),
-  DISPLEVEL( 1 ),
-  PRETIMELIMIT( 72e2 ),
-  MINLPSLV(),
-  MINLPBND(),
-  MINLPPRE(),
-  _USROPT( "User-defined solver options" )
+template <typename T>
+inline void
+MINLGO<T>::_register_worker_context
+( WorkerContext* wctx )
 {
-  MINLPPRE.LINCTRSEP              = MINLPBND.LINCTRSEP              = 1;
-  MINLPPRE.RELAXMETH                                                = { MINLPBND.DRL };
-  MINLPBND.RELAXMETH                                                = { MINLPBND.DRL };
-  MINLPPRE.SUBSETDRL              = MINLPPRE.SUBSETSCM              = 0;
-  MINLPBND.SUBSETDRL              = MINLPBND.SUBSETSCM              = 0;
-  MINLPPRE.POLIMG.ALLOW_QUAD                                        = 0;
-  MINLPPRE.POLIMG.ALLOW_NLIN                                        = {};
-  MINLPPRE.POLIMG.ALLOW_DISJ                                        = {};
-  MINLPBND.POLIMG.ALLOW_QUAD                                        = 1;
-  MINLPBND.POLIMG.ALLOW_NLIN                                        = { FFOp::IPOW, FFOp::DPOW, FFOp::CHEB, FFOp::SQRT, FFOp::EXP,  FFOp::LOG,
-                                                                        FFOp::COS,  FFOp::SIN,  FFOp::TAN,  FFOp::ACOS, FFOp::ASIN, FFOp::ATAN, 
-                                                                        FFOp::TANH }; //FFOp::FABS, FFOp::MINF, FFOp::MAXF };
-  MINLPBND.POLIMG.ALLOW_DISJ                                        = { FFOp::FABS, FFOp::FSTEP, FFOp::MINF, FFOp::MAXF };
-  MINLPPRE.POLIMG.AGGREG_LQ       = MINLPBND.POLIMG.AGGREG_LQ       = 1;
-  MINLPPRE.POLIMG.SANDWICH_RTOL   = MINLPBND.POLIMG.SANDWICH_RTOL   = 1e-3;
-  MINLPPRE.POLIMG.SANDWICH_MAXCUT = MINLPBND.POLIMG.SANDWICH_MAXCUT = 5;
-  MINLPPRE.BCHPRIM                = MINLPBND.BCHPRIM                = 0;
-  MINLPPRE.OBBTLIN                                                  = 1;
-  MINLPBND.OBBTLIN                                                  = 2;
-  MINLPPRE.OBBTCONT                                                 = 1;
-  MINLPPRE.OBBTMAX                                                  = 2;
-  MINLPBND.OBBTCONT                                                 = 1;
-  MINLPBND.OBBTMAX                                                  = 0;
-  MINLPPRE.OBBTTHRES              = MINLPBND.OBBTTHRES              = 5e-2;
-  MINLPPRE.OBBTBKOFF              = MINLPBND.OBBTBKOFF              = 1e-7;
-  MINLPPRE.OBBTMIG                = MINLPBND.OBBTMIG                = 1e-6;
-  MINLPPRE.CPMAX                  = MINLPBND.CPMAX                  = 10;
-  MINLPPRE.CPTHRES                = MINLPBND.CPTHRES                = 0.;
-  MINLPPRE.REDELIM                = MINLPBND.REDELIM                = 0;
-  MINLPPRE.CMODPROP               = MINLPBND.CMODPROP               = 15;
-  MINLPPRE.CMODEL.MIG_ATOL        = MINLPBND.CMODEL.MIG_ATOL        = 1e-10;
-  MINLPPRE.CMODEL.MIG_RTOL        = MINLPBND.CMODEL.MIG_RTOL        = 1e-10;
-  MINLPPRE.SQUAD.BASIS            = MINLPBND.SQUAD.BASIS            = MINLPBND.SQUAD.MONOM;
-  MINLPPRE.SQUAD.ORDER            = MINLPBND.SQUAD.ORDER            = MINLPBND.SQUAD.DEC;
-  MINLPPRE.SQUAD.REDUC            = MINLPBND.SQUAD.REDUC            = 0;
-  MINLPPRE.QUADOPTIM              = MINLPBND.QUADOPTIM              = 0;
-  MINLPPRE.MONSCALE               = MINLPBND.MONSCALE               = 0;
-  MINLPPRE.PSDQUADCUTS            = MINLPBND.PSDQUADCUTS            = 0;
-  MINLPPRE.DCQUADCUTS             = MINLPBND.DCQUADCUTS             = 0;
-  MINLPPRE.NCOCUTS                = MINLPBND.NCOCUTS                = 0;
-  MINLPPRE.NCOADIFF               = MINLPBND.NCOADIFF               = MINLPBND.FSA;
-  MINLPPRE.DISPLEVEL              = MINLPBND.DISPLEVEL              = 1;
-  MINLPPRE.MIPSLV.PRESOLVE        = MINLPBND.MIPSLV.PRESOLVE        = -1;
-  MINLPBND.MIPSLV.LPWARMSTART                                       = 1;
-  MINLPPRE.MIPSLV.LPWARMSTART                                       = 2;
-  MINLPPRE.MIPSLV.MIPRELGAP       = MINLPBND.MIPSLV.MIPRELGAP       = 1e-3;
-  MINLPPRE.MIPSLV.MIPABSGAP       = MINLPBND.MIPSLV.MIPABSGAP       = 1e-5;
-  MINLPPRE.MIPSLV.FUNCNONLINEAR   = MINLPBND.MIPSLV.FUNCNONLINEAR   = 1;
-  MINLPPRE.MIPSLV.FUNCMAXVAL      = MINLPBND.MIPSLV.FUNCMAXVAL      = 1e6;
-  MINLPPRE.MIPSLV.PWLRELGAP       = MINLPBND.MIPSLV.PWLRELGAP       = 1e-5;
-  MINLPPRE.MIPSLV.OBBT            = MINLPBND.MIPSLV.OBBT            = -1;
-  MINLPPRE.MIPSLV.HEURISTICS      = MINLPBND.MIPSLV.HEURISTICS      = 5e-2;
-  MINLPPRE.MIPSLV.MIPFOCUS        = MINLPBND.MIPSLV.MIPFOCUS        = 0;
-  MINLPPRE.MIPSLV.QCPEQFACTOR     = MINLPBND.MIPSLV.QCPEQFACTOR     = 1;
-  MINLPPRE.MIPSLV.NUMERICFOCUS    = MINLPBND.MIPSLV.NUMERICFOCUS    = 0;
-  MINLPPRE.MIPSLV.SCALEFLAG       = MINLPBND.MIPSLV.SCALEFLAG       = -1;
-  MINLPPRE.MIPSLV.DISPLEVEL                                         = 0;
-  MINLPBND.MIPSLV.DISPLEVEL                                         = 1;
-  MINLPPRE.MIPSLV.OUTPUTFILE      = MINLPBND.MIPSLV.OUTPUTFILE      = "";
-  MINLPPRE.MIPSLV.THREADS         = MINLPBND.MIPSLV.THREADS         = 0;
+  std::lock_guard<std::mutex> lk( _workerctx_mtx );
+  _workerctx_live.push_back( wctx );
+}
 
+template <typename T>
+inline void
+MINLGO<T>::_unregister_worker_context
+( WorkerContext* wctx )
+{
+  std::lock_guard<std::mutex> lk( _workerctx_mtx );
+  auto it = std::find( _workerctx_live.begin(), _workerctx_live.end(), wctx );
+  if( it != _workerctx_live.end() ) _workerctx_live.erase( it );
+}
+
+template <typename T>
+inline void
+MINLGO<T>::_add_walltime_slvloc
+( std::chrono::microseconds const& dt )
+{
+  std::lock_guard<std::mutex> lk( _stats_mtx );
+  stats.walltime_slvloc += dt;
+}
+
+template <typename T>
+inline void
+MINLGO<T>::_add_walltime_slvrel
+( std::chrono::microseconds const& dt )
+{
+  std::lock_guard<std::mutex> lk( _stats_mtx );
+  stats.walltime_slvrel += dt;
+}
+
+template <typename T>
+inline void
+MINLGO<T>::_sanitize_worker_local_solver
+( MINLPSLV<T>& minlpslv )
+{
+  // The worker copy is assumed to be a deep-copy of the already configured
+  // master local solver.  Only enforce thread-local runtime settings here.
+  minlpslv.options.DISPLEVEL        = 0;
+  minlpslv.options.NLPSLV.DISPLEVEL = 0;
+  minlpslv.options.NLPSLV.MAXTHREAD = 1;
+  minlpslv.options.MIPSLV.DISPLEVEL = 0;
+  minlpslv.options.MIPSLV.THREADS   = 1;
+  minlpslv.options.SBBTHREADS       = 1;  // prevent worker from spawning its own sub-threads
+}
+
+template <typename T>
+inline void
+MINLGO<T>::_sanitize_worker_bounder
+( MINLPBND<T>& minlpbnd )
+{
+  // The worker copy is assumed to be a deep-copy of the already configured
+  // master relaxed bounder.  Only enforce thread-local runtime settings here.
+  minlpbnd.options.DISPLEVEL        = 0;
+  minlpbnd.options.MIPSLV.DISPLEVEL = 0;
+  minlpbnd.options.MIPSLV.THREADS   = 1;
+}
+
+template <typename T>
+inline void
+MINLGO<T>::_set_options_sbbslv
+()
+{
+  SBBSLV<T>::options.STOPPING_ABSTOL     = options.CVATOL;
+  SBBSLV<T>::options.STOPPING_RELTOL     = options.CVRTOL;
+  SBBSLV<T>::options.DISPLAY_LEVEL       = options.DISPLEVEL?2:0;
+  SBBSLV<T>::options.DISPLAY_INTERVAL    = options.SBBDISPFREQ;
+  SBBSLV<T>::options.MAX_NODES           = options.MAXITER;
+  SBBSLV<T>::options.MAX_WALLTIME        = options.TIMELIMIT - stats.to_time( stats.walltime_all + stats.walltime( _tstart ) );
+  SBBSLV<T>::options.MAX_THREADS         = options.SBBTHREADS;
+  SBBSLV<T>::options.PARALLEL_LAZY_PRUNE = options.SBBLAZYPRUNE;
+  SBBSLV<T>::options.BRANCHING_MIN_RELDIAM = options.SBBMINDIAM;
+
+  // Ipopt older than 3.14 cannot run MUMPS in several threads: one thread then
+#ifdef CANON__USE_IPOPT
+ #if !defined(IPOPT_VERSION_MAJOR) || !defined(IPOPT_VERSION_MINOR) || IPOPT_VERSION_MAJOR < 3 || ( IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR < 14 )
+  if( SBBSLV<T>::options.MAX_THREADS > 1
+   && options.MINLPSLV.NLPSLV.SOLVER == NLP::IPOPT
+   && NLPSLV_IPOPT::linear_solver( options.MINLPSLV.NLPSLV.IPOPT ) == NLPSLV_IPOPT::Options::MUMPS ){
+    SBBSLV<T>::options.MAX_THREADS = 1;
+    if( options.DISPLEVEL )
+      std::cout << "# WARNING: SBBTHREADS SET TO 1 -- IPOPT BEFORE 3.14 CANNOT RUN MUMPS IN SEVERAL THREADS" << std::endl;
+  }
+ #endif
+#endif
+}
+
+template <typename T>
+inline
+MINLGO<T>::Options::Options
+( int const STRATEGY )
+: _USROPT( "User-defined solver options" )
+{
+  _add_keys();
+  reset( STRATEGY );
+}
+
+template <typename T>
+inline
+MINLGO<T>::Options::Options
+( Options const& other )
+: _USROPT( "User-defined solver options" )
+{
+  // The keys hold the addresses of the options they set: declared anew, not copied
+  _add_keys();
+  *this = other;
+}
+
+template <typename T>
+inline void
+MINLGO<T>::Options::reset
+( int const STRATEGY_ )
+{
+
+  STRATEGY       = STRATEGY_;
+  GAMSEXPORT     = "";
+  PRESOLVE       = 1;
+  REDCUTS        = 0;
+  CORRINC        = 1;
+  INIINC         = 1;
+  CUTINC         = 0;
+  BKPTINC        = 0;
+  FEASTOL        = 1e-5;
+  CVATOL         = 1e-5;
+  CVRTOL         = 1e-3;
+  TIMELIMIT      = 72e2;
+  DISPLEVEL      = 1;
+  PRETIMELIMIT   = 72e2;
+  SBBTHREADS     = 1;
+  SBBLAZYPRUNE   = 1;
+  SBBDISPFREQ    = 5.;
+  SBBMINDIAM     = 1e-8;
+
+  switch( STRATEGY ){
+    default:
+    case NCVX:
+      REDUCE         = 0;
+      REFORM         = 2;
+      MAXITER        = 1;
+      break;
+    case PWREF:
+      REDUCE         = 0;
+      REFORM         = 2;
+      MAXITER        = 10;
+      BKPTINC        = 1;
+      break;
+    case FSBB:
+      REDUCE         = 0;
+      REFORM         = 0;
+      MAXITER        = 0;
+      break;
+    case RSBB:
+      REDUCE         = 2;
+      REFORM         = 0;
+      MAXITER        = 0;
+      break;
+  }
+
+  // Local solver: the common options of the NLP and MIP solvers, then those of each MIP solver
+  MINLPSLV.reset();
+  MINLPSLV.SBBTHREADS             = 1;  // local solver always runs serially
   MINLPSLV.MAXITER                = 10;
   MINLPSLV.CPMAX                  = 10;
-  MINLPSLV.CPTHRES                = 0.;
+  MINLPSLV.CPTHRES                = 0e0;
   MINLPSLV.MSLOC                  = 16;
   MINLPSLV.DISPLEVEL              = 1;
   MINLPSLV.NLPSLV.FEASTOL         = 1e-7;
+  MINLPSLV.NLPSLV.FEASREL         = 1e-7;
   MINLPSLV.NLPSLV.OPTIMTOL        = 1e-5;
   MINLPSLV.NLPSLV.MAXITER         = 200;
   MINLPSLV.NLPSLV.DISPLEVEL       = 0;
   MINLPSLV.NLPSLV.MAXTHREAD       = 0;
-  MINLPSLV.MIPSLV.PRESOLVE        = -1;
-  MINLPSLV.MIPSLV.LPWARMSTART     = 1;
   MINLPSLV.MIPSLV.MIPRELGAP       = 1e-3;
   MINLPSLV.MIPSLV.MIPABSGAP       = 1e-5;
-  MINLPSLV.MIPSLV.HEURISTICS      = 5e-2;
-  MINLPSLV.MIPSLV.MIPFOCUS        = 0;
-  MINLPSLV.MIPSLV.QCPEQFACTOR     = 1;
-  MINLPSLV.MIPSLV.NUMERICFOCUS    = 0;
-  MINLPSLV.MIPSLV.SCALEFLAG       = -1;
   MINLPSLV.MIPSLV.DISPLEVEL       = 0;
   MINLPSLV.MIPSLV.OUTPUTFILE      = "";
   MINLPSLV.MIPSLV.THREADS         = 0;
+#ifdef CANON__USE_GUROBI
+  MINLPSLV.MIPSLV.GUROBI.PRESOLVE     = -1;
+  MINLPSLV.MIPSLV.GUROBI.NUMERICFOCUS = 0;
+  MINLPSLV.MIPSLV.GUROBI.MIPFOCUS     = 0;
+  MINLPSLV.MIPSLV.GUROBI.LPWARMSTART  = 1;
+  MINLPSLV.MIPSLV.GUROBI.HEURISTICS   = 5e-2;
+  MINLPSLV.MIPSLV.GUROBI.QCPEQFACTOR  = 1;
+  MINLPSLV.MIPSLV.GUROBI.SCALEFLAG    = -1;
+#endif
+#ifdef CANON__USE_CPLEX
+  MINLPSLV.MIPSLV.CPLEX.PRESOLVE      = true;
+  MINLPSLV.MIPSLV.CPLEX.NUMERICFOCUS  = false;
+  MINLPSLV.MIPSLV.CPLEX.MIPFOCUS      = 0;
+#endif
 
+  // Bounders: the defaults of mc::MINLPBND for a complete search. Quadratic, nonlinear and
+  // disjunctive terms are retained for the MIP solver with NCVX; variables are eliminated with RSBB
+  bool const nonconvex = !( STRATEGY == PWREF || STRATEGY == FSBB || STRATEGY == RSBB );
+  MINLPBND.reset_search( false, STRATEGY == RSBB, nonconvex );
+  MINLPPRE.reset_search( true,  STRATEGY == RSBB );
+}
+
+template <typename T>
+inline void
+MINLGO<T>::Options::set_mip_solver
+( typename MIP::SOLVER_TYPE const slv )
+{
+  typedef MIPSLV<Interval> MIPREF; // MIP solver of the reformulations (SElim, SQuad, SRed)
+  MINLPBND.MIPSLV.SOLVER = MINLPPRE.MIPSLV.SOLVER = MINLPSLV.MIPSLV.SOLVER = slv;
+  for( auto* pOPT : { &MINLPBND, &MINLPPRE } )
+    pOPT->SELIM.MIPSLV.SOLVER = pOPT->SQUAD.MIPSLV.SOLVER = pOPT->SCQUAD.MIPSLV.SOLVER
+    = pOPT->SRED.MIPSLV.SOLVER = (MIPREF::SOLVER_TYPE)(int)slv;
+}
+
+template <typename T>
+inline void
+MINLGO<T>::Options::set_nlp_solver
+( typename NLP::SOLVER_TYPE const slv )
+{
+  MINLPSLV.NLPSLV.SOLVER = slv;
+}
+
+template <typename T>
+inline void
+MINLGO<T>::Options::_add_mip_keys
+( std::string const& pre, std::string const& where, typename MIP::Options& MIPOPT, MIPKeys& KEYS )
+{
+  auto key = [&]( char const* name ){ return pre + name; };
+  auto txt = [&]( char const* what ){ return std::string( what ) + " " + where; };
   _USROPT.add_options()
+    ( key("SOLVER").c_str(),        opt::value<std::string>(&KEYS.SOLVER),        txt("MIP solver (GUROBI, CPLEX, HIGHS)").c_str() )
+    ( key("SAFEBND").c_str(),       opt::value<int>(&KEYS.SAFEBND),               txt("safe bounds (0: as reported by MIP solver; 1: proven LP bounds, backed-off MIP bounds; 2: proven bounds only)").c_str() )
+    ( key("FEASTOL").c_str(),       opt::value<double>(&MIPOPT.FEASTOL),          txt("feasibility tolerance of MIP solver").c_str() )
+    ( key("OPTIMTOL").c_str(),      opt::value<double>(&MIPOPT.OPTIMTOL),         txt("optimality tolerance of MIP solver").c_str() )
+    ( key("RELGAP").c_str(),        opt::value<double>(&MIPOPT.MIPRELGAP),        txt("convergence relative tolerance of MIP solver").c_str() )
+    ( key("ABSGAP").c_str(),        opt::value<double>(&MIPOPT.MIPABSGAP),        txt("convergence absolute tolerance of MIP solver").c_str() )
+    ( key("DISPLEVEL").c_str(),     opt::value<int>(&MIPOPT.DISPLEVEL),           txt("display level of MIP solver").c_str() )
+    ( key("OUTPUTFILE").c_str(),    opt::value<std::string>(&MIPOPT.OUTPUTFILE),  txt("output file for MIP model").c_str() )
+    ( key("MAXTHREAD").c_str(),     opt::value<unsigned>(&MIPOPT.THREADS),        txt("number of threads used by MIP solver").c_str() )
+    ( key("PRESOLVE").c_str(),      opt::value<int>(&KEYS.PRESOLVE),              txt("presolve level in MIP solver (GUROBI: -1 to 2; CPLEX, HIGHS: 0 or 1)").c_str() )
+    ( key("WARMSTART").c_str(),     opt::value<int>(&KEYS.WARMSTART),             txt("use of warm start information for LP optimization").c_str() )
+    ( key("FOCUS").c_str(),         opt::value<int>(&KEYS.FOCUS),                 txt("control strategy between finding feasible solutions and proving optimality (GUROBI, CPLEX)").c_str() )
+    ( key("NUMERIC").c_str(),       opt::value<int>(&KEYS.NUMERIC),               txt("control of numerical issues by MIP solver (GUROBI: 0 to 3; CPLEX: 0 or 1)").c_str() )
+    ( key("OBBT").c_str(),          opt::value<int>(&KEYS.OBBT),                  txt("OBBT level in MIP solver (GUROBI)").c_str() )
+    ( key("HEURISTICS").c_str(),    opt::value<double>(&KEYS.HEURISTICS),         txt("fraction of time spent in MIP heuristics (GUROBI)").c_str() )
+    ( key("QCPEQFACTOR").c_str(),   opt::value<bool>(&KEYS.QCPEQFACTOR),          txt("control of redundant constraints to describe a factored out quadratic term (GUROBI)").c_str() )
+    ( key("SCALE").c_str(),         opt::value<int>(&KEYS.SCALE),                 txt("control of model scaling (GUROBI)").c_str() )
+    ( key("FUNCNONLINEAR").c_str(), opt::value<int>(&KEYS.FUNCNONLINEAR),         txt("static or dynamic piecewise-linear approximation of nonlinear univariate terms (GUROBI)").c_str() )
+    ( key("FUNCMAXVAL").c_str(),    opt::value<double>(&KEYS.FUNCMAXVAL),         txt("maximum allowed range in piecewise-linear approximation of nonlinear univariate terms (GUROBI)").c_str() )
+    ( key("PWLRELGAP").c_str(),     opt::value<double>(&KEYS.PWLRELGAP),          txt("maximum relative error tolerance in piecewise-linear approximation of nonlinear univariate terms (GUROBI)").c_str() )
+    ;
+}
+
+template <typename T>
+inline void
+MINLGO<T>::Options::_add_keys
+()
+{
+  _USROPT.add_options()
+    ( "STRATEGY",         opt::value<std::string>(&_STRATEGY),    "global search strategy (NCVX, PWREF, FSBB, RSBB): resets all options to the defaults of the strategy before the other keys are applied" )
+    ( "MIPSOLVER",        opt::value<std::string>(&_MIPSOLVER),   "MIP solver (GUROBI, CPLEX, HIGHS) in all the places a MIP solver is used, unless set otherwise by MINLPBND.MIPSOLVER, MINLPBND.PREMIPSOLVER or MINLPSLV.MIPSOLVER" )
+    ( "NLPSOLVER",        opt::value<std::string>(&_NLPSOLVER),   "NLP solver (SNOPT, IPOPT, SLSQP, TORCH) in all the places an NLP solver is used, unless set otherwise by MINLPSLV.NLPSOLVER" )
     ( "GAMSEXPORT",       opt::value<std::string>(&GAMSEXPORT),   "export GAMS model after preprocessing" )
     ( "PRESOLVE",         opt::value<int>(&PRESOLVE),             "level of preprocessing" )
+    ( "REDUCE",           opt::value<int>(&REDUCE),               "level of reduced-space elimination (0: none; 1 or 2: bound propagation and elimination; with strategies NCVX and PWREF the gap of a model with eliminated variables may not close)" )
     ( "REFORM",           opt::value<int>(&REFORM),               "level of reformulation" )
     ( "REDCUTS",          opt::value<int>(&REDCUTS),              "level of redundant polynomial cuts" )
     ( "CVATOL",           opt::value<double>(&CVATOL),            "convergence absolute tolerance" )
@@ -1594,10 +2329,14 @@ MINLGO<T,NLP,MIP>::Options::Options()
     ( "INIINC",           opt::value<bool>(&INIINC),              "initialize relaxation at current incumbent point" )
     ( "CUTINC",           opt::value<bool>(&CUTINC),              "add cut at current incumbent in relaxation" )
     ( "BKPTINC",          opt::value<bool>(&BKPTINC),             "add breakpoint at current incumbent in piecewise relaxation" )
-    ( "MAXITER",          opt::value<unsigned>(&MAXITER),         "maximal number of iterations" )
+    ( "MAXITER",          opt::value<unsigned>(&MAXITER),         "maximal number of refinement iterations" )
     ( "TIMELIMIT",        opt::value<double>(&TIMELIMIT),         "overall runtime limit" )
     ( "DISPLEVEL",        opt::value<int>(&DISPLEVEL),            "overall display level" )
     ( "PRETIMELIMIT",     opt::value<double>(&PRETIMELIMIT),      "runtime limit of preprocessing" )
+    ( "SBBTHREADS",       opt::value<unsigned>(&SBBTHREADS),      "number of asynchronous worker threads in SBBSLV" )
+    ( "SBBLAZYPRUNE",     opt::value<bool>(&SBBLAZYPRUNE),        "use lazy pruning in parallel SBBSLV" )
+    ( "SBBDISPLAYINTERVAL", opt::value<double>(&SBBDISPFREQ),     "wall-clock interval for SBBSLV progress display" )
+    ( "SBBMINDIAM",       opt::value<double>(&SBBMINDIAM),        "width of a continuous variable, relative to its range at the root, below which SBBSLV no longer branches on it" )
     ( "LOGFILE",          opt::value<std::string>(&_LOGFILENAME), "log file" )
 //
     ( "MINLPBND.PREOBBTLIN",       opt::value<unsigned>(&MINLPPRE.OBBTLIN),              "optimization-based bounds tighteneting approach during presolve" )
@@ -1606,25 +2345,15 @@ MINLGO<T,NLP,MIP>::Options::Options()
     ( "MINLPBND.PREOBBTTHRES",     opt::value<double>(&MINLPPRE.OBBTTHRES),              "threshold for optimization-based bounds tighteneting repeats during presolve" )
     ( "MINLPBND.PREOBBTBKOFF",     opt::value<double>(&MINLPPRE.OBBTBKOFF),              "backoff for optimization-based bounds tighteneting during presolve" )
     ( "MINLPBND.PREOBBTMIG",       opt::value<double>(&MINLPPRE.OBBTMIG),                "minimal variable range for optimization-based bounds tighteneting during presolve" )
-    ( "MINLPBND.PREMIPPRESOLVE",   opt::value<int>(&MINLPPRE.MIPSLV.PRESOLVE),           "presolve level in MIP solver during presolve" )
-    ( "MINLPBND.PREMIPWARMSTART",  opt::value<int>(&MINLPPRE.MIPSLV.LPWARMSTART),        "use of warm start information for LP optimization during presolve" )
-    ( "MINLPBND.PREMIPRELGAP",     opt::value<double>(&MINLPPRE.MIPSLV.MIPRELGAP),       "convergence relative tolerance of MIP solver during presolve" )
-    ( "MINLPBND.PREMIPABSGAP",     opt::value<double>(&MINLPPRE.MIPSLV.MIPABSGAP),       "convergence absolute tolerance of MIP solver during presolve" )
-    ( "MINLPBND.PREMIPOBBT",       opt::value<int>(&MINLPPRE.MIPSLV.OBBT),               "OBBT level in MIP solver during presolve" )
-    ( "MINLPBND.PREMIPHEURISTICS", opt::value<double>(&MINLPPRE.MIPSLV.HEURISTICS),      "fraction of time spent in MIP heuristics during presolve" )
-    ( "MINLPBND.PREMIPQCPEQFACTOR", opt::value<bool>(&MINLPPRE.MIPSLV.QCPEQFACTOR),      "control of redundant constraints to describe a factored out quadratic term added by MIP solver during presolve" )
-    ( "MINLPBND.PREMIPFOCUS",      opt::value<int>(&MINLPPRE.MIPSLV.MIPFOCUS),           "control strategy between finding feasible solutions and proving optimality during presolve" )
-    ( "MINLPBND.PREMIPNUMERIC",    opt::value<int>(&MINLPPRE.MIPSLV.NUMERICFOCUS),       "control of numerical issues by MIP solver during presolve" )
-    ( "MINLPBND.PREMIPSCALE",      opt::value<int>(&MINLPPRE.MIPSLV.SCALEFLAG),          "control of model scaling by MIP solver during presolve" )
-    ( "MINLPBND.PREMIPDISPLEVEL",  opt::value<int>(&MINLPPRE.MIPSLV.DISPLEVEL),          "display level of MIP solver during presolve" )
-    ( "MINLPBND.PREMIPOUTPUTFILE", opt::value<std::string>(&MINLPPRE.MIPSLV.OUTPUTFILE), "output file for MIP model during presolve" )
-    ( "MINLPBND.PREMIPMAXTHREAD",  opt::value<unsigned>(&MINLPPRE.MIPSLV.THREADS),       "number of threads used by MIP solver during presolve" )
 //
+    ( "MINLPBND.RELAXMETH",     opt::value<std::string>(&_RELAXMETH),                   "relaxation methods, separated by commas (DRL, DRLQ, SCDRL, SCQ)" )
     ( "MINLPBND.RETAINQUAD",    opt::value<bool>(&MINLPBND.POLIMG.ALLOW_QUAD),          "retain quadratic terms in MIP relaxation" )
     ( "MINLPBND.RETAINDISJ",    opt::value<bool>(&_MINLPBND_ALLOW_DISJ),                "retain disjunctive terms (abs,min,max) in MIP relaxation" )
     ( "MINLPBND.RETAINNLIN",    opt::value<unsigned>(&_MINLPBND_ALLOW_NLIN),            "retain nonlinear terms (sqrt,pow,exp,log,cos,sin,tan,tanh,...) in MIP relaxation" )
     ( "MINLPBND.BCHPRIM",       opt::value<unsigned>(&MINLPBND.BCHPRIM),                "Set higher branch priority to original variables" )
     ( "MINLPBND.OBBTLIN",       opt::value<unsigned>(&MINLPBND.OBBTLIN),                "optimization-based bounds tighteneting approach" )
+    ( "MINLPBND.BKPTDELTA",     opt::value<double>(&MINLPBND.BKPTDELTA),                "breakpoints around the relaxation point at +/- width/BKPTDELTA of its interval (0: at the point only)" )
+    ( "MINLPBND.BKPTVARS",      opt::value<int>(&MINLPBND.BKPTVARS),                    "variables given breakpoints (0: all image variables; 1: variables of the reformulated model; 2: original variables)" )
     ( "MINLPBND.OBBTCONT",      opt::value<bool>(&MINLPBND.OBBTCONT),                   "continuous relaxation for optimization-based bounds tighteneting" )
     ( "MINLPBND.OBBTMAX",       opt::value<unsigned>(&MINLPBND.OBBTMAX),                "maximal number of optimization-based bounds tighteneting iterations" )
     ( "MINLPBND.OBBTTHRES",     opt::value<double>(&MINLPBND.OBBTTHRES),                "threshold for optimization-based bounds tighteneting repeats" )
@@ -1632,61 +2361,52 @@ MINLGO<T,NLP,MIP>::Options::Options()
     ( "MINLPBND.OBBTMIG",       opt::value<double>(&MINLPBND.OBBTMIG),                  "minimal variable range for optimization-based bounds tighteneting" )
     ( "MINLPBND.CPMAX",         opt::value<unsigned>(&MINLPBND.CPMAX),                  "maximal number of constraint propagation iterations" )
     ( "MINLPBND.CPTHRES",       opt::value<double>(&MINLPBND.CPTHRES),                  "threshold for constraint propagation repeats" )
+    ( "MINLPBND.NCOCUTS",       opt::value<bool>(&MINLPBND.NCOCUTS),                    "add cuts from the necessary conditions of optimality" )
     ( "MINLPBND.MONORDER",      opt::value<int>(&MINLPBND.SQUAD.ORDER),                 "monomial processing order in sparse quadratic form" )
     ( "MINLPBND.MONOPTIM",      opt::value<unsigned>(&_MINLPBND_QUADOPTIM),             "monomial minimisation in sparse quadratic form" )
     ( "MINLPBND.REDQUADCUTS",   opt::value<bool>(&MINLPBND.SQUAD.REDUC),                "add redundant cuts within quadratisation" )
     ( "MINLPBND.PSDQUADCUTS",   opt::value<unsigned>(&MINLPBND.PSDQUADCUTS),            "add PSD cuts within quadratisation" )
+    ( "MINLPBND.DCQUADCUTS",    opt::value<bool>(&MINLPBND.DCQUADCUTS),                 "add cuts from the eigenvalue decomposition of the quadratic forms" )
+    ( "MINLPBND.DCQUADTOL",     opt::value<double>(&MINLPBND.DCQUADTOL),                "relative tolerance below which an eigenvalue is neglected in the cuts from the eigenvalue decomposition" )
+    ( "MINLPBND.DCQUADMAXRATIO", opt::value<double>(&MINLPBND.DCQUADMAXRATIO),          "maximal width of an eigen-term relative to its quadratic form for cuts from the eigenvalue decomposition" )
+    ( "MINLPBND.REDELIM",       opt::value<bool>(&MINLPBND.REDELIM),                    "linearize monomials exactly from the reduction constraints" )
+    ( "MINLPBND.REDDIVCHK",     opt::value<bool>(&MINLPBND.REDDIVCHK),                  "exclude the variables whose range contains zero from the dividers in the reduction constraints" )
+    ( "MINLPBND.ELIMGSBND",     opt::value<bool>(&MINLPBND.ELIMGSBND),                  "bound the eliminated variables and check invertibility with interval Gauss-Seidel: eliminate only where the inverse is unique over the variable ranges" )
+    ( "MINLPBND.ELIMLINPREF",   opt::value<bool>(&MINLPBND.ELIMLINPREF),                "prefer, among the eliminations of as many variables, the variables linear in the whole model and the linear constraints" )
     ( "MINLPBND.LINCTRSEP",     opt::value<bool>(&MINLPBND.LINCTRSEP),                  "separate linear constraints during relaxation" )
     ( "MINLPBND.AGGREGLQ",      opt::value<bool>(&MINLPBND.POLIMG.AGGREG_LQ),           "keep linear and quadratic expressions aggregated" )
     ( "MINLPBND.SANDWICHRTOL",  opt::value<double>(&MINLPBND.POLIMG.SANDWICH_RTOL),     "relative tolerance in outer-approximation of univariate terms" )
     ( "MINLPBND.SANDWICHMAX",   opt::value<unsigned>(&MINLPBND.POLIMG.SANDWICH_MAXCUT), "maximal number of cuts in outer-approximation of univariate terms" )
-    ( "MINLPBND.MIPPRESOLVE",   opt::value<int>(&MINLPBND.MIPSLV.PRESOLVE),             "presolve level in MIP solver" )
-    ( "MINLPBND.MIPRELGAP",     opt::value<double>(&MINLPBND.MIPSLV.MIPRELGAP),         "convergence relative tolerance of MIP solver" )
-    ( "MINLPBND.MIPABSGAP",     opt::value<double>(&MINLPBND.MIPSLV.MIPABSGAP),         "convergence absolute tolerance of MIP solver" )
-    ( "MINLPBND.MIPOBBT",       opt::value<int>(&MINLPBND.MIPSLV.OBBT),                 "OBBT level in MIP solver" )
-    ( "MINLPBND.MIPFUNCNONLINEAR", opt::value<int>(&MINLPBND.MIPSLV.FUNCNONLINEAR),     "static or dynamic piecewise-linear approximation of nonlinear univariate terms" )
-    ( "MINLPBND.MIPFUNCMAXVAL", opt::value<double>(&MINLPBND.MIPSLV.FUNCMAXVAL),        "maximum allowed range in piecewise-linear approximation of nonlinear univariate terms" )
-    ( "MINLPBND.MIPPWLRELGAP",  opt::value<double>(&MINLPBND.MIPSLV.PWLRELGAP),         "maximum relative error tolerance in piecewise-linear approximation of nonlinear univariate terms" )
-    ( "MINLPBND.MIPHEURISTICS", opt::value<double>(&MINLPBND.MIPSLV.HEURISTICS),        "fraction of time spent in MIP heuristics" )
-    ( "MINLPBND.MIPQCPEQFACTOR", opt::value<bool>(&MINLPBND.MIPSLV.QCPEQFACTOR),        "control of redundant constraints to describe a factored out quadratic term added by MIP solver" )
-    ( "MINLPBND.MIPFOCUS",      opt::value<int>(&MINLPBND.MIPSLV.MIPFOCUS),             "control strategy between finding feasible solutions and proving optimality by MIP solver" )
-    ( "MINLPBND.MIPNUMERIC",    opt::value<int>(&MINLPBND.MIPSLV.NUMERICFOCUS),         "control of numerical issues by MIP solver" )
-    ( "MINLPBND.MIPSCALE",      opt::value<int>(&MINLPBND.MIPSLV.SCALEFLAG),            "control of model scaling by MIP solver" )
-    ( "MINLPBND.MIPDISPLEVEL",  opt::value<int>(&MINLPBND.MIPSLV.DISPLEVEL),            "display level of MIP solver" )
-    ( "MINLPBND.MIPOUTPUTFILE", opt::value<std::string>(&MINLPBND.MIPSLV.OUTPUTFILE),   "output file for MIP model" )
-    ( "MINLPBND.MIPMAXTHREAD",  opt::value<unsigned>(&MINLPBND.MIPSLV.THREADS),         "set number of threads used by MIP solver" )
 //
     ( "MINLPSLV.MAXITER",       opt::value<unsigned>(&MINLPSLV.MAXITER),              "maximal number of iterations by local MINLP solver" )
     ( "MINLPSLV.CPMAX",         opt::value<unsigned>(&MINLPSLV.CPMAX),                "maximum rounds of constraint propagation by local MINLP solver" )
     ( "MINLPSLV.CPTHRES",       opt::value<double>(&MINLPSLV.CPTHRES),                "threshold for constraint propagation repeats by local MINLP solver" )
     ( "MINLPSLV.MSLOC",         opt::value<unsigned>(&MINLPSLV.MSLOC),                "multistart local search repeats by local MINLP solver" )
     ( "MINLPSLV.DISPLEVEL",     opt::value<int>(&MINLPSLV.DISPLEVEL),                 "display level of local MINLP solver" )
+    ( "MINLPSLV.NLPSOLVER",     opt::value<std::string>(&_NLPSOLVERSLV),              "local NLP solver (SNOPT, IPOPT, SLSQP, TORCH)" )
     ( "MINLPSLV.NLPFEASTOL",    opt::value<double>(&MINLPSLV.NLPSLV.FEASTOL),         "feasibility tolerance of local NLP solver" )
+    ( "MINLPSLV.NLPFEASREL",    opt::value<double>(&MINLPSLV.NLPSLV.FEASREL),         "relative feasibility tolerance, scaled by the size of the terms, with which a local solution is also accepted" )
     ( "MINLPSLV.NLPOPTIMTOL",   opt::value<double>(&MINLPSLV.NLPSLV.OPTIMTOL),        "optimality tolerance of local NLP solver" )
     ( "MINLPSLV.NLPMAXITER",    opt::value<int>(&MINLPSLV.NLPSLV.MAXITER),            "maximal number of iterations of local NLP solver" )
     ( "MINLPSLV.NLPDISPLEVEL",  opt::value<int>(&MINLPSLV.NLPSLV.DISPLEVEL),          "display level of local NLP solver" )
     ( "MINLPSLV.NLPMAXTHREAD",  opt::value<unsigned>(&MINLPSLV.NLPSLV.MAXTHREAD),     "set number of threads used by local NLP solver" )
-    ( "MINLPSLV.MIPPRESOLVE",   opt::value<int>(&MINLPSLV.MIPSLV.PRESOLVE),           "presolve level in MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPRELGAP",     opt::value<double>(&MINLPSLV.MIPSLV.MIPRELGAP),       "convergence relative tolerance of MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPABSGAP",     opt::value<double>(&MINLPSLV.MIPSLV.MIPABSGAP),       "convergence absolute tolerance of MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPHEURISTICS", opt::value<double>(&MINLPSLV.MIPSLV.HEURISTICS),      "fraction of time spent in MIP heuristics by local MINLP solver" )
-    ( "MINLPSLV.PREMIPQCPEQFACTOR", opt::value<bool>(&MINLPSLV.MIPSLV.QCPEQFACTOR),   "control of redundant constraints to describe a factored out quadratic term added by MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPFOCUS",      opt::value<int>(&MINLPSLV.MIPSLV.MIPFOCUS),           "control strategy between finding feasible solutions and proving optimality by MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPNUMERIC",    opt::value<int>(&MINLPSLV.MIPSLV.NUMERICFOCUS),       "control of numerical issues by MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPSCALE",      opt::value<int>(&MINLPSLV.MIPSLV.SCALEFLAG),          "control of model scaling by MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPDISPLEVEL",  opt::value<int>(&MINLPSLV.MIPSLV.DISPLEVEL),          "display level of MIP solver called by local MINLP solver" )
-    ( "MINLPSLV.MIPOUTPUTFILE", opt::value<std::string>(&MINLPSLV.MIPSLV.OUTPUTFILE), "output file for MIP model called by local MINLP solver" )
-    ( "MINLPSLV.MIPMAXTHREAD",  opt::value<unsigned>(&MINLPSLV.MIPSLV.THREADS),       "set number of threads used by MIP solver called by local MINLP solver" )
     ;
+
+  // Keys of the three MIP solvers: the same keys with three prefixes
+  _add_mip_keys( "MINLPBND.PREMIP", "during presolve",        MINLPPRE.MIPSLV, _KEYPRE );
+  _add_mip_keys( "MINLPBND.MIP",    "in relaxations",         MINLPBND.MIPSLV, _KEYBND );
+  _add_mip_keys( "MINLPSLV.MIP",    "in local MINLP solver",  MINLPSLV.MIPSLV, _KEYSLV );
 }
 
-template <typename T, typename NLP, typename MIP>
-inline typename MINLGO<T,NLP,MIP>::Options&
-MINLGO<T,NLP,MIP>::Options::operator=
+template <typename T>
+inline typename MINLGO<T>::Options&
+MINLGO<T>::Options::operator=
 ( Options const& other )
 {
+  STRATEGY         = other.STRATEGY;
   GAMSEXPORT       = other.GAMSEXPORT;
   PRESOLVE         = other.PRESOLVE;
+  REDUCE           = other.REDUCE;
   REFORM           = other.REFORM;
   REDCUTS          = other.REDCUTS;
   CORRINC          = other.CORRINC;
@@ -1700,31 +2420,76 @@ MINLGO<T,NLP,MIP>::Options::operator=
   TIMELIMIT        = other.TIMELIMIT;
   DISPLEVEL        = other.DISPLEVEL;
   PRETIMELIMIT     = other.PRETIMELIMIT;
+  SBBTHREADS       = other.SBBTHREADS;
+  SBBLAZYPRUNE     = other.SBBLAZYPRUNE;
+  SBBDISPFREQ      = other.SBBDISPFREQ;
+  SBBMINDIAM       = other.SBBMINDIAM;
   MINLPSLV         = other.MINLPSLV;
   MINLPBND         = other.MINLPBND;
-  MINLPPRE         = other.MINLPPRE;       
+  MINLPPRE         = other.MINLPPRE;
+  _LOGFILENAME     = other._LOGFILENAME;
   return *this;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::Options::read
-( std::string const& optionfilename, std::ofstream&logfile, std::ostream&os )
+MINLGO<T>::Options::_get_mip_solver
+( std::string const& name, typename MIP::SOLVER_TYPE& slv )
 {
-  if( !read( optionfilename, os ) ) return false;
+  for( int s = MIP::GUROBI; s <= MIP::HIGHS; ++s ){
+    if( _upper( name ) != MIP::name( (typename MIP::SOLVER_TYPE)s ) ) continue;
+    slv = (typename MIP::SOLVER_TYPE)s;
+    return true;
+  }
+  return false;
+}
 
-  if( _USRMAP.count( "LOGFILE" ) ){
+template <typename T>
+inline bool
+MINLGO<T>::Options::_get_nlp_solver
+( std::string const& name, typename NLP::SOLVER_TYPE& slv )
+{
+  for( int s = NLP::SNOPT; s <= NLP::TORCH; ++s ){
+    if( _upper( name ) != NLP::name( (typename NLP::SOLVER_TYPE)s ) ) continue;
+    slv = (typename NLP::SOLVER_TYPE)s;
+    return true;
+  }
+  return false;
+}
+
+template <typename T>
+inline int
+MINLGO<T>::Options::_get_strategy
+( opt::variables_map const& map, std::ostream& os )
+const
+{
+  if( !map.count( "STRATEGY" ) ) return -1;
+  std::string const strategy = _upper( map["STRATEGY"].as<std::string>() );
+  for( int s = NCVX; s <= RSBB; ++s )
+    if( strategy == name( s ) ) return s;
+  os << "# Error: unknown global search strategy " << strategy << std::endl;
+  return -2;
+}
+
+template <typename T>
+inline bool
+MINLGO<T>::Options::read
+( std::string const& optionfilename, std::ofstream& logfile, std::ostream& os,
+  opt::variables_map* over )
+{
+  if( !read( optionfilename, os, over ) ) return false;
+
+  if( !_LOGFILENAME.empty() ){
+    if( logfile.is_open() ) logfile.close();
     logfile.open( _LOGFILENAME, std::ofstream::out | std::ofstream::app );
-    MINLPBND.MIPSLV.LOGFILE = _LOGFILENAME;
-    MINLPSLV.NLPSLV.LOGFILE = _LOGFILENAME;
   }
   return true;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline bool
-MINLGO<T,NLP,MIP>::Options::read
-( std::string const& optionfilename, std::ostream&os )
+MINLGO<T>::Options::read
+( std::string const& optionfilename, std::ostream& os, opt::variables_map* over )
 {
   std::ifstream optionfile( optionfilename.c_str() );
   if( optionfile.fail() )
@@ -1733,32 +2498,176 @@ MINLGO<T,NLP,MIP>::Options::read
     return false;
   }
 
+  // A new map for every file: a map does not overwrite the values it already holds
+  opt::variables_map map;
   try{
-    opt::store( opt::parse_config_file<char>( optionfile, _USROPT ), _USRMAP );
-    opt::notify( _USRMAP );
+    opt::store( opt::parse_config_file<char>( optionfile, _USROPT ), map );
+
+    // Strategy first, since it resets the other options -- from over, else from the file
+    int strategy = over? _get_strategy( *over, os ): -1;
+    if( strategy == -1 ) strategy = _get_strategy( map, os );
+    if( strategy == -2 ) return false;
+    if( strategy >=  0 ) reset( strategy );
+
+    opt::notify( map );
+    if( !_set_keys( map, os ) ) return false;
+    if( !over ) return true;
+    opt::notify( *over );
+    return _set_keys( *over, os );
   }
-  catch( const opt::reading_file& e ){
+  catch( opt::error const& e ){
     os << "# Error: " << e.what() << std::endl;
     return false;
   }
-  catch( const opt::required_option& e ){
+}
+
+template <typename T>
+inline bool
+MINLGO<T>::Options::set
+( opt::variables_map& map, std::ostream& os )
+{
+  try{
+    int const strategy = _get_strategy( map, os );
+    if( strategy == -2 ) return false;
+    if( strategy >=  0 ) reset( strategy );
+    opt::notify( map );
+    return _set_keys( map, os );
+  }
+  catch( opt::error const& e ){
     os << "# Error: " << e.what() << std::endl;
+    return false;
+  }
+}
+
+template <typename T>
+inline bool
+MINLGO<T>::Options::_set_mip_keys
+( std::string const& pre, opt::variables_map const& map, typename MIP::Options& MIPOPT,
+  MIPKeys const& KEYS, std::ostream& os )
+{
+  auto has = [&]( char const* name ){ return map.count( pre + name ) > 0; };
+
+  if( has("SOLVER") && !_get_mip_solver( KEYS.SOLVER, MIPOPT.SOLVER ) ){
+    os << "# Error: unknown MIP solver " << KEYS.SOLVER << " for key " << pre << "SOLVER" << std::endl;
+    return false;
+  }
+  if( has("SAFEBND") ){
+    if( KEYS.SAFEBND < MIP::NOSAFE || KEYS.SAFEBND > MIP::SAFEALL ){
+      os << "# Error: invalid value " << KEYS.SAFEBND << " for key " << pre << "SAFEBND" << std::endl;
+      return false;
+    }
+    MIPOPT.SAFEBND = (typename MIP::SAFE_TYPE)KEYS.SAFEBND;
+  }
+
+  // Options of each solver compiled in: a key is ignored by a solver without the option
+#ifdef CANON__USE_GUROBI
+  if( has("PRESOLVE")      ) MIPOPT.GUROBI.PRESOLVE      = KEYS.PRESOLVE;
+  if( has("WARMSTART")     ) MIPOPT.GUROBI.LPWARMSTART   = KEYS.WARMSTART;
+  if( has("FOCUS")         ) MIPOPT.GUROBI.MIPFOCUS      = KEYS.FOCUS;
+  if( has("NUMERIC")       ) MIPOPT.GUROBI.NUMERICFOCUS  = KEYS.NUMERIC;
+  if( has("OBBT")          ) MIPOPT.GUROBI.OBBT          = KEYS.OBBT;
+  if( has("HEURISTICS")    ) MIPOPT.GUROBI.HEURISTICS    = KEYS.HEURISTICS;
+  if( has("QCPEQFACTOR")   ) MIPOPT.GUROBI.QCPEQFACTOR   = KEYS.QCPEQFACTOR;
+  if( has("SCALE")         ) MIPOPT.GUROBI.SCALEFLAG     = KEYS.SCALE;
+  if( has("FUNCNONLINEAR") ) MIPOPT.GUROBI.FUNCNONLINEAR = KEYS.FUNCNONLINEAR;
+  if( has("FUNCMAXVAL")    ) MIPOPT.GUROBI.FUNCMAXVAL    = KEYS.FUNCMAXVAL;
+  if( has("PWLRELGAP")     ) MIPOPT.GUROBI.PWLRELGAP     = KEYS.PWLRELGAP;
+#endif
+#ifdef CANON__USE_CPLEX
+  if( has("PRESOLVE")      ) MIPOPT.CPLEX.PRESOLVE       = ( KEYS.PRESOLVE != 0 );
+  if( has("WARMSTART")     ) MIPOPT.CPLEX.LPWARMSTART    = KEYS.WARMSTART;
+  if( has("FOCUS")         ) MIPOPT.CPLEX.MIPFOCUS       = KEYS.FOCUS;
+  if( has("NUMERIC")       ) MIPOPT.CPLEX.NUMERICFOCUS   = ( KEYS.NUMERIC != 0 );
+#endif
+#ifdef CANON__USE_HIGHS
+  if( has("PRESOLVE")      ) MIPOPT.HIGHS.PRESOLVE       = ( KEYS.PRESOLVE != 0 );
+  if( has("WARMSTART")     ) MIPOPT.HIGHS.LPWARMSTART    = ( KEYS.WARMSTART != 0 );
+#endif
+  return true;
+}
+
+template <typename T>
+inline bool
+MINLGO<T>::Options::_set_keys
+( opt::variables_map const& map, std::ostream& os )
+{
+  // MIP solver in all places first, then in each place
+  if( map.count( "MIPSOLVER" ) ){
+    typename MIP::SOLVER_TYPE slv;
+    if( !_get_mip_solver( _MIPSOLVER, slv ) ){
+      os << "# Error: unknown MIP solver " << _MIPSOLVER << " for key MIPSOLVER" << std::endl;
+      return false;
+    }
+    set_mip_solver( slv );
+  }
+  if( !_set_mip_keys( "MINLPBND.PREMIP", map, MINLPPRE.MIPSLV, _KEYPRE, os )
+   || !_set_mip_keys( "MINLPBND.MIP",    map, MINLPBND.MIPSLV, _KEYBND, os )
+   || !_set_mip_keys( "MINLPSLV.MIP",    map, MINLPSLV.MIPSLV, _KEYSLV, os ) )
+    return false;
+
+  // NLP solver in all places first, then in the local search
+  if( map.count( "NLPSOLVER" ) ){
+    typename NLP::SOLVER_TYPE slv;
+    if( !_get_nlp_solver( _NLPSOLVER, slv ) ){
+      os << "# Error: unknown NLP solver " << _NLPSOLVER << " for key NLPSOLVER" << std::endl;
+      return false;
+    }
+    set_nlp_solver( slv );
+  }
+  if( map.count( "MINLPSLV.NLPSOLVER" ) && !_get_nlp_solver( _NLPSOLVERSLV, MINLPSLV.NLPSLV.SOLVER ) ){
+    os << "# Error: unknown NLP solver " << _NLPSOLVERSLV << " for key MINLPSLV.NLPSOLVER" << std::endl;
     return false;
   }
 
-  if( _USRMAP.count( "REDCUTS" ) ){
+  // Log file of the solvers that have one
+  if( map.count( "LOGFILE" ) ){
+#ifdef CANON__USE_GUROBI
+    MINLPBND.MIPSLV.GUROBI.LOGFILE = _LOGFILENAME;
+#endif
+#ifdef CANON__USE_CPLEX
+    MINLPBND.MIPSLV.CPLEX.LOGFILE  = _LOGFILENAME;
+#endif
+#ifdef CANON__USE_SNOPT
+    MINLPSLV.NLPSLV.SNOPT.LOGFILE  = _LOGFILENAME;
+#endif
+  }
+
+  if( map.count( "REDCUTS" ) ){
     MINLPBND.SRED.ORDER = (REDCUTS>=0? REDCUTS: -REDCUTS);
     MINLPBND.SRED.NODIV = (REDCUTS>=0? 1: 0 );
   }
 
-  if( _USRMAP.count( "MINLPBND.RETAINDISJ" ) )
+  if( map.count( "MINLPBND.BKPTVARS" ) && ( MINLPBND.BKPTVARS < MINLPBND.ALLVARS || MINLPBND.BKPTVARS > MINLPBND.ORIGVARS ) ){
+    os << "# Error: invalid value " << MINLPBND.BKPTVARS << " for key MINLPBND.BKPTVARS" << std::endl;
+    return false;
+  }
+
+  if( map.count( "MINLPBND.RELAXMETH" ) ){
+    MINLPBND.RELAXMETH.clear();
+    std::istringstream is( _RELAXMETH );
+    for( std::string meth; std::getline( is, meth, ',' ); ){
+      meth.erase( std::remove_if( meth.begin(), meth.end(), []( unsigned char c ){ return std::isspace( c ); } ), meth.end() );
+      meth = _upper( meth );
+      if(      meth == "DRL"   ) MINLPBND.RELAXMETH.insert( MINLPBND.DRL );
+      else if( meth == "DRLQ"  ) MINLPBND.RELAXMETH.insert( MINLPBND.DRLQ );
+      else if( meth == "SCDRL" ) MINLPBND.RELAXMETH.insert( MINLPBND.SCDRL );
+      else if( meth == "SCQ"   ) MINLPBND.RELAXMETH.insert( MINLPBND.SCQ );
+      else if( !meth.empty() ){
+        os << "# Error: unknown relaxation method " << meth << " for key MINLPBND.RELAXMETH" << std::endl;
+        return false;
+      }
+    }
+  }
+
+  if( map.count( "MINLPBND.RETAINDISJ" ) ){
     MINLPBND.POLIMG.ALLOW_DISJ.clear();
     switch( _MINLPBND_ALLOW_DISJ ){
       case 1: MINLPBND.POLIMG.ALLOW_DISJ.insert( {FFOp::FABS, FFOp::FSTEP, FFOp::MINF, FFOp::MAXF} ); // no break
       default: break;
     }
+  }
 
-  if( _USRMAP.count( "MINLPBND.RETAINNLIN" ) )
+  if( map.count( "MINLPBND.RETAINNLIN" ) ){
     MINLPBND.POLIMG.ALLOW_NLIN.clear();
     switch( _MINLPBND_ALLOW_NLIN ){
       case 2: MINLPBND.POLIMG.ALLOW_NLIN.insert( {FFOp::FABS, FFOp::FSTEP, FFOp::MINF, FFOp::MAXF} ); // no break
@@ -1767,33 +2676,43 @@ MINLGO<T,NLP,MIP>::Options::read
                                                   FFOp::TANH} ); // no break
       default: break;
     }
+  }
 
-  if( _USRMAP.count( "MINLPBND.MONOPTIM" ) )
+  if( map.count( "MINLPBND.MONOPTIM" ) )
     switch( _MINLPBND_QUADOPTIM ){
       case 2:  MINLPBND.QUADOPTIM = 1; MINLPBND.SQUAD.MIPFIXEDBASIS = 0; break;
       case 1:  MINLPBND.QUADOPTIM = 1; MINLPBND.SQUAD.MIPFIXEDBASIS = 1; break;
       default: MINLPBND.QUADOPTIM = 0; break;
     }
 
-  if( _USRMAP.count( "MINLPBND.CPMAX"        ) ) MINLPPRE.CPMAX                  = MINLPBND.CPMAX;
-  if( _USRMAP.count( "MINLPBND.CPTHRES"      ) ) MINLPPRE.CPTHRES                = MINLPBND.CPTHRES;
-  if( _USRMAP.count( "MINLPBND.MONORDER"     ) ) MINLPPRE.SQUAD.ORDER            = MINLPBND.SQUAD.ORDER;
-  if( _USRMAP.count( "MINLPBND.MONOPTIM"     ) ) MINLPPRE.QUADOPTIM              = MINLPBND.QUADOPTIM;
-  if( _USRMAP.count( "MINLPBND.LINCTRSEP"    ) ) MINLPPRE.LINCTRSEP              = MINLPBND.LINCTRSEP;
-  if( _USRMAP.count( "MINLPBND.AGGREGLQ"     ) ) MINLPPRE.POLIMG.AGGREG_LQ       = MINLPBND.POLIMG.AGGREG_LQ;
-  if( _USRMAP.count( "MINLPBND.SANDWICHRTOL" ) ) MINLPPRE.POLIMG.SANDWICH_RTOL   = MINLPBND.POLIMG.SANDWICH_RTOL;
-  if( _USRMAP.count( "MINLPBND.SANDWICHMAX"  ) ) MINLPPRE.POLIMG.SANDWICH_MAXCUT = MINLPBND.POLIMG.SANDWICH_MAXCUT;
+  // Keys of the bounder that also apply during presolve
+  if( map.count( "MINLPBND.CPMAX"        ) ) MINLPPRE.CPMAX                  = MINLPBND.CPMAX;
+  if( map.count( "MINLPBND.CPTHRES"      ) ) MINLPPRE.CPTHRES                = MINLPBND.CPTHRES;
+  if( map.count( "MINLPBND.NCOCUTS"      ) ) MINLPPRE.NCOCUTS                = MINLPBND.NCOCUTS;
+  if( map.count( "MINLPBND.MONORDER"     ) ) MINLPPRE.SQUAD.ORDER            = MINLPBND.SQUAD.ORDER;
+  if( map.count( "MINLPBND.MONOPTIM"     ) ) MINLPPRE.QUADOPTIM              = MINLPBND.QUADOPTIM;
+  if( map.count( "MINLPBND.LINCTRSEP"    ) ) MINLPPRE.LINCTRSEP              = MINLPBND.LINCTRSEP;
+  if( map.count( "MINLPBND.AGGREGLQ"     ) ) MINLPPRE.POLIMG.AGGREG_LQ       = MINLPBND.POLIMG.AGGREG_LQ;
+  if( map.count( "MINLPBND.SANDWICHRTOL" ) ) MINLPPRE.POLIMG.SANDWICH_RTOL   = MINLPBND.POLIMG.SANDWICH_RTOL;
+  if( map.count( "MINLPBND.SANDWICHMAX"  ) ) MINLPPRE.POLIMG.SANDWICH_MAXCUT = MINLPBND.POLIMG.SANDWICH_MAXCUT;
 
   return true;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline void
-MINLGO<T,NLP,MIP>::Options::display
+MINLGO<T>::Options::display
 ( std::ostream&os ) const
 {
   // Display MINLGO Options
   os << std::left;
+  os << std::setw(60) << "  GLOBAL SEARCH STRATEGY"
+     << name( STRATEGY ) << std::endl;
+  os << std::setw(60) << "  MIP SOLVER (RELAXATIONS / PRESOLVE / LOCAL SEARCH)"
+     << MIP::name( MINLPBND.MIPSLV.SOLVER ) << " / " << MIP::name( MINLPPRE.MIPSLV.SOLVER )
+     << " / " << MIP::name( MINLPSLV.MIPSLV.SOLVER ) << std::endl;
+  os << std::setw(60) << "  NLP SOLVER (LOCAL SEARCH)"
+     << NLP::name( MINLPSLV.NLPSLV.SOLVER ) << std::endl;
   os << std::setw(60) << "  GAMS MODEL EXPORT FILE"
      << (GAMSEXPORT.empty()? "-": GAMSEXPORT) << std::endl;
   os << std::setw(60) << "  CONVERGENCE ABSOLUTE TOLERANCE"
@@ -1812,6 +2731,8 @@ MINLGO<T,NLP,MIP>::Options::display
   os << std::setw(60) << "  PRESOLVE TIME LIMIT (SEC)"
      << std::scientific << std::setprecision(1)
      << PRETIMELIMIT << std::endl;
+  os << std::setw(60) << "  REDUCTION LEVEL"
+     << REDUCE << std::endl;
   os << std::setw(60) << "  REFORMULATION LEVEL"
      << REFORM << std::endl;
   os << std::setw(60) << "  REDUNDANT CUTS"
@@ -1827,12 +2748,22 @@ MINLGO<T,NLP,MIP>::Options::display
   os << std::setw(60) << "  TIME LIMIT (SEC)"
      << std::scientific << std::setprecision(1)
      << TIMELIMIT << std::endl;
+  os << std::setw(60) << "  SBBSLV WORKER THREADS"
+     << SBBTHREADS << std::endl;
+  os << std::setw(60) << "  SBBSLV LAZY PRUNING"
+     << (SBBLAZYPRUNE?'Y':'N') << std::endl;
+  os << std::setw(60) << "  SBBSLV DISPLAY INTERVAL (SEC)"
+     << std::scientific << std::setprecision(1)
+     << SBBDISPFREQ << std::endl;
+  os << std::setw(60) << "  SBBSLV MINIMUM RELATIVE WIDTH OF A BRANCHING VARIABLE"
+     << std::scientific << std::setprecision(1)
+     << SBBMINDIAM << std::endl;
 }
 
-template <typename T, typename NLP, typename MIP>
+template <typename T>
 inline std::ostream&
 operator <<
-( std::ostream & os, MINLGO<T,NLP,MIP> const& MINLP )
+( std::ostream & os, MINLGO<T> const& MINLP )
 {
   os << std::right << std::endl
      << std::setfill('_') << std::setw(72) << " " << std::endl << std::endl << std::setfill(' ')

@@ -66,7 +66,7 @@ int main()
   //unsigned nred;
   //MINLP.reduce_bounds( nred );
   switch( MINLP.relax_model() ){
-    case mc::MIPSLV_GUROBI<I>::OPTIMAL:
+    case mc::MINLPBND<I>::MIP::OPTIMAL:
       std::cout << std::endl
                 <<"MINLP relaxation bound: " << MINLP.relax_solver()->get_objective() << std::endl;
       //for( unsigned i=0; i<NP; i++ ) 
@@ -81,12 +81,12 @@ int main()
   // Solving for a MIP relaxation using Chebyshev models and polyhedral relaxations
   MINLP.options.RELAXMETH           = { MINLP.options.SCDRL };
   MINLP.options.LINCTRSEP           = 1;
-  MINLP.options.CMODPROP            = 4;
+  MINLP.options.SCMODPROP           = 4;
   MINLP.options.MIPSLV.OUTPUTFILE   = "test_MINLPBND3.lp";
 
   MINLP.setup();
   switch( MINLP.relax_model() ){
-    case mc::MIPSLV_GUROBI<I>::OPTIMAL:
+    case mc::MINLPBND<I>::MIP::OPTIMAL:
       std::cout << std::endl
                 <<"MINLP relaxation bound: " << MINLP.relax_solver()->get_objective() << std::endl;
       for( unsigned i=0; i<NP; i++ ) 
@@ -106,12 +106,14 @@ int main()
   MINLP.options.POLIMG.ALLOW_QUAD   = 1;
   MINLP.options.POLIMG.ALLOW_NLIN   = {};
   MINLP.options.POLIMG.ALLOW_DISJ   = {};
-  MINLP.options.MIPSLV.PWLRELGAP    = 1e-6;
-  MINLP.options.MIPSLV.FUNCMAXVAL   = 1e12;
+#ifdef CANON__USE_GUROBI
+  MINLP.options.MIPSLV.GUROBI.PWLRELGAP  = 1e-6;
+  MINLP.options.MIPSLV.GUROBI.FUNCMAXVAL = 1e12;
+#endif
   MINLP.options.MIPSLV.OUTPUTFILE   = "test_MINLPBND4.lp";
   MINLP.options.QUADOPTIM           = 1;
   MINLP.options.SQUAD.MIPFIXEDBASIS = 0;
-  MINLP.options.SQUAD.MIPDISPLEVEL  = 1;
+  MINLP.options.SQUAD.MIPSLV.DISPLEVEL = 1;
 
   MINLP.setup();
   MINLP.propagate_bounds();
@@ -121,7 +123,7 @@ int main()
   MINLP.export_model( "test_MINLPBND.gms" );
 
   switch( MINLP.relax_model() ){
-    case mc::MIPSLV_GUROBI<I>::OPTIMAL:
+    case mc::MINLPBND<I>::MIP::OPTIMAL:
       std::cout << std::endl << std::scientific << std::setprecision(5)
                 <<"MINLP relaxation bound: " << MINLP.relax_solver()->get_objective() << std::endl;
       //for( unsigned i=0; i<NP; i++ ) 

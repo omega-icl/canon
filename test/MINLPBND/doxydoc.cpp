@@ -19,9 +19,6 @@
  #endif
 #endif
 
-#undef MC__MINLPREF_DEBUG_EXPORT
-#undef MC__SELIM_DEBUG_PROCESS
-#undef MC__SQUAD_DEBUG_MIP
 #include "minlpref.hpp"
 
 int main()
@@ -48,10 +45,10 @@ int main()
 
   // Formulate reduced-space model and export to GAMS
   MINLP.options.NCOCUTS             = 0;
-  MINLP.options.INVBNDGS            = 1;
-  MINLP.options.INVKEEPLIN          = 0;
-  MINLP.options.SELIM.MIPDISPLEVEL  = 1;
-  MINLP.options.SELIM.MIPTIMELIMIT  = 10;
+  MINLP.options.ELIMGSBND           = 1;
+  MINLP.options.ELIMLINCTR          = 1;
+  MINLP.options.SELIM.MIPSLV.DISPLEVEL = 1;
+  MINLP.options.SELIM.MIPSLV.TIMELIMIT = 10;
   MINLP.options.SELIM.ELIMLIN       = 1;
   MINLP.options.SELIM.ELIMMLIN      = 1;
   MINLP.options.SELIM.ELIMNLIN      = {}; //{mc::FFInv::Options::IPOW,mc::FFInv::Options::LOG,mc::FFInv::Options::INV};

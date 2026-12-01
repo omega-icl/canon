@@ -22,7 +22,7 @@
 #endif
 
 #include "minlpref.hpp"
-#include "nlpslv_snopt.hpp"
+#include "nlpslv.hpp"
 
 int main()
 {
@@ -220,12 +220,12 @@ int main()
   MINLP.export_model( "CS_Xmin_original.gms" );
 
 #ifdef CHECK_REFORMULATION
-  mc::NLPSLV_SNOPT NLP;
+  mc::NLPSLV NLP;
   NLP.options.DISPLEVEL = 0;
   NLP.options.MAXITER   = 100;
   NLP.options.FEASTOL   = 1e-8;
   NLP.options.OPTIMTOL  = 1e-8;
-  NLP.options.GRADMETH  = mc::NLPSLV_SNOPT<>::Options::FAD;
+  NLP.options.GRADMETH  = mc::NLPSLV::Options::FAD;
   NLP.options.GRADCHECK = false;
   NLP.options.MAXTHREAD = 0;
   NLP.read( "CS_Xmin_original.gms" );//, true );
@@ -255,14 +255,14 @@ int main()
   MINLP.setup();
   MINLP.propagate_bounds();
 
-  MINLP.options.INVBNDGS            = 1;
-  MINLP.options.INVKEEPLIN          = 1;
+  MINLP.options.ELIMGSBND           = 1;
+  MINLP.options.ELIMLINCTR          = 0; // was INVKEEPLIN = 1
   MINLP.options.AEBND.DISPLEVEL     = 1;
-  MINLP.options.SELIM.MIPDISPLEVEL  = 0;
-  MINLP.options.SELIM.ELIMMLIN      = 0;
-  MINLP.options.SELIM.ELIMNLIN      = {};
+  MINLP.options.SELIM.MIPSLV.DISPLEVEL = 0;
   MINLP.options.SELIM.MULTMAX       = 3;
-  MINLP.eliminate_invertible_constraints( true );  
+  // One search with the multilinear and nonlinear inverses allowed. This was two searches, the first with
+  // ELIMMLIN = 0 and ELIMNLIN = {}: an elimination now leaves the functions in a single external operation,
+  // in which a second search finds nothing to invert
   MINLP.options.SELIM.ELIMMLIN      = 1;
   MINLP.options.SELIM.ELIMNLIN      = {mc::FFInv::Options::INV,mc::FFInv::Options::SQRT,mc::FFInv::Options::EXP,
                                        mc::FFInv::Options::LOG,mc::FFInv::Options::RPOW};

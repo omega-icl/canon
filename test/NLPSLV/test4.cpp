@@ -1,19 +1,21 @@
-#define  USE_ARMADILLO
-
 #include <fstream>
 #include <iomanip>
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
   #include <armadillo>
 #else
   #include "mclapack.hpp"
 #endif
 
 #include "interval.hpp"
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   #include "nlpslv_snopt.hpp"
-#elif  MC__USE_IPOPT
+#elif  CANON__USE_IPOPT
   #include "nlpslv_ipopt.hpp"
+#endif
+
+#if !defined(CANON__USE_SNOPT) && !defined(CANON__USE_IPOPT)
+  #error "Define at least one of CANON__USE_SNOPT / CANON__USE_IPOPT"
 #endif
 
 ////////////////////////////////////////////////////////////////////////
@@ -25,7 +27,7 @@ namespace mc
 struct FFDOptBase
 {
   // Vector of atom matrices
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
   static std::vector< arma::mat > M;
 #else
   static std::vector< CPPL::dsymatrix > M;
@@ -35,7 +37,7 @@ struct FFDOptBase
   static unsigned read
     ( unsigned const dim, std::string filename, bool const disp=false )
     {
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
       arma::mat Mi( dim, dim, arma::fill::none );
 #else
       CPPL::dsymatrix Mi( dim );
@@ -71,7 +73,7 @@ struct FFDOptBase
     }
 };
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
 inline std::vector< arma::mat > FFDOptBase::M;
 #else
 inline std::vector< CPPL::dsymatrix > FFDOptBase::M;
@@ -108,8 +110,8 @@ public:
         return eval( nRes, static_cast<FFDep*>(vRes), nVar, static_cast<FFDep const*>(vVar), mVar );
       else if( idU == typeid( double ) )
         return eval( nRes, static_cast<double*>(vRes), nVar, static_cast<double const*>(vVar), mVar );
-      else if( idU == typeid( fadbad::F<double> ) )
-        return eval( nRes, static_cast<fadbad::F<double>*>(vRes), nVar, static_cast<fadbad::F<double> const*>(vVar), mVar );
+      else if( idU == typeid( FADType<double> ) )
+        return eval( nRes, static_cast<FADType<double>*>(vRes), nVar, static_cast<FADType<double> const*>(vVar), mVar );
 
       throw std::runtime_error( "FFDOpt::feval ** No evaluation method for type"+std::string(idU.name())+"\n" );
     }
@@ -121,7 +123,7 @@ public:
       std::cout << "FFDOpt::eval: double\n"; 
       assert( nRes == 1 && nVar == M.size() && M.begin() != M.end() );
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
       arma::mat Mmat;
 #else
       CPPL::dsymatrix Mmat( M[0].n );
@@ -132,7 +134,7 @@ public:
         else     Mmat += vVar[i] * M[i];
       //std::cout << Mmat;
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
       if( !arma::log_det_sympd( vRes[0], Mmat ) )
         throw FFBase::Exceptions( FFBase::Exceptions::EXTERN );
 #else
@@ -164,7 +166,7 @@ public:
     }
 
   void eval
-    ( unsigned const nRes, fadbad::F<double>* vRes, unsigned const nVar, fadbad::F<double> const* vVar,
+    ( unsigned const nRes, FADType<double>* vRes, unsigned const nVar, FADType<double> const* vVar,
       unsigned const* mVar )
     const;
 
@@ -233,7 +235,7 @@ public:
       std::cout << "FFDOptGrad::eval: double\n"; 
       assert( nRes == nVar && nVar == M.size() && M.begin() != M.end() );
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
       arma::mat Mmat;
 #else
       CPPL::dsymatrix Mmat( M[0].n );
@@ -244,7 +246,7 @@ public:
         else     Mmat += vVar[i] * M[i];
       //std::cout << Mmat;
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
       arma::mat Lmat, Ymat, Gmat;
       if( !arma::chol( Lmat, Mmat, "lower" ) )
         throw FFBase::Exceptions( FFBase::Exceptions::EXTERN );
@@ -364,7 +366,7 @@ public:
       std::cout << "FFDOptHess::eval: double\n"; 
       assert( nRes == nVar*nVar && nVar == M.size() && M.begin() != M.end() );
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
       arma::mat Mmat;
 #else
       CPPL::dsymatrix Mmat( M[0].n );
@@ -375,7 +377,7 @@ public:
         else     Mmat += vVar[i] * M[i];
       //std::cout << Mmat;
 
-#ifdef USE_ARMADILLO
+#ifdef MC__USE_ARMADILLO
       arma::mat Lmat, Ymat, Gmat, Hmat;
       if( !arma::chol( Lmat, Mmat, "lower" ) )
         throw FFBase::Exceptions( FFBase::Exceptions::EXTERN );
@@ -455,12 +457,12 @@ public:
 
 inline void
 FFDOpt::eval
-( unsigned const nRes, fadbad::F<double>* vRes, unsigned const nVar, fadbad::F<double> const* vVar,
+( unsigned const nRes, FADType<double>* vRes, unsigned const nVar, FADType<double> const* vVar,
   unsigned const* mVar )
 const
 {
   assert( nRes == 1 && nVar == M.size() && M.begin() != M.end() );
-  std::cout << "FFDOpt::eval: fadbad::F<double>\n";
+  std::cout << "FFDOpt::eval: FADType<double>\n";
 
   std::vector<double> vVarVal( nVar );
   for( unsigned i=0; i<nVar; ++i )
@@ -527,7 +529,7 @@ int main()
   }
   mc::FFDOpt DOpt;
 
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   mc::NLPSLV_SNOPT NLP;
   NLP.options.DISPLEVEL = 1;
   NLP.options.MAXITER   = 200;
@@ -536,7 +538,7 @@ int main()
   NLP.options.GRADMETH  = mc::NLPSLV_SNOPT::Options::FSYM;
   NLP.options.GRADCHECK = false;
   NLP.options.MAXTHREAD = 0;
-#else
+#elif CANON__USE_IPOPT
   mc::NLPSLV_IPOPT NLP;
   NLP.options.DISPLEVEL = 5;
   NLP.options.MAXITER   = 200;

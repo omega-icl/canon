@@ -1,14 +1,14 @@
-#undef MC__NLPSLV_SNOPT_DEBUG
-#undef MC__NLPSLV_SNOPT_DEBUG_CALLBACK
-
-#define USE_PROFIL
 #include <fstream>
 #include <iomanip>
 
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   #include "nlpslv_snopt.hpp"
-#elif  MC__USE_IPOPT
+#elif  CANON__USE_IPOPT
   #include "nlpslv_ipopt.hpp"
+#endif
+
+#if !defined(CANON__USE_SNOPT) && !defined(CANON__USE_IPOPT)
+  #error "Define at least one of CANON__USE_SNOPT / CANON__USE_IPOPT"
 #endif
 
 ////////////////////////////////////////////////////////////////////////
@@ -21,7 +21,7 @@ int main()
   mc::FFVar RHS( &DAG );
 
   // Local optimization
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   mc::NLPSLV_SNOPT NLP;
   NLP.options.DISPLEVEL = 1;
   NLP.options.MAXITER   = 100;
@@ -30,7 +30,7 @@ int main()
   NLP.options.GRADMETH  = mc::NLPSLV_SNOPT::Options::FAD;
   NLP.options.GRADCHECK = true;
   NLP.options.MAXTHREAD = 0;
-#else
+#elif  CANON__USE_IPOPT
   mc::NLPSLV_IPOPT NLP;
   NLP.options.DISPLEVEL = 5;
   NLP.options.MAXITER   = 100;

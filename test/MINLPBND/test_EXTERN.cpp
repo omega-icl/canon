@@ -120,7 +120,7 @@ int main()
   //unsigned nred;
   //Model.reduce_bounds( nred );
   switch( Model.relax_model() ){
-    case mc::MIPSLV_GUROBI<I>::OPTIMAL:
+    case mc::MINLPBND<I>::MIP::OPTIMAL:
       std::cout << std::endl
                 <<"MINLP relaxation bound: " << Model.relax_solver()->get_objective() << std::endl;
       for( unsigned i=0; i<NX; i++ ) 

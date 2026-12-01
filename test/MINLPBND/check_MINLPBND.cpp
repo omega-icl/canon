@@ -1,0 +1,776 @@
+// Checks of mc::MINLPREF and mc::MINLPBND: validity of the reformulations, relaxations and bound
+// reductions against known global optima x* (from local solves), for each relaxation method and
+// reformulation, and for copies:
+//  - x* (with lifted variables) feasible in the reformulated model, with the same objective
+//  - relaxation bound <= f*; relaxation with the variables fixed at x* feasible, with value <= f*
+//  - box after optimization-based bound tightening contains x*
+//  - outcome of the elimination of variables: search only, eliminations refused, nothing eliminated
+// The checks are run with the safe bounds of mc::MINLPBND (options.MIPSLV.SAFEBND = SAFELP, its
+// default) unless another value is given: without
+// them (NOSAFE) an LP solver may return a wrong optimum within its tolerances on a badly scaled
+// model, e.g. TUNC29, and the box after bound tightening may then exclude x*.
+// Usage: check_MINLPBND [GUROBI|CPLEX|HIGHS] [SAFELP|SAFEALL|NOSAFE] [configuration]
+// (default: first solver compiled in, SAFELP, all configurations)
+// Returns 0 if all checks pass, 1 otherwise, 77 if the MIP solver is not compiled in.
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <set>
+#include <sstream>
+#include <tuple>
+#ifdef MC__USE_PROFIL
+ #include "mcprofil.hpp"
+ typedef INTERVAL I;
+#else
+ #ifdef MC__USE_BOOST
+  #include "mcboost.hpp"
+   typedef boost::numeric::interval_lib::save_state<boost::numeric::interval_lib::rounded_transc_opp<double>> T_boost_round;
+   typedef boost::numeric::interval_lib::checking_base<double> T_boost_check;
+   typedef boost::numeric::interval_lib::policies<T_boost_round,T_boost_check> T_boost_policy;
+   typedef boost::numeric::interval<double,T_boost_policy> I;
+ #else
+  #ifdef MC__USE_FILIB
+   #include "mcfilib.hpp"
+   typedef filib::interval<double> I;
+  #else
+   #include "interval.hpp"
+   typedef mc::Interval I;
+  #endif
+ #endif
+#endif
+
+#include "minlpbnd.hpp"
+
+static int nfail = 0, nok = 0;
+#define CHECK(cond,msg) do{ if(cond){ ++nok; std::cout << "  ok   " << msg << std::endl; } \
+  else { ++nfail; std::cout << "  FAIL " << msg << std::endl; } }while(0)
+
+struct TB : public mc::MINLPBND<I>
+{
+  // Numbers of auxiliary variables and of cuts in the polyhedral image of the last relaxation
+  std::pair<size_t,size_t> relax_size() const
+  { return { _POLenv.Aux().size(), _POLenv.Cuts().size() }; }
+
+  // Evaluate reformulated model at original point x (size _nX0): lifted variables computed from
+  // their expressions in increasing index order; returns max violation of function bounds and objective
+  std::pair<double,double> check_point( std::vector<double> const& x, bool verbose=false )
+  {
+    std::vector<double> X( _nX, 0. );
+    for( unsigned i=0; i<_nX0; ++i ) X[i] = x[i];
+    for( auto const& [i,Fi] : _Xlift ){
+      double v = 0.;
+      try{ _dag->eval( 1, &Fi, &v, i, _Xvar.data(), X.data() ); }
+      catch(...){ std::cout << "  lifted variable " << i << " not evaluable from X[0.." << i << ")\n"; return {1e30,0.}; }
+      X[i] = v;
+    }
+    std::vector<double> F( _nF, 0. );
+    _dag->eval( _nF, _Fvar.data(), F.data(), _nX, _Xvar.data(), X.data() );
+    double viol = 0.;
+    for( unsigned j=1; j<_nF; ++j ){
+      double vj = std::max( 0., std::max( this->_Flow[j]-F[j], F[j]-this->_Fupp[j] ) ) / std::max( 1., std::fabs(F[j]) );
+      if( verbose && vj > 1e-6 ) std::cout << "  F[" << j << "] = " << F[j] << " not in [" << this->_Flow[j] << "," << this->_Fupp[j] << "]\n";
+      viol = std::max( viol, vj );
+    }
+    for( unsigned i=0; i<_nX; ++i ){
+      if( _Xelim.count(i) ) continue;
+      double vi = std::max( 0., std::max( this->_Xlow[i]-X[i], X[i]-this->_Xupp[i] ) ) / std::max( 1., std::fabs(X[i]) );
+      if( verbose && vi > 1e-6 ) std::cout << "  X[" << i << "] = " << X[i] << " not in [" << this->_Xlow[i] << "," << this->_Xupp[i] << "]\n";
+      viol = std::max( viol, vi );
+    }
+    return { viol, F[0] };
+  }
+  // Whether x is in current bounds (original variables) and lifted variables at x in their bounds
+  bool in_box( std::vector<double> const& x, double tol=1e-6, bool verbose=true )
+  {
+    std::vector<double> X( _nX, 0. );
+    for( unsigned i=0; i<_nX0; ++i ) X[i] = x[i];
+    for( auto const& [i,Fi] : _Xlift ){
+      try{ _dag->eval( 1, &Fi, &X[i], i, _Xvar.data(), X.data() ); } catch(...){}
+    }
+    bool ok = true;
+    for( unsigned i=0; i<_nX; ++i ){
+      if( _Xelim.count(i) || ( i >= _nX0 && !_Xlift.count(i) ) ) continue;
+      double t = tol*std::max(1.,std::fabs(X[i]));
+      if( X[i] < mc::Op<I>::l(_Xbnd[i])-t || X[i] > mc::Op<I>::u(_Xbnd[i])+t ){
+        if( verbose ) std::cout << "  X[" << i << "] = " << X[i] << " outside " << _Xbnd[i] << std::endl;
+        ok = false;
+      }
+    }
+    return ok;
+  }
+  bool lifted_bounded()
+  {
+    for( auto const& [i,Fi] : _Xlift )
+      if( mc::Op<I>::diam(_Xbnd[i]) > 1e20 ){ std::cout << "  lifted X[" << i << "] unbounded: " << _Xbnd[i] << std::endl; return false; }
+    return true;
+  }
+  std::vector<double> full_point( std::vector<double> const& x )
+  {
+    std::vector<double> X( _nX, 0. );
+    for( unsigned i=0; i<_nX0; ++i ) X[i] = x[i];
+    for( auto const& [i,Fi] : _Xlift ) _dag->eval( 1, &Fi, &X[i], i, _Xvar.data(), X.data() );
+    return X;
+  }
+  unsigned nX() const { return _nX; }
+  unsigned nF() const { return _nF; }
+  // Whether no two lifted variables stand for the same expression
+  bool lifted_distinct()
+  {
+    std::map<std::pair<int,long>,unsigned> seen;
+    for( auto const& [i,Fi] : _Xlift ){
+      auto const [it,ins] = seen.insert( { { (int)Fi.id().first, (long)Fi.id().second }, i } );
+      if( ins ) continue;
+      std::cout << "  lifted X[" << i << "] and X[" << it->second << "] stand for the same expression" << std::endl;
+      return false;
+    }
+    return true;
+  }
+};
+
+struct Problem
+{
+  std::string name;
+  std::function<void(TB&,mc::FFGraph&)> build;
+  double fstar;
+  std::vector<double> xstar;
+  bool check_at = true; // check the relaxation at x* and its refinement (false for badly scaled models)
+};
+
+static double relax( TB& B, std::string const& tag, double fstar, double tol=1e-5 )
+{
+  int stat = B.relax_model();
+  double lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30;
+  std::cout << "  " << tag << ": status " << stat << ", bound " << std::setprecision(8) << lb << std::endl;
+  CHECK( (stat==0||stat==1) && lb <= fstar + tol*std::max(1.,std::fabs(fstar)), tag+" relaxation bound <= f*" );
+  return lb;
+}
+
+static void relax_at( TB& B, std::string const& tag, Problem const& P )
+{
+  if( !P.check_at || tag == "NCO" ) return;
+  auto X = B.full_point( P.xstar );
+  int stat = B.relax_eval( X.data() );
+  double lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30;
+  std::cout << "  " << tag << ": relaxation at x*: status " << stat << ", value " << std::setprecision(8) << lb << std::endl;
+  CHECK( (stat==0||stat==1) && lb <= P.fstar + 1e-5*std::max(1.,std::fabs(P.fstar)), tag+" relaxation feasible at x* with value <= f*" );
+}
+
+static void relax_refine( TB& B, std::string const& tag, Problem const& P )
+{
+  int stat = B.relax_model( nullptr, nullptr, nullptr, nullptr, 2 );
+  double lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30;
+  std::cout << "  " << tag << ": relaxation with 2 refinements: status " << stat << ", bound " << std::setprecision(8) << lb << std::endl;
+  CHECK( (stat==0||stat==1) && lb <= P.fstar + 1e-5*std::max(1.,std::fabs(P.fstar)), tag+" refined relaxation bound <= f*" );
+}
+
+static void reduce( TB& B, std::string const& tag, Problem const& P )
+{
+  unsigned nred = 0;
+  int stat = B.reduce_bounds( nred );
+  std::cout << "  " << tag << ": OBBT status " << stat << ", rounds " << nred << std::endl;
+  CHECK( stat==0||stat==1, tag+" OBBT status" );
+  CHECK( B.in_box( P.xstar ), tag+" OBBT box contains x*" );
+}
+
+static void reform_check( TB& B, std::string const& tag, Problem const& P )
+{
+  auto [viol,f] = B.check_point( P.xstar, true );
+  std::cout << "  " << tag << ": nX=" << B.nX() << " nF=" << B.nF() << " viol " << viol << " f " << f << std::endl;
+  CHECK( viol < 1e-6 && std::fabs(f-P.fstar) < 1e-6*std::max(1.,std::fabs(P.fstar)), tag+" x* feasible in reformulation" );
+}
+
+static mc::MIPSLV<I>::SOLVER_TYPE solver = mc::MIPSLV<I>::Options().SOLVER;
+static mc::MIPSLV<I>::SAFE_TYPE safe = mc::MINLPBND<I>::Options().MIPSLV.SAFEBND;
+
+static void setopt( TB& B )
+{
+  B.options.DISPLEVEL = 0;
+  B.options.MIPSLV.DISPLEVEL = 0;
+  B.options.MIPSLV.SOLVER = solver;
+  B.options.MIPSLV.SAFEBND = safe;
+}
+
+int main( int argc, char** argv )
+{
+  std::string only;
+  for( int a=1; a<argc; ++a ){
+    if(      !std::strcmp( argv[a], "GUROBI" ) ) solver = mc::MIPSLV<I>::GUROBI;
+    else if( !std::strcmp( argv[a], "CPLEX"  ) ) solver = mc::MIPSLV<I>::CPLEX;
+    else if( !std::strcmp( argv[a], "HIGHS"  ) ) solver = mc::MIPSLV<I>::HIGHS;
+    else if( !std::strcmp( argv[a], "NOSAFE"  ) ) safe = mc::MIPSLV<I>::NOSAFE;
+    else if( !std::strcmp( argv[a], "SAFELP"  ) ) safe = mc::MIPSLV<I>::SAFELP;
+    else if( !std::strcmp( argv[a], "SAFEALL" ) ) safe = mc::MIPSLV<I>::SAFEALL;
+    else only = argv[a];
+  }
+  if( !mc::MIPSLV<I>::available( solver ) ){
+    std::cout << "MIP solver " << mc::MIPSLV<I>::name( solver ) << " not compiled in" << std::endl;
+    return 77;
+  }
+  std::cout << "MIP solver: " << mc::MIPSLV<I>::name( solver )
+            << ( safe == mc::MIPSLV<I>::SAFELP? ", safe bounds (SAFELP)": safe == mc::MIPSLV<I>::SAFEALL? ", safe bounds (SAFEALL)": ", no safe bounds" ) << std::endl;
+
+  CHECK( mc::MINLPBND<I>::Options().MIPSLV.SAFEBND == mc::MIPSLV<I>::SAFELP
+      && mc::MIPSLV<I>::Options().SAFEBND == mc::MIPSLV<I>::NOSAFE,
+         "safe bounds by default in MINLPBND (SAFELP), not in MIPSLV (NOSAFE)" );
+
+  std::vector<Problem> probs;
+
+  probs.push_back( { "HS071", [](TB& B, mc::FFGraph& DAG){
+    std::vector<mc::FFVar> P(4); for( auto& p: P ) p.set( &DAG );
+    B.set_dag( &DAG ); B.set_var( 4, P.data(), 1, 5, 0 );
+    B.set_obj( mc::BASE_OPT::MIN, (P[0]*P[3])*(P[0]+P[1]+P[2])+P[2] );
+    B.add_ctr( mc::BASE_OPT::GE, (P[0]*P[3])*P[1]*P[2]-25 );
+    B.add_ctr( mc::BASE_OPT::EQ, sqr(P[0])+sqr(P[1])+sqr(P[2])+sqr(P[3])-40 );
+  }, 17.014017289, { 1.0, 4.7429996, 3.8211499, 1.3794083 } } );
+
+  probs.push_back( { "EX6_1_4", [](TB& B, mc::FFGraph& DAG){
+    std::vector<mc::FFVar> X(7); for( auto& x: X ) x.set( &DAG );
+    B.set_dag( &DAG );
+    B.add_var( X[0], -mc::BASE_OPT::INF, mc::BASE_OPT::INF );
+    for( unsigned i=1; i<4; i++ ) B.add_var( X[i], 1e-6, 1 );
+    for( unsigned i=4; i<7; i++ ) B.add_var( X[i], 0, mc::BASE_OPT::INF );
+    auto &x2=X[1], &x3=X[2], &x4=X[3], &x5=X[4], &x6=X[5], &x7=X[6];
+    B.set_obj( mc::BASE_OPT::MIN, X[0] );
+    B.add_ctr( mc::BASE_OPT::EQ, -((0.28809+log(x2))*x2+(-0.29158+log(x3))*x3+(0.59336+log(x4))*x4
+      +x2*(1.44805026165593*x6+0.989428667054834*x7)+x3*(1.12676386427658*x5+1.00363012835441*x7)
+      +x4*(0.0347225450624344*x5+0.82681418300153*x6)) + X[0] );
+    B.add_ctr( mc::BASE_OPT::EQ, x5*(x2+0.145002897355373*x3+0.989528214945409*x4)-x2 );
+    B.add_ctr( mc::BASE_OPT::EQ, x6*(0.293701311601799*x2+x3+0.646291923054068*x4)-x3 );
+    B.add_ctr( mc::BASE_OPT::EQ, x7*(0.619143628558899*x2+0.239837817616513*x3+x4)-x4 );
+    B.add_ctr( mc::BASE_OPT::EQ, x2+x3+x4-1 );
+  }, -0.29454128777830074, { -0.29454128777830074, 6.693252965161414e-05, 0.9968653261175472, 0.0030677413528012593,
+     0.00045331606680097523, 0.9979954154600669, 0.01266640100260789 } } );
+
+  probs.push_back( { "QLIN", [](TB& B, mc::FFGraph& DAG){
+    mc::FFVar x( &DAG ), y( &DAG );
+    B.set_dag( &DAG ); B.add_var( x, -1, 2 ); B.add_var( y, -1, 2 );
+    B.set_obj( mc::BASE_OPT::MIN, pow(x,4) - y );
+    B.add_ctr( mc::BASE_OPT::LE, pow(x,4)*y - 1 );
+  }, -2., { 0., 2. } } );
+
+  probs.push_back( { "QLIN2", [](TB& B, mc::FFGraph& DAG){
+    mc::FFVar x( &DAG ), y( &DAG );
+    B.set_dag( &DAG ); B.add_var( x, -1, 2 ); B.add_var( y, -1, 2 );
+    B.set_obj( mc::BASE_OPT::MIN, pow(x,2) - y );
+    B.add_ctr( mc::BASE_OPT::LE, pow(x,4)*y - 1 );
+  }, -2., { 0., 2. } } );
+
+  probs.push_back( { "GSUNIQ", [](TB& B, mc::FFGraph& DAG){
+    mc::FFVar x( &DAG ), y( &DAG ), z( &DAG );
+    B.set_dag( &DAG ); B.add_var( x, 0, 1 ); B.add_var( y, -1, 1 ); B.add_var( z, 0, 3 );
+    B.set_obj( mc::BASE_OPT::MIN, y + z );
+    B.add_ctr( mc::BASE_OPT::EQ, sqr(y) - x );
+    B.add_ctr( mc::BASE_OPT::EQ, z - x - 1 );
+  }, 0.75, { 0.25, -0.5, 1.25 } } );
+
+  probs.push_back( { "TUNC29", [](TB& B, mc::FFGraph& DAG){
+    std::vector<mc::FFVar> X(12); for( auto& x: X ) x.set( &DAG );
+    double lb[12] = {1e-5,1e-5,1e-5,1e-5,1e-5,85,90,3,1.2,145,7.14285e-6,5e-4};
+    double ub[12] = {2000,16000,120,5000,2000,93,95,12,4,162,9.99880014398,1e5};
+    B.set_dag( &DAG ); B.set_var( 12, X.data(), lb, ub );
+    auto &x1=X[0],&x2=X[1],&x3=X[2],&x4=X[3],&x5=X[4],&x6=X[5],&x7=X[6],&x8=X[7],&x9=X[8],&x10=X[9],&x11=X[10],&x12=X[11];
+    B.set_obj( mc::BASE_OPT::MIN, 5.04*x1+0.035*x2+10*x3+3.36*x5-0.063*x4*x7 );
+    B.add_ctr( mc::BASE_OPT::GE, 35.82-0.222*x10-0.9*x9 );
+    B.add_ctr( mc::BASE_OPT::GE, -133+3*x7-0.99*x10 );
+    B.add_ctr( mc::BASE_OPT::GE, -(35.82-0.222*x10-0.9*x9)+0.211111*x9 );
+    B.add_ctr( mc::BASE_OPT::GE, -(-133+3*x7-0.99*x10)+0.020101*x10 );
+    B.add_ctr( mc::BASE_OPT::GE, 1.12*x1+0.13167*x1*x8-0.00667*x1*x8*x8-0.99*x4 );
+    B.add_ctr( mc::BASE_OPT::GE, 57.425+1.098*x8-0.038*x8*x8+0.325*x6-0.99*x7 );
+    B.add_ctr( mc::BASE_OPT::GE, -(1.12*x1+0.13167*x1*x8-0.00667*x1*x8*x8-0.99*x4)+0.020101*x4 );
+    B.add_ctr( mc::BASE_OPT::GE, -(57.425+1.098*x8-0.038*x8*x8+0.325*x6-0.99*x7)+0.020101*x7 );
+    B.add_ctr( mc::BASE_OPT::EQ, 1.22*x4-x1-x5 );
+    B.add_ctr( mc::BASE_OPT::EQ, 98000*x3*x11-x6 );
+    B.add_ctr( mc::BASE_OPT::EQ, (x2+x5)*x12-x8 );
+    B.add_ctr( mc::BASE_OPT::EQ, (x4*x9+1000*x3)*x11-1 );
+    B.add_ctr( mc::BASE_OPT::EQ, x1*x12-1 );
+  }, -1768.8069085614516, { 1698.0917269081533, 15818.233571922248, 54.104063374293226, 3031.222726973889,
+     1999.9999999999916, 90.11561249754351, 95.0, 10.493092504705425, 1.5616365197982658, 153.53535353535355,
+     1.6995896591722055e-05, 0.0005888963382565777 }, false } );
+
+  for( auto& P : probs ){
+    std::cout << "\n=== " << P.name << std::endl;
+    std::vector<std::pair<std::string,std::function<void(TB&)>>> cfgs = {
+      { "DRL", [](TB& B){ B.setup(); } },
+      { "SCDRL", [](TB& B){ B.options.RELAXMETH = { B.options.SCDRL }; B.options.SCMODPROP = 3; B.setup(); } },
+      { "SCQ", [](TB& B){ B.options.RELAXMETH = { B.options.SCQ }; B.options.SCMODPROP = 3; B.setup(); } },
+      { "DRL+SCDRL", [](TB& B){ B.options.RELAXMETH = { B.options.DRL, B.options.SCDRL }; B.options.SCMODPROP = 3; B.setup(); } },
+      { "NCO", [](TB& B){ B.options.NCOCUTS = true; B.setup(); } },
+      { "LIFT", [](TB& B){ B.setup(); B.propagate_bounds(); B.lift_polynomial_subexpressions( true ); } },
+      { "LIFT+QUAD", [](TB& B){ B.setup(); B.propagate_bounds(); B.lift_polynomial_subexpressions( true );
+                                B.flatten_linear_functions( true ); B.quadratize_polynomial_functions( true ); } },
+      { "QUAD(false)+DRLQ", [](TB& B){ B.options.RELAXMETH = { B.options.DRLQ }; B.setup(); B.propagate_bounds();
+                                B.quadratize_polynomial_functions( false ); } },
+      { "LIFT+QUAD+DRLQ", [](TB& B){ B.options.RELAXMETH = { B.options.DRLQ }; B.setup(); B.propagate_bounds();
+                                B.lift_polynomial_subexpressions( true ); B.flatten_linear_functions( true );
+                                B.quadratize_polynomial_functions( true ); } },
+      { "DRLQ+SCDRL", [](TB& B){ B.options.RELAXMETH = { B.options.DRLQ, B.options.SCDRL }; B.options.SCMODPROP = 3; B.setup(); B.propagate_bounds();
+                                B.quadratize_polynomial_functions( false ); } },
+      { "ELIM", [](TB& B){ B.options.SELIM.ELIMMLIN = true; B.setup(); B.propagate_bounds(); B.eliminate_invertible_constraints( true ); } },
+      { "ELIM+GS", [](TB& B){ B.options.SELIM.ELIMMLIN = true; B.options.ELIMGSBND = true; B.setup(); B.propagate_bounds(); B.eliminate_invertible_constraints( true ); } },
+      { "ELIM+GS+IPOW", [](TB& B){ B.options.SELIM.ELIMMLIN = true; B.options.SELIM.ELIMNLIN = { mc::FFInv::Options::IPOW, mc::FFInv::Options::SQRT };
+                                B.options.ELIMGSBND = true; B.options.ELIMLINPREF = false; B.setup(); B.propagate_bounds(); B.eliminate_invertible_constraints( true ); } },
+      { "RED", [](TB& B){ B.setup(); B.propagate_bounds(); B.append_reduction_constraints( true ); } },
+      { "RED+ELIM", [](TB& B){ B.options.REDELIM = true; B.setup(); B.propagate_bounds(); B.append_reduction_constraints( true ); } },
+    };
+    for( auto& [tag,cfg] : cfgs ){
+      if( !only.empty() && only != tag ) continue;
+      std::cout << "-- " << tag << std::endl;
+      mc::FFGraph DAG;
+      TB B; setopt( B );
+      P.build( B, DAG );
+      try{
+        cfg( B );
+        if( tag != "NCO" ) reform_check( B, tag, P );
+        if( P.name == "GSUNIQ" && tag == "ELIM+GS+IPOW" ){
+          CHECK( !B.eliminated_variables().count(1), tag+" y not eliminated (non-unique inverse of y^2=x)" );
+          CHECK( B.eliminated_variables().count(2), tag+" z eliminated (unique inverse of z=x+1)" );
+        }
+        if( B.lifted_variables().size() ) CHECK( B.lifted_bounded(), tag+" lifted variables bounded" );
+        relax( B, tag, P.fstar );
+        relax_at( B, tag, P );
+        // Refinement with binary breakpoints (MIP relaxation); not for the badly scaled TUNC29, on
+        // which HiGHS returns wrong optima of the refined MIP (Gurobi solves the same model correctly)
+        if( ( tag == "DRL" || tag == "LIFT" ) && P.check_at ) relax_refine( B, tag, P );
+        reduce( B, tag, P );
+        relax( B, tag+" after OBBT", P.fstar );
+        TB C; C.deep_copy_from( B );
+        relax( C, tag+" copy", P.fstar );
+      }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( mc::FFBase::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( mc::SElimEnv::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( std::exception& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( mc::MIPSLV<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( ... ){ ++nfail; std::cout << "  FAIL unknown exception" << std::endl; }
+    }
+  }
+
+  // Outcome of the elimination, on p*q = 3A + B solved for p = (3A+B)/q with A, B and q kept (V0, V1, V2;
+  // p is V3): the uniqueness test ELIMGSBND refuses the inverse if the range of q contains zero
+  if( only.empty() ){
+    std::cout << "\n=== OUTCOME OF THE ELIMINATION" << std::endl;
+    std::vector<std::pair<unsigned,unsigned>> const sel{ { 3, 1 } }; // V3 through function 1
+    std::set<unsigned> const rem{ 0, 1, 2 };
+    auto const pool = []( TB& B, mc::FFGraph& DAG, double const qlo ){
+      mc::FFVar A( &DAG ), Bv( &DAG ), q( &DAG ), p( &DAG );
+      B.set_dag( &DAG ); B.add_var( A, 0, 100 ); B.add_var( Bv, 0, 100 ); B.add_var( q, qlo, 100 ); B.add_var( p, 1, 3 );
+      B.set_obj( mc::BASE_OPT::MIN, 6.*A + 16.*Bv - 10.*q*p );
+      B.add_ctr( mc::BASE_OPT::EQ, p*q - 3.*A - Bv );
+      B.options.DISPLEVEL = 1;
+      B.options.SELIM.MIPSLV.SOLVER = (mc::MIPSLV<mc::Interval>::SOLVER_TYPE)(int)solver;
+      B.options.SELIM.ELIMMLIN = true; B.options.ELIMVARKEEP = { "V0", "V1", "V2" }; B.options.ELIMGSBND = true;
+      std::ostringstream os;
+      B.setup( os ); B.propagate_bounds( nullptr, nullptr, nullptr, true, os );
+    };
+    try{
+      // every elimination refused: returns false, and the model is unchanged -- its functions are
+      // not moved into a reduced-space operation over all the variables
+      { mc::FFGraph DAG; TB B; setopt( B ); pool( B, DAG, 0. );
+        std::ostringstream os;
+        bool const ok = B.eliminate_invertible_constraints( true, os );
+        CHECK( !ok && B.eliminated_variables().empty() && B.reduced_variables().empty() && B.invertible_constraints() == sel
+            && !B.contains_dagext() && B.problem_class() == mc::FFDep::Q,
+               "every elimination refused by ELIMGSBND: returns false, model unchanged" );
+        CHECK( os.str().find( "# NOT ELIMINATED, INVERSE NOT PROVEN UNIQUE: V3" ) != std::string::npos
+            && os.str().find( "# NONE ELIMINATED" ) != std::string::npos && os.str().find( "# INDEPENDENT VARIABLES" ) == std::string::npos,
+               "and displayed as such" ); }
+      // elimination made: returns true, the reduced variables are those that remain
+      { mc::FFGraph DAG; TB B; setopt( B ); pool( B, DAG, 1. );
+        std::ostringstream os;
+        bool const ok = B.eliminate_invertible_constraints( true, os );
+        CHECK( ok && B.eliminated_variables().size() == 1 && B.eliminated_variables().count( 3 ) && B.reduced_variables() == rem
+            && B.invertible_constraints() == sel && B.contains_dagext()
+            && os.str().find( "NOT ELIMINATED" ) == std::string::npos && os.str().find( "# INDEPENDENT VARIABLES" ) != std::string::npos,
+               "p eliminated: returns true, reduced variables V0, V1, V2, selection (V3, function 1)" ); }
+      // search only: the selection is read from invertible_constraints, and the model is unchanged
+      { mc::FFGraph DAG; TB B; setopt( B ); pool( B, DAG, 1. );
+        std::ostringstream os;
+        bool const ok = B.eliminate_invertible_constraints( false, os );
+        CHECK( ok && B.invertible_constraints() == sel && B.eliminated_variables().empty() && B.reduced_variables().empty()
+            && !B.contains_dagext(), "search without add2dag: returns true, selection kept, model unchanged" );
+        CHECK( B.eliminate_invertible_constraints( true, os ) && B.eliminated_variables().count( 3 ), "then with add2dag: p eliminated" );
+        B.setup( os );
+        CHECK( B.invertible_constraints().empty() && B.eliminated_variables().empty() && !B.contains_dagext(), "selection cleared by setup" ); }
+      // a model given with an FFDAGEXT operation
+      { mc::FFGraph DAG; TB B; setopt( B );
+        std::vector<mc::FFVar> X( 2 ); for( auto& x: X ) x.set( &DAG );
+        mc::DAGEXT<I> EXT( &DAG, X, { sqr(X[0]-2.) + sqr(X[1]-1.), X[0]*X[1] - 2. } );
+        mc::FFDAGEXT<I> Op;
+        std::vector<mc::FFVar> F = Op( X, &EXT );
+        B.set_dag( &DAG ); B.add_var( X[0], 0.5, 4 ); B.add_var( X[1], 0.5, 4 );
+        B.set_obj( mc::BASE_OPT::MIN, F[0] ); B.add_ctr( mc::BASE_OPT::LE, F[1] );
+        B.setup();
+        CHECK( B.contains_dagext(), "model given with an FFDAGEXT operation: contains_dagext" ); }
+      // no invertible constraint
+      { mc::FFGraph DAG; TB B; setopt( B );
+        mc::FFVar x( &DAG ), y( &DAG );
+        B.set_dag( &DAG ); B.add_var( x, -2, 2 ); B.add_var( y, -2, 2 );
+        B.set_obj( mc::BASE_OPT::MIN, x + y ); B.add_ctr( mc::BASE_OPT::LE, x*y - 1. );
+        B.options.SELIM.MIPSLV.SOLVER = (mc::MIPSLV<mc::Interval>::SOLVER_TYPE)(int)solver;
+        B.setup();
+        bool const r1 = B.eliminate_invertible_constraints( false ), r2 = B.eliminate_invertible_constraints( true );
+        CHECK( !r1 && !r2 && B.invertible_constraints().empty(), "no equality constraint: returns false without and with add2dag" ); }
+    }
+    catch( mc::MINLPREF<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+    catch( mc::SElimEnv::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+    catch( std::exception& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+    catch( ... ){ ++nfail; std::cout << "  FAIL unknown exception" << std::endl; }
+  }
+
+  // Lifting then quadratization: the product x*y lifted as the argument of exp is also a monomial
+  // of the polynomial parts, and stands for a single lifted variable
+  {
+    std::cout << "\n=== REPEATED LIFTING" << std::endl;
+    for( int pb=0; pb<2; ++pb ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      mc::FFVar x( &DAG ), y( &DAG ), z( &DAG );
+      B.set_dag( &DAG ); B.add_var( x, 0.5, 2 ); B.add_var( y, 0.5, 2 ); B.add_var( z, 0.5, 2 );
+      if( !pb ){
+        B.set_obj( mc::BASE_OPT::MIN, exp(x*y) + x*y*z );
+        B.add_ctr( mc::BASE_OPT::GE, x*y*sqr(z) - 1 );
+      }
+      else{
+        B.set_obj( mc::BASE_OPT::MIN, exp(y*x) + x*y*z + log(sqr(x)*z) );
+        B.add_ctr( mc::BASE_OPT::GE, y*x*sqr(z) + x*x*z - 1 );
+      }
+      std::string const tag = ( pb? "model 2": "model 1" );
+      try{
+        B.setup(); B.propagate_bounds(); B.lift_polynomial_subexpressions( true );
+        B.flatten_linear_functions( true ); B.quadratize_polynomial_functions( true );
+        CHECK( B.lifted_distinct(), tag+" lifted variables stand for distinct expressions (" << B.nX() << " variables, " << B.nF() << " functions)" );
+        std::vector<double> const xs = { 0.7, 1.9, 1.3 };
+        auto const [viol,f] = B.check_point( xs, true );
+        double const fs = ( !pb? std::exp(xs[0]*xs[1]) + xs[0]*xs[1]*xs[2]
+                               : std::exp(xs[0]*xs[1]) + xs[0]*xs[1]*xs[2] + std::log(xs[0]*xs[0]*xs[2]) );
+        CHECK( viol < 1e-9 && std::fabs( f - fs ) < 1e-9*std::fabs( fs ), tag+" reformulation agrees with the model at a feasible point" );
+        int const stat = B.relax_model();
+        double const lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30;
+        CHECK( (stat==0||stat==1) && lb <= fs + 1e-6, tag+" relaxation bound " << lb << " <= objective at a feasible point " << fs );
+      }
+      catch( ... ){ ++nfail; std::cout << "  FAIL exception" << std::endl; }
+    }
+  }
+
+  // Parameters: min (x-p)^2 + y + exp(p*x)/10 s.t. x*y >= 1, x in [0.5,2], y in [0.5,4], with the
+  // optimum for each value of the parameter p located on a grid of the curve x*y = 1
+  {
+    std::cout << "\n=== PARAMETERS" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    std::vector<std::pair<std::string,std::set<OPT::RELAX>>> const meths =
+      { { "DRL", { OPT::DRL } }, { "SCDRL", { OPT::SCDRL } }, { "SCQ", { OPT::SCQ } }, { "DRL+SCDRL", { OPT::DRL, OPT::SCDRL } } };
+    for( auto const& [tag,meth] : meths ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      mc::FFVar x( &DAG ), y( &DAG ), p( &DAG );
+      B.set_dag( &DAG ); B.add_var( x, 0.5, 2 ); B.add_var( y, 0.5, 4 ); B.add_par( p );
+      B.set_obj( mc::BASE_OPT::MIN, sqr( x - p ) + y + exp( p*x )/10. );
+      B.add_ctr( mc::BASE_OPT::GE, x*y - 1 );
+      B.options.RELAXMETH = meth;
+      try{
+        B.setup();
+        for( double const pval : { 1., 2. } ){
+          double fs = 1e30, xs = 0.;
+          for( int i=0; i<=3000; ++i ){
+            double const xv = 0.5 + 1.5*i/3000., yv = std::max( 0.5, 1./xv ), f = (xv-pval)*(xv-pval) + yv + std::exp( pval*xv )/10.;
+            if( f < fs ){ fs = f; xs = xv; }
+          }
+          int const stat = B.relax_model( nullptr, &pval );
+          double const lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30;
+          std::ostringstream os; os << tag << ", p = " << pval << ": bound " << lb << " <= f* = " << fs;
+          CHECK( (stat==0||stat==1) && lb <= fs + 1e-6 && lb >= fs - 1., os.str() );
+          unsigned nred = 0;
+          int const stat2 = B.reduce_bounds( nred, nullptr, &pval, &fs );
+          double const xl = mc::Op<I>::l( B.variable_bounds()[0] ), xu = mc::Op<I>::u( B.variable_bounds()[0] );
+          CHECK( (stat2==0||stat2==1) && xl <= xs + 1e-3 && xu >= xs - 1e-3, tag+": bound tightening with the incumbent value keeps x*" );
+        }
+      }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( mc::MIPSLV<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( ... ){ ++nfail; std::cout << "  FAIL unknown exception" << std::endl; }
+    }
+  }
+
+  // Quadratization with parameters: the parameter is in the coefficients of the quadratic forms,
+  // which are computed once. For each value of the parameter the bound must be the one obtained
+  // with that number in the model
+  {
+    std::cout << "\n=== PARAMETERS AND QUADRATIZATION" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    // min p x^3 y + (x-p)^2 + y - p x y^2  s.t.  x y >= 1,  x in [0.5,2], y in [0.5,4]
+    auto const model = []( TB& B, mc::FFGraph& DAG, double const* pnum ){
+      mc::FFVar x( &DAG ), y( &DAG );
+      B.set_dag( &DAG ); B.add_var( x, 0.5, 2 ); B.add_var( y, 0.5, 4 );
+      mc::FFVar p;
+      if( pnum ) p = *pnum;
+      else{ p.set( &DAG ); B.add_par( p ); }
+      B.set_obj( mc::BASE_OPT::MIN, p*x*x*x*y + sqr( x - p ) + y - p*x*y*y );
+      B.add_ctr( mc::BASE_OPT::GE, x*y - 1 ); };
+    auto const reformulate = []( TB& B, int const cfg ){
+      B.options.RELAXMETH = { OPT::DRLQ };
+      B.setup();
+      if( cfg == 2 ){ B.lift_polynomial_subexpressions( true ); B.flatten_linear_functions( true ); }
+      B.quadratize_polynomial_functions( cfg != 1 ); };
+    std::vector<std::string> const tags = { "QUAD+DRLQ", "QUAD(false)+DRLQ", "LIFT+QUAD+DRLQ" };
+    for( int cfg=0; cfg<3; ++cfg ){
+      try{
+        mc::FFGraph DAG; TB B; setopt( B );
+        model( B, DAG, nullptr ); reformulate( B, cfg );
+        for( double const pval : { 1., 2., -0.5, 0. } ){
+          double fs = 1e30;
+          for( int i=0; i<=150; ++i ) for( int j=0; j<=175; ++j ){
+            double const xv = 0.5 + 1.5*i/150., yv = 0.5 + 3.5*j/175.;
+            if( xv*yv >= 1. ) fs = std::min( fs, pval*xv*xv*xv*yv + (xv-pval)*(xv-pval) + yv - pval*xv*yv*yv );
+          }
+          int const stat = B.relax_model( nullptr, &pval );
+          double const lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30;
+          mc::FFGraph DAGN; TB N; setopt( N );
+          model( N, DAGN, &pval ); reformulate( N, cfg );
+          int const statn = N.relax_model();
+          double const lbn = ( statn==0 || statn==1 )? N.relax_solver()->get_objective_bound(): 1e30;
+          std::ostringstream os; os << tags[cfg] << ", p = " << pval << ": bound " << lb << " <= f* = " << fs << ", equal to the bound with the number in the model (" << lbn << ")";
+          CHECK( (stat==0||stat==1) && lb <= fs + 1e-6 && std::fabs( lb - lbn ) <= 1e-6 * std::max( 1., std::fabs( lbn ) )
+                 && ( B.variables().size() == N.variables().size() || pval == 0. ), os.str() ); // the number 0 removes terms from the model
+        }
+      }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( mc::MIPSLV<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( ... ){ ++nfail; std::cout << "  FAIL unknown exception" << std::endl; }
+    }
+  }
+
+  // Quadratic cuts with the eigenvalue decomposition of the quadratic forms (DCQUADCUTS): the bound
+  // stays below f*, and the relaxation is not weakened by these cuts: its optimal value, as the
+  // solver reports it, is not below the value without them beyond the tolerances. The proven bound
+  // is not compared: it is recovered from the multipliers of the solver, and on a badly scaled
+  // relaxation can be well below the optimal value while remaining valid
+  {
+    std::cout << "\n=== DC CUTS" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    std::vector<std::string> const tags = { "QUAD(false)+DRLQ", "LIFT+QUAD+DRLQ", "SCQ" };
+    // Relaxation of a problem in a configuration, with or without DC cuts: proven bound, optimal
+    // value reported by the solver, numbers of auxiliary variables and of cuts
+    struct Res { double lb = 1e30, val = 1e30; size_t naux = 0, ncut = 0; bool feas = true; };
+    auto dcrelax = [&]( Problem const& prob, int const cfg, bool const dc, double const tol, double const ratio,
+                        bool const atx ){
+      Res r;
+      try{
+        mc::FFGraph DAG; TB B; setopt( B );
+        prob.build( B, DAG );
+        B.options.DCQUADCUTS = dc;
+        if( tol >= 0. )   B.options.DCQUADTOL = tol;
+        if( ratio >= 0. ) B.options.DCQUADMAXRATIO = ratio;
+        if( cfg == 2 ){ B.options.RELAXMETH = { OPT::SCQ }; B.options.SCMODPROP = 3; B.setup(); }
+        else{
+          B.options.RELAXMETH = { OPT::DRLQ };
+          B.setup(); B.propagate_bounds();
+          if( cfg == 1 ){ B.lift_polynomial_subexpressions( true ); B.flatten_linear_functions( true ); }
+          B.quadratize_polynomial_functions( cfg == 1 );
+        }
+        int stat = B.relax_model();
+        if( stat == 0 || stat == 1 ){
+          r.lb  = B.relax_solver()->get_objective_bound();
+          r.val = B.relax_solver()->get_objective();
+        }
+        else r.lb = r.val = -1e30;
+        std::tie( r.naux, r.ncut ) = B.relax_size();
+        if( atx && prob.check_at ){
+          auto X = B.full_point( prob.xstar );
+          stat = B.relax_eval( X.data() );
+          if( stat != 0 && stat != 1 ) r.feas = false;
+        }
+      }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ std::cout << "  exception " << e.what() << std::endl; }
+      catch( mc::MIPSLV<I>::Exceptions& e ){ std::cout << "  exception " << e.what() << std::endl; }
+      catch( ... ){ std::cout << "  unknown exception" << std::endl; }
+      return r;
+    };
+
+    for( auto const& prob : probs )
+      for( int cfg=0; cfg<3; ++cfg ){
+        if( !only.empty() && only != tags[cfg] ) continue;
+        Res const r0 = dcrelax( prob, cfg, false, -1., -1., false ), r1 = dcrelax( prob, cfg, true, -1., -1., false );
+        double const tol = 1e-5 * std::max( 1., std::fabs( prob.fstar ) );
+        std::ostringstream os; os << prob.name << ", " << tags[cfg] << " with DC cuts: bound " << r1.lb << " <= f* = " << prob.fstar
+                                  << ", value " << r1.val << " not below the value without them (" << r0.val << ")";
+        CHECK( r1.lb <= prob.fstar + tol && r1.val >= r0.val - tol, os.str() );
+      }
+
+    // Eigen-terms with a negligible eigenvalue are not given a variable and cuts (DCQUADTOL, relative
+    // to the largest eigenvalue of the quadratic form): same optimal value as with all the eigen-terms
+    // (0) and a smaller relaxation. With a tolerance that also neglects eigen-terms that matter, the
+    // relaxation remains valid since their range is accounted for. No limit on the width of the
+    // eigen-terms here (DCQUADMAXRATIO), which would leave EX6_1_4 without DC cuts
+    double const INF = mc::BASE_OPT::INF;
+    CHECK( OPT().DCQUADTOL == 1e-12, "DCQUADTOL is 1e-12 by default" );
+    for( auto const& prob : probs )
+      for( int cfg=0; cfg<3; cfg+=2 ){
+        if( !only.empty() && only != tags[cfg] ) continue;
+        if( prob.name != "HS071" && prob.name != "EX6_1_4" && !( prob.name == "TUNC29" && cfg == 2 ) ) continue;
+        double const dctol[5] = { 0., -1., 1e-3, 0.3, 2. }; // -1: default
+        Res r[5]; bool feas = true;
+        for( int k=0; k<5; ++k ){
+          r[k] = dcrelax( prob, cfg, true, dctol[k], INF, k > 0 );
+          feas = feas && r[k].feas;
+        }
+        double const tol = 1e-5 * std::max( 1., std::fabs( prob.fstar ) );
+        std::ostringstream os; os << prob.name << ", " << tags[cfg] << ": value " << r[1].val << " without the negligible eigen-terms, "
+                                  << r[0].val << " with all of them; " << r[1].naux << " auxiliary variables and " << r[1].ncut
+                                  << " cuts instead of " << r[0].naux << " and " << r[0].ncut;
+        CHECK( std::fabs( r[1].val - r[0].val ) <= tol && r[1].naux < r[0].naux && r[1].ncut < r[0].ncut, os.str() );
+        std::ostringstream os2; os2 << prob.name << ", " << tags[cfg] << " with DCQUADTOL 1e-3, 0.3 and 2: bounds " << r[2].lb << ", "
+                                    << r[3].lb << ", " << r[4].lb << " <= f* = " << prob.fstar
+                                    << ( prob.check_at? ", relaxations feasible at x*": "" ) << "; " << r[2].naux << ", " << r[3].naux
+                                    << ", " << r[4].naux << " auxiliary variables";
+        CHECK( r[2].lb <= prob.fstar + tol && r[3].lb <= prob.fstar + tol && r[4].lb <= prob.fstar + tol && feas
+               && r[2].naux <= r[1].naux && r[3].naux <= r[2].naux && r[4].naux < r[1].naux, os2.str() );
+      }
+
+    // A quadratic form gets no DC cuts if one of its eigen-terms is much wider than the form itself
+    // (DCQUADMAXRATIO): HS071 keeps its DC cuts, EX6_1_4, whose eigen-terms are up to 1e5 times
+    // wider than their forms, gets none, and its relaxation is then the one without DC cuts
+    CHECK( OPT().DCQUADMAXRATIO == 10., "DCQUADMAXRATIO is 10 by default" );
+    for( auto const& prob : probs ){
+      if( prob.name != "HS071" && prob.name != "EX6_1_4" && prob.name != "TUNC29" ) continue;
+      if( !only.empty() && only != tags[0] ) continue;
+      Res const r0 = dcrelax( prob, 0, false, -1., -1., false ), rd = dcrelax( prob, 0, true, -1., -1., true ),
+                ri = dcrelax( prob, 0, true, -1., INF, false );
+      double const tol = 1e-5 * std::max( 1., std::fabs( prob.fstar ) );
+      std::ostringstream os; os << prob.name << ", " << tags[0] << " with DC cuts: " << rd.naux << " auxiliary variables, "
+                                << ri.naux << " without limit on the width of the eigen-terms and " << r0.naux << " without DC cuts; bound "
+                                << rd.lb << " <= f* = " << prob.fstar << ( prob.check_at? ", relaxation feasible at x*": "" );
+      bool ok = rd.lb <= prob.fstar + tol && rd.feas && rd.naux <= ri.naux && rd.naux >= r0.naux;
+      if( prob.name == "HS071" )   ok = ok && rd.naux == ri.naux && rd.naux > r0.naux;
+      if( prob.name == "EX6_1_4" ) ok = ok && rd.naux == r0.naux && rd.ncut == r0.ncut && ri.naux > r0.naux
+                                          && std::fabs( rd.lb - r0.lb ) <= tol;
+      CHECK( ok, os.str() );
+    }
+  }
+
+  // Refinement of the relaxation with breakpoints (refine_polrelax): number of breakpoints added,
+  // bisection when the point of the relaxation is already a breakpoint, more breakpoints around
+  // the point with BKPTDELTA, fewer with the original variables only (BKPTVARS), and the refined
+  // relaxations remain valid
+  if( only.empty() || only == "DRL" ){
+    std::cout << "\n=== REFINEMENT" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    auto const& P = probs[0]; // HS071
+    double const tol = 1e-5 * std::max( 1., std::fabs( P.fstar ) );
+    auto refined = [&]( double const delta, int const vars, unsigned& n1, unsigned& n2, double& lb0, double& lb2 ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      P.build( B, DAG );
+      B.options.BKPTDELTA = delta; B.options.BKPTVARS = vars;
+      B.setup();
+      int stat = B.relax_model();
+      lb0 = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): -1e30;
+      n1 = B.refine_polrelax( nullptr, false ); // at the point of the relaxation, cuts kept
+      n2 = B.refine_polrelax();                 // the same point again: bisection
+      stat = B.relax_model( nullptr, nullptr, nullptr, nullptr, 0, true, false );
+      lb2 = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): 1e30;
+    };
+    unsigned n1, n2, d1, d2, o1, o2; double lb0, lb2, dlb0, dlb2, olb0, olb2;
+    refined( 0., OPT::ALLVARS, n1, n2, lb0, lb2 );
+    CHECK( n1 > 0 && n2 > 0 && lb2 <= P.fstar + tol && lb2 >= lb0 - tol,
+           "HS071, DRL: " << n1 << " breakpoints at the point of the relaxation, " << n2 << " by bisection when it is "
+           "already a breakpoint; bound " << lb0 << " then " << lb2 << " <= f* = " << P.fstar );
+    refined( 10., OPT::ALLVARS, d1, d2, dlb0, dlb2 );
+    CHECK( d1 > n1 && dlb2 <= P.fstar + tol && dlb2 >= dlb0 - tol,
+           "HS071, DRL with BKPTDELTA = 10: " << d1 << " breakpoints around the point of the relaxation (" << n1
+           << " without); bound " << dlb2 << " <= f* = " << P.fstar );
+    refined( 0., OPT::ORIGVARS, o1, o2, olb0, olb2 );
+    CHECK( o1 > 0 && o1 <= 4 && o1 < n1 && olb2 <= P.fstar + tol && olb2 >= olb0 - tol,
+           "HS071, DRL with BKPTVARS = ORIGVARS: " << o1 << " breakpoints on the 4 original variables (" << n1
+           << " on all the variables of the image); bound " << olb2 << " <= f* = " << P.fstar );
+    CHECK( OPT().BKPTDELTA == 0. && OPT().BKPTVARS == OPT::ALLVARS, "BKPTDELTA is 0 and BKPTVARS is ALLVARS by default" );
+  }
+
+  // Relaxations over successive subdomains with the same bounder, without reinitialisation as in
+  // a branch-and-bound search: the bound in each subdomain is valid whatever came before. With the
+  // Chebyshev-derived cuts on their own, the range of a function is not propagated in the
+  // polyhedral image and was left from the previous subdomain (a bound of 3 in the second box,
+  // above the minimum there), and the monomials of a model were expected to match those of the
+  // previous ones: an exception when the range of a variable shrinks to a constant (fourth box),
+  // and a monomial without its variable at first order, x0^2 on a symmetric range, expanded in
+  // the DAG from an undefined variable (second box)
+  if( only.empty() || only == "SUBDOMAINS" ){
+    std::cout << "\n=== SUCCESSIVE SUBDOMAINS" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    std::vector<std::pair<std::string,std::set<OPT::RELAX>>> const meths =
+      { { "DRL", { OPT::DRL } }, { "SCDRL", { OPT::SCDRL } }, { "SCQ", { OPT::SCQ } }, { "DRL+SCDRL", { OPT::DRL, OPT::SCDRL } } };
+    std::vector<std::pair<std::string,std::vector<I>>> const boxes =
+      { { "[1,2]^3",                       { I(1.,2.),          I(1.,2.),   I(1.,2.)   } },
+        { "[-1,1]^3",                      { I(-1.,1.),         I(-1.,1.),  I(-1.,1.)  } },
+        { "[-2,-1]x[0,2]x[-2,0]",          { I(-2.,-1.),        I(0.,2.),   I(-2.,0.)  } },
+        { "[0.3,0.3+1e-14]x[-1,1]^2",      { I(0.3,0.3+1e-14),  I(-1.,1.),  I(-1.,1.)  } },
+        { "[1,2]^3 again",                 { I(1.,2.),          I(1.,2.),   I(1.,2.)   } } };
+    auto const obj = []( double const x0, double const x1, double const x2 ){ return x0*x0 + x1*x2 + x1; };
+    auto const ctr = []( double const x0, double const x1, double const x2 ){ return x0*x1 - x2 + 0.5; };
+    for( auto const& [tag,meth] : meths ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      std::vector<mc::FFVar> X(3); for( auto& x: X ) x.set( &DAG );
+      B.set_dag( &DAG ); B.set_var( 3, X.data(), -2, 2, 0 );
+      B.set_obj( mc::BASE_OPT::MIN, sqr(X[0]) + X[1]*X[2] + X[1] );
+      B.add_ctr( mc::BASE_OPT::GE, X[0]*X[1] - X[2] + 0.5 );
+      B.options.RELAXMETH = meth; B.options.SCMODPROP = 2;
+      try{
+        B.setup();
+        bool first = true;
+        for( auto const& [name,box] : boxes ){
+          // Minimum over the feasible points of a grid of the box
+          double fs = 1e30; std::vector<double> xs( 3 );
+          unsigned const NG = 60;
+          for( unsigned i0=0; i0<=NG; ++i0 ) for( unsigned i1=0; i1<=NG; ++i1 ) for( unsigned i2=0; i2<=NG; ++i2 ){
+            double const x0 = mc::Op<I>::l(box[0]) + i0*mc::Op<I>::diam(box[0])/NG,
+                         x1 = mc::Op<I>::l(box[1]) + i1*mc::Op<I>::diam(box[1])/NG,
+                         x2 = mc::Op<I>::l(box[2]) + i2*mc::Op<I>::diam(box[2])/NG;
+            if( ctr( x0, x1, x2 ) < 0. || obj( x0, x1, x2 ) >= fs ) continue;
+            fs = obj( x0, x1, x2 ); xs = { x0, x1, x2 };
+          }
+          int stat = -1; double lb = 1e30; std::string what;
+          try{
+            stat = B.relax_model( box.data(), nullptr, nullptr, nullptr, 0, true, first );
+            if( stat==0 || stat==1 ) lb = B.relax_solver()->get_objective_bound();
+          }
+          catch( mc::MINLPREF<I>::Exceptions& e ){ what = std::string(", exception: ") + e.what(); }
+          catch( ... ){ what = ", exception"; }
+          std::ostringstream os; os << tag << ", " << name << ": bound " << lb << " <= minimum " << fs << what;
+          CHECK( (stat==0||stat==1) && lb <= fs + 1e-6, os.str() );
+
+          // Bound tightening with the minimum as incumbent value keeps the minimiser
+          std::vector<I> red = box; unsigned nred = 0; bool keeps = false; what.clear();
+          try{
+            double const finc = fs + 1e-6;
+            stat = B.reduce_bounds( nred, red.data(), nullptr, &finc, true, false );
+            keeps = ( stat==0 || stat==1 );
+            for( unsigned i=0; i<3 && keeps; ++i )
+              keeps = ( mc::Op<I>::l(red[i]) <= xs[i] + 1e-6 && mc::Op<I>::u(red[i]) >= xs[i] - 1e-6 );
+          }
+          catch( mc::MINLPREF<I>::Exceptions& e ){ what = std::string(", exception: ") + e.what(); }
+          catch( ... ){ what = ", exception"; }
+          CHECK( keeps, tag+", "+name+": bound tightening with the incumbent value keeps the minimiser"+what );
+          first = false;
+        }
+      }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( mc::MIPSLV<I>::Exceptions& e ){ ++nfail; std::cout << "  FAIL exception " << e.what() << std::endl; }
+      catch( ... ){ ++nfail; std::cout << "  FAIL unknown exception" << std::endl; }
+    }
+  }
+
+  // Integer rounding in constraint propagation: x integer, 2.2 <= x <= 2.8 is infeasible
+  {
+    std::cout << "\n=== INTEGER ROUNDING" << std::endl;
+    mc::FFGraph DAG; TB B; setopt( B );
+    mc::FFVar x( &DAG ), y( &DAG );
+    B.set_dag( &DAG ); B.add_var( x, 0, 5, 1 ); B.add_var( y, 0, 1, 0 );
+    B.set_obj( mc::BASE_OPT::MIN, x+y );
+    B.add_ctr( mc::BASE_OPT::GE, x-2.2 );
+    B.add_ctr( mc::BASE_OPT::LE, x-2.8 );
+    B.setup();
+    bool feas = B.propagate_bounds();
+    std::cout << "  x in " << B.variable_bounds()[0] << std::endl;
+    CHECK( !feas, "integer domain [ceil(2.2),floor(2.8)] detected empty" );
+  }
+
+  std::cout << "\n" << nok << " ok, " << nfail << " failed" << std::endl;
+  return nfail? 1: 0;
+}

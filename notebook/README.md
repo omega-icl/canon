@@ -1,0 +1,53 @@
+To run a Python script with uv:
+```bash
+uv run python ann_peaks.py
+```
+To launch Jupyter Lab:
+```bash
+uv run --with jupyter jupyter lab
+```
+
+The notebooks import `pymcpp` and `canon`, and those on dynamic optimization `cronos` too: the modules must be on
+the Python path, or linked in this folder.
+
+The tutorials introduce one class each:
+
+| notebook | what it shows |
+|---|---|
+| `NLPSLV_tutorial` | a nonlinear program on a DAG, solved to local optimality with `NLPSLV`: solver selection, options, multistart, initial point, a model read from a file |
+| `MINLPSLV_tutorial` | a mixed-integer nonlinear program solved with `MINLPSLV`, by outer approximation and by branch-and-bound, built on a DAG or read from a GAMS file |
+| `MINLPBND_tutorial` | rigorous bounds on the global solution of a nonconvex program with `MINLPBND`: relaxation, reformulation of the model (`MINLPREF`), bound tightening, refinement |
+| `MINLGO_tutorial` | a nonconvex program solved to global optimality with `MINLGO`: search strategies, options, mixed-integer models, a model read from a file |
+| `MINLGO_elimination_tutorial` | variables eliminated through the equality constraints of a model with `MINLPREF` (safe eliminations, variables to keep), and the global search of `MINLGO` in the reduced space (strategy `RSBB`) |
+| `MINLCP_tutorial` | all the solutions of a system of nonlinear equations, and the enclosure of a set defined by inequalities, with `MINLCP` |
+| `Reader_tutorial` | `ModelReader` on its own: a model read from an AMPL `.nl` or `.mod` file, its objective and constraints evaluated, bounded and differentiated on the DAG |
+
+The applications combine several classes:
+
+| notebook | what it shows |
+|---|---|
+| `Semibatch_optimization` | optimal feed rate profile of a semi-batch reactor with terminal constraints: the model integrated by `cronos.ODESLV`, embedded in a DAG as `FFODESLV`, optimized with `NLPSLV` |
+| `Semibatch2_optimization` | the same reactor with a free final time and 40 control stages |
+| `Batch_optimization` | optimal temperature profile of a batch reactor with consecutive reactions, by the same approach (sequential), then with the model discretized by `cronos.OCFESLV` and its collocation equations as constraints of the program (`FFOCFERES`, simultaneous approach) |
+| `NeuralNet_optimization` | a ReLU network or a piecewise-linear Kolmogorov-Arnold network read from a `.pt` file and optimized to global optimality with `MINLGO` |
+| `Peaks_ANN_analysis` | a network trained with `NLPSLV`, its global maximum found with `MINLGO`, and the region where it is close to that maximum enclosed with `MINLCP`; `ann_peaks.py` is the same as a script |
+| `Roots_identification` | all the roots of a system of eight nonlinear equations, enclosed with `MINLCP` |
+
+The solvers are selected at run time among those that the build of `canon` holds (`canon.build_info()`), by
+default the first ones available.
+
+`Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` need `cronos`, with the interface
+of CRONOS 5.2.0 (`FFModel`, `ODESLV`, `FFODESLV`) and its adjoint sensitivities as corrected on 1 December 2026;
+the last section of `Batch_optimization` needs `OCFESLV` and `FFOCFERES` too.
+
+`NeuralNet_optimization`, `Peaks_ANN_analysis` and `Roots_identification` need a MIP solver in `canon` (HiGHS,
+Gurobi or CPLEX). The first two need pymcpp 5.2.0 or later; `NeuralNet_optimization` reads a network file
+`ackley2d_*.pt`, and these files are in `test/MINLGO`. `Roots_identification` needs modules built with a verified
+interval library (Boost, PROFIL or FILIB++).
+
+`MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial` and `MINLCP_tutorial` need a MIP solver in
+`canon` too; `MINLCP_tutorial` needs modules built with a verified interval library, and the strategy `NCVX` of
+`MINLGO` needs Gurobi.
+
+`MINLPSLV_tutorial` needs a MIP solver for the outer approximation, and the GAMS reader for its last cell.
+`Reader_tutorial` needs the reader of `.nl` files (AMPL MP), and the AMPL executable for a `.mod` file.

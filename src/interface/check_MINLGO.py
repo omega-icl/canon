@@ -1,0 +1,440 @@
+# Tests for the Python binding of mc::MINLGO: global search on small models with known optima,
+# for each strategy (NCVX, PWREF, FSBB, RSBB), with the NLP and MIP solvers selected at run time.
+#  - status SUCCESSFUL, incumbent feasible, incumbent value and best bound on either side of the
+#    global optimum f*, gap within the convergence tolerances
+#  - NCVX (which needs GUROBI) refused with another MIP solver; calls out of order refused
+#  - a model that holds an FFDAGEXT operation, as it was given or after the elimination of
+#    variables (REDUCE): solved by FSBB; a valid bound from PWREF, whose gap may stay open
+#  - statistics and time limit of one solve, not of the earlier solves of the same object
+#  - infeasible model, model with a parameter, maximization, mixed-integer model
+#  - PWREF on a pooling problem whose local solutions violate the bounds slightly (relative
+#    feasibility test), and with the refinement options
+#  - options: defaults by strategy, copies, option file, solver selection
+#
+# Usage: python3 check_MINLGO.py [GUROBI|CPLEX|HIGHS] [NCVX|PWREF|FSBB|RSBB]
+#                                [IPOPT linear solver, e.g. MUMPS]
+# (default: first MIP solver in this build, all the strategies it can run)
+# The MC++ module is imported as pymcpp, or pymc if pymcpp is not found.
+# Exits with the number of failed checks, or 77 if the MIP solver is not in this build.
+
+import math, os, sys, tempfile, time
+
+# The directories of CANON_PYPATH (set by `make check`: the build directory of canon, then that of pymcpp) come first
+# on the module search path -- ahead of the directory of this script, where a module of the Make setup may sit
+import os
+sys.path[:0] = [ d for d in os.environ.get( "CANON_PYPATH", "" ).split( os.pathsep ) if d ]
+
+try:
+  import pymcpp as pymc
+except ImportError:
+  import pymc
+import canon
+print( "canon:", canon.__file__, "  pymcpp:", pymc.__file__ )
+
+MINLGO = canon.MINLGO
+NLPSLV = canon.NLPSLV
+MIPSLV = canon.MIPSLV
+OPT    = MINLGO.Options
+nfail  = 0
+
+def check( ok, what ):
+  global nfail
+  print( "  ok    " if ok else "  FAIL  ", what )
+  nfail += not ok
+
+def refused( f, disp=False ):
+  # MINLGO exceptions, and those of the solvers it calls, are raised as RuntimeError
+  try:
+    f()
+  except RuntimeError as e:
+    if disp: print( "        ", e )
+    return True
+  return False
+
+STRATEGIES = { "NCVX": OPT.NCVX, "PWREF": OPT.PWREF, "FSBB": OPT.FSBB, "RSBB": OPT.RSBB }
+LINSOLVERS = ( "MA27", "MA57", "MA77", "MA86", "MA97", "PARDISO", "WSMP", "MUMPS", "PARDISOMKL", "SPRAL" )
+solver, only, linmeth = None, None, None
+for a in sys.argv[1:]:
+  if a in ( "GUROBI", "CPLEX", "HIGHS" ): solver = getattr( MIPSLV, a )
+  elif a in STRATEGIES: only = a
+  elif a in LINSOLVERS: linmeth = a
+  else: sys.exit( "Unknown argument " + a )
+if solver is None:
+  for s in ( MIPSLV.GUROBI, MIPSLV.CPLEX, MIPSLV.HIGHS ):
+    if MIPSLV.available( s ): solver = s; break
+if solver is None or not MIPSLV.available( solver ):
+  print( "MIP solver not in this build" )
+  sys.exit( 77 )
+
+def setopt( M, strategy ):
+  O = M.options
+  O.reset( strategy )
+  O.set_mip_solver( solver )
+  O.DISPLEVEL = 0
+  O.CVATOL = O.CVRTOL = 1e-4
+  O.TIMELIMIT = 120.; O.PRETIMELIMIT = 60.
+  O.MINLPSLV.DISPLEVEL = O.MINLPSLV.NLPSLV.DISPLEVEL = O.MINLPSLV.MIPSLV.DISPLEVEL = 0
+  O.MINLPBND.DISPLEVEL = O.MINLPPRE.DISPLEVEL = 0
+  O.MINLPBND.MIPSLV.DISPLEVEL = O.MINLPPRE.MIPSLV.DISPLEVEL = 0
+  if linmeth is not None and NLPSLV.available( NLPSLV.IPOPT ):
+    O.MINLPSLV.NLPSLV.IPOPT.LINMETH = getattr( O.MINLPSLV.NLPSLV.IPOPT, linmeth )
+
+# Models: name -> ( build( M ), sense (1: min; -1: max), f*, objective at x, violation at x, parameter values )
+
+def build_hs071( M ):
+  DAG = pymc.FFGraph()
+  P = [ pymc.FFVar( DAG, "P" + str(i) ) for i in range(4) ]
+  M.set_dag( DAG )
+  M.set_decision( P, 1., 5., 0 )
+  M.set_objective( M.MIN, (P[0]*P[3])*(P[0]+P[1]+P[2])+P[2] )
+  M.add_constraint( M.GE, (P[0]*P[3])*P[1]*P[2]-25 )
+  M.add_constraint( M.EQ, pymc.sqr(P[0])+pymc.sqr(P[1])+pymc.sqr(P[2])+pymc.sqr(P[3])-40 )
+
+def build_qlin( M ):
+  DAG = pymc.FFGraph()
+  x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" )
+  M.set_dag( DAG )
+  M.add_decision( [x,y], -1., 2., 0 )
+  M.set_objective( M.MIN, pymc.pow(x,4) - y )
+  M.add_constraint( M.LE, pymc.pow(x,4)*y - 1 )
+
+def build_maxbil( M ):
+  # x* = (6, 2/3); (1, 4) is another local solution
+  DAG = pymc.FFGraph()
+  x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" )
+  M.set_dag( DAG )
+  M.add_decision( [x], 0., 6., 0 ); M.add_decision( [y], 0., 4., 0 )
+  M.set_objective( M.MAX, x + y )
+  M.add_constraint( M.LE, x*y - 4 )
+
+def fint( x, n ):
+  return (x-1.5)**2 + (n-1.6)**2 - 0.5*x*n + math.exp(0.3*x)
+
+def build_mixint( M ):
+  # n integer in [0,3]; the optimum is computed by enumeration
+  DAG = pymc.FFGraph()
+  x = pymc.FFVar( DAG, "x" ); n = pymc.FFVar( DAG, "n" )
+  M.set_dag( DAG )
+  M.add_decision( [x], 0., 4., 0 ); M.add_decision( [n], 0., 3., 1 )
+  M.set_objective( M.MIN, pymc.sqr(x-1.5) + pymc.sqr(n-1.6) - 0.5*x*n + pymc.exp(0.3*x) )
+  M.add_constraint( M.LE, x + n - 4.5 )
+
+def build_param( M ):
+  # p = 1: min (x-p)^2 + y s.t. x*y >= 1, i.e. min (x-1)^2 + 1/x
+  DAG = pymc.FFGraph()
+  x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" ); p = pymc.FFVar( DAG, "p" )
+  M.set_dag( DAG )
+  M.add_decision( [x], 0.5, 2., 0 ); M.add_decision( [y], 0.5, 4., 0 ); M.add_parameter( [p] )
+  M.set_objective( M.MIN, pymc.sqr(x-p) + y )
+  M.add_constraint( M.GE, x*y - 1 )
+
+def build_haverly( M, costA, xmax ):
+  # Pooling problems. Haverly 2: the local solver returns the optimum -600 with bounds violated
+  # by about 1.5e-5, beyond FEASTOL = 1e-5 but within the relative tolerance FEASREL. Haverly 3:
+  # with the multilinear elimination of RSBB, p = (3A+B)/(Px+Py) where Px+Py can vanish
+  DAG = pymc.FFGraph()
+  A, B, Cx, Cy, Px, Py, x, y, p = [ pymc.FFVar( DAG, n ) for n in "A B Cx Cy Px Py x y p".split() ]
+  M.set_dag( DAG )
+  M.add_decision( [A,B,Cx,Cy,Px,Py], 0., 800., 0 )
+  M.add_decision( [x], 0., xmax, 0 ); M.add_decision( [y], 0., 200., 0 ); M.add_decision( [p], 1., 3., 0 )
+  M.set_objective( M.MIN, costA*A + 16.*B + 10.*(Cx+Cy) - 9.*x - 15.*y )
+  M.add_constraint( M.EQ, Px + Py - A - B )
+  M.add_constraint( M.EQ, x - Px - Cx )
+  M.add_constraint( M.EQ, y - Py - Cy )
+  M.add_constraint( M.EQ, p*(Px+Py) - 3.*A - B )
+  M.add_constraint( M.LE, p*Px + 2.*Cx - 2.5*x )
+  M.add_constraint( M.LE, p*Py + 2.*Cy - 1.5*y )
+
+def build_haverly2( M ): build_haverly( M, 6., 600. )
+def build_haverly3( M ): build_haverly( M, 13., 100. )
+
+def viol_haverly( v, xmax ):
+  A, B, Cx, Cy, Px, Py, x, y, p = v
+  lb = [ 0. ]*8 + [ 1. ]; ub = [ 800. ]*6 + [ xmax, 200., 3. ]
+  return max( [ max( l-w, w-u ) for w, l, u in zip( v, lb, ub ) ]
+              + [ abs( Px+Py-A-B ), abs( x-Px-Cx ), abs( y-Py-Cy ), abs( p*(Px+Py)-3.*A-B ), p*Px+2.*Cx-2.5*x, p*Py+2.*Cy-1.5*y ] )
+
+fintstar = min( fint( 1e-4*k, n ) for n in range(4) for k in range(40001) if 1e-4*k + n <= 4.5 )
+fparstar = min( (0.5+1e-5*k-1.)**2 + 1./(0.5+1e-5*k) for k in range(150001) )
+
+MODELS = {
+  "HS071":  ( build_hs071, 1., 17.014017289,
+              lambda p: p[0]*p[3]*(p[0]+p[1]+p[2])+p[2],
+              lambda p: max( 25.-p[0]*p[1]*p[2]*p[3], abs( sum( v*v for v in p ) - 40. ) ), [] ),
+  "QLIN":   ( build_qlin, 1., -2., lambda p: p[0]**4 - p[1], lambda p: p[0]**4*p[1] - 1., [] ),
+  "MAXBIL": ( build_maxbil, -1., 6.+4./6., lambda p: p[0]+p[1], lambda p: p[0]*p[1] - 4., [] ),
+  "MIXINT": ( build_mixint, 1., fintstar, lambda p: fint( p[0], p[1] ),
+              lambda p: max( p[0]+p[1]-4.5, abs( p[1]-round(p[1]) ) ), [] ),
+  "PARAM":  ( build_param, 1., fparstar, lambda p: (p[0]-1.)**2 + p[1], lambda p: 1.-p[0]*p[1], [ 1. ] ),
+}
+# Models for some strategies only
+EXTRA = {
+  "HAVERLY2": ( build_haverly2, 1., -600., lambda v: 6.*v[0] + 16.*v[1] + 10.*(v[2]+v[3]) - 9.*v[6] - 15.*v[7],
+                lambda v: viol_haverly( v, 600. ), [] ),
+  "HAVERLY3": ( build_haverly3, 1., -400., lambda v: 13.*v[0] + 16.*v[1] + 10.*(v[2]+v[3]) - 9.*v[6] - 15.*v[7],
+                lambda v: viol_haverly( v, 100. ), [] ),
+}
+
+def solve( name, strategy, tune=None, tag="" ):
+  build, sense, fstar, fobj, viol, par = MODELS[name] if name in MODELS else EXTRA[name]
+  what = "%s, %s%s" % ( name, strategy, tag )
+  try:
+    M = MINLGO(); build( M ); setopt( M, STRATEGIES[strategy] )
+    if tune: tune( M )
+    M.setup()
+    pre = M.presolve( par=par )
+    if pre != MINLGO.SUCCESSFUL:
+      check( False, "%s: presolve status %s" % ( what, pre ) ); return None
+    stat = M.optimize()
+    finc, fbnd, x = M.incumbent_value, M.best_bound, list( M.incumbent.x )
+    tol = 1e-5 * ( 1. + abs( fstar ) )
+    gap = 1.5 * max( M.options.CVATOL, M.options.CVRTOL * abs( fstar ) )
+    feas = len( x ) > 0 and viol( x ) <= 1e-4 and abs( fobj( x ) - finc ) <= 10.*tol
+    check( stat == MINLGO.SUCCESSFUL and M.status == MINLGO.SUCCESSFUL and feas
+           and sense * ( finc - fstar ) >= -10.*tol and sense * ( fbnd - fstar ) <= tol and sense * ( finc - fbnd ) <= gap,
+           "%s: status %s, incumbent %.8g, bound %.8g, f* = %.8g, incumbent %s"
+           % ( what, stat, finc, fbnd, fstar, "feasible" if feas else "NOT feasible or absent" ) )
+    return M
+  except RuntimeError as e:
+    check( False, "%s: exception %s" % ( what, e ) )
+  return None
+
+def optfile( text ):
+  f = tempfile.NamedTemporaryFile( "w", suffix=".opt", delete=False )
+  f.write( text ); f.close()
+  return f.name
+
+def main():
+  print( "MIP solver:", solver, " NLP solver:", NLPSLV.Options().SOLVER )
+
+  print( "\n=== GLOBAL SEARCH" )
+  for strategy in STRATEGIES:
+    if only is not None and only != strategy: continue
+    if strategy == "NCVX" and solver != MIPSLV.GUROBI: continue  # refusal checked below
+    for name in MODELS: solve( name, strategy )
+
+  print( "\n=== VARIANTS AND RESULTS" )
+  if only in ( None, "PWREF" ):
+    def presolve2( M ): M.options.PRESOLVE = 2
+    M = solve( "HS071", "PWREF", presolve2, " with PRESOLVE = 2" )
+    if M is not None:
+      X = M.variable_bounds; x = list( M.incumbent.x )
+      check( len( X ) == 4 and len( x ) == 4 and M.stats.walltime_all > 0. and M.stats.walltime_all >= M.stats.walltime_preproc
+             and "TOTAL" in str( M.stats ) and "PWREF" in str( M ),
+             "variable bounds after presolve, incumbent point, statistics and display" )
+    # NLP solver of the local search, selected with set_nlp_solver: every one in this build that takes constraints
+    for s in NLPSLV.available_solvers():
+      if s == NLPSLV.TORCH: continue
+      def nlp( M ): M.options.set_nlp_solver( s )
+      solve( "HS071", "PWREF", nlp, " with set_nlp_solver( %s )" % s.name )
+    def box( M ): M.options.MINLPBND.OBBTMAX = 0
+    solve( "HS071", "FSBB", box, " without bound tightening in the nodes" )
+    # Presolve in a smaller box, from an initial point
+    M = MINLGO(); build_hs071( M ); setopt( M, OPT.PWREF ); M.setup()
+    I = pymc.Interval
+    pre = M.presolve( X=[ I(1.,2.), I(4.,5.), I(3.,5.), I(1.,2.) ], ini=[ 1., 4.7, 3.8, 1.4 ] )
+    stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+    check( stat == MINLGO.SUCCESSFUL and abs( M.incumbent_value - 17.014017289 ) <= 1e-4,
+           "HS071, PWREF in a box around x* from an initial point: incumbent %.8g" % M.incumbent_value )
+    wrong = False
+    try: M.presolve( X=[ I(1.,2.) ] )
+    except ValueError: wrong = True
+    check( wrong, "box of the wrong size refused (ValueError)" )
+    # No refinement iteration: the search ends with the incumbent of the presolve, not converged
+    M = MINLGO(); build_hs071( M ); setopt( M, OPT.PWREF ); M.options.MAXITER = 0; M.setup()
+    pre = M.presolve()
+    stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+    check( stat == MINLGO.INTERRUPTED and M.status == MINLGO.INTERRUPTED and len( M.incumbent.x ) == 4
+           and M.best_bound < M.incumbent_value - 1e-3,
+           "HS071, PWREF with MAXITER = 0: status INTERRUPTED with an incumbent, bound %.6g" % M.best_bound )
+    # Refinement options, and the pooling problem
+    def obbtmip( M ): M.options.BKPTINC = False; M.options.MINLPBND.OBBTCONT = False
+    solve( "HS071", "PWREF", obbtmip, " without BKPTINC, bound tightening on the relaxation with partitions" )
+    def delta( M ): M.options.MINLPBND.BKPTDELTA = 10.; M.options.MINLPBND.BKPTVARS = M.options.MINLPBND.MODELVARS
+    solve( "HS071", "PWREF", delta, " with BKPTDELTA = 10, BKPTVARS = MODELVARS" )
+    def it20( M ): M.options.MAXITER = 20
+    solve( "HAVERLY2", "PWREF", it20 )
+  if only in ( None, "FSBB" ):
+    # Elimination of variables before a search in the space of the remaining ones: with FSBB, through the linear constraints only
+    def reduce2( M ): M.options.REDUCE = 2
+    solve( "HAVERLY2", "FSBB", reduce2, " with REDUCE = 2" )
+    # One object for several solves: the statistics are those of one solve, from which the time limit is counted.
+    # setup starts them anew, and presolve starts from the time of the setup
+    M = MINLGO(); build_hs071( M ); setopt( M, OPT.FSBB )
+    M.setup(); M.presolve(); M.optimize()
+    tprev = M.stats.walltime_all
+    t0 = time.time(); M.setup(); S = M.stats
+    anew = abs( S.walltime_all - S.walltime_setup ) <= 1e-4 and S.walltime_preproc == 0. and S.walltime_slvloc == 0. and S.walltime_slvrel == 0.
+    tsetup = S.walltime_setup
+    M.presolve(); stat = M.optimize(); tall, tel = M.stats.walltime_all, time.time() - t0
+    check( stat == MINLGO.SUCCESSFUL and tprev > 0. and anew and 0. < tall <= tel + 1e-3,
+           "HS071, second solve on one object: statistics started anew by setup, total %.3f s for %.3f s elapsed (%.3f s for the first solve)"
+           % ( tall, tel, tprev ) )
+    stat = M.presolve(); S = M.stats
+    check( stat == MINLGO.SUCCESSFUL and S.walltime_setup == tsetup and abs( S.walltime_all - tsetup - S.walltime_preproc ) <= 1e-3,
+           "HS071, presolve again without setup: a new solve, with the time of the setup kept (%.3f s in total)" % S.walltime_all )
+  for strategy in ( "FSBB", "RSBB" ):
+    if only is not None and only != strategy: continue
+    solve( "HAVERLY3", strategy )
+  if only in ( None, "RSBB" ):
+    def nogsbnd( M ): M.options.MINLPBND.ELIMGSBND = False; M.options.PRESOLVE = 0
+    solve( "HAVERLY3", "RSBB", nogsbnd, " without the invertibility check in the elimination, nor presolve" )
+  if only in ( None, "FSBB" ):
+    # No variable wide enough to branch on at the root: left unresolved, its bound kept
+    M = MINLGO(); build_hs071( M ); setopt( M, OPT.FSBB ); M.options.SBBMINDIAM = 1.; M.setup()
+    pre = M.presolve(); stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+    check( stat == MINLGO.INTERRUPTED and M.unresolved_nodes == 1 and M.best_bound <= 17.014017289 + 1e-5
+           and M.best_bound < M.incumbent_value - 1e-3,
+           "HS071, FSBB with SBBMINDIAM = 1 (no branching): status %s, %d unresolved node, incumbent %.8g, bound %.6g"
+           % ( stat, M.unresolved_nodes, M.incumbent_value, M.best_bound ) )
+
+  print( "\n=== REFUSALS AND INFEASIBLE MODEL" )
+  for s in ( MIPSLV.CPLEX, MIPSLV.HIGHS ):
+    if not MIPSLV.available( s ): continue
+    M = MINLGO(); build_qlin( M ); setopt( M, OPT.NCVX ); M.options.set_mip_solver( s ); M.setup()
+    pre = M.presolve()
+    check( pre == MINLGO.SUCCESSFUL and refused( lambda: M.optimize(), disp=True ), "NCVX refused with %s after a successful presolve" % s )
+  # A model that holds an FFDAGEXT operation, with a strategy that does not branch: the relaxation of the operation is
+  # valid, but depends on the ranges of its operands only, which neither breakpoints nor the MIP solver refine. PWREF
+  # then returns the incumbent and a valid bound, with the gap closed (SUCCESSFUL) or not (INTERRUPTED) -- whether the
+  # operation comes from the elimination of variables in presolve (REDUCE) or from the model
+  def valid( M, stat, fstar ):
+    # for a minimization: incumbent and bound on either side of the optimum, and status SUCCESSFUL only with the gap closed
+    finc, fbnd = M.incumbent_value, M.best_bound
+    tol = 1e-5 * ( 1. + abs( fstar ) ); gap = 1.5 * max( M.options.CVATOL, M.options.CVRTOL * abs( fstar ) )
+    return ( stat in ( MINLGO.SUCCESSFUL, MINLGO.INTERRUPTED ) and finc >= fstar - 10.*tol and fbnd <= fstar + tol
+             and ( stat != MINLGO.SUCCESSFUL or finc - fbnd <= gap ) )
+  if only in ( None, "PWREF" ):
+    M = MINLGO(); build_haverly2( M ); setopt( M, OPT.PWREF ); M.options.REDUCE = 2; M.setup()
+    pre = M.presolve(); stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+    check( pre == MINLGO.SUCCESSFUL and valid( M, stat, -600. ),
+           "HAVERLY2, PWREF with REDUCE = 2: variables eliminated in presolve, status %s, incumbent %.6g, valid bound %.6g" % ( stat, M.incumbent_value, M.best_bound ) )
+    # nothing to eliminate: REDUCE is of no consequence
+    def reduce2( M ): M.options.REDUCE = 2
+    solve( "HS071", "PWREF", reduce2, " with REDUCE = 2, no variable to eliminate" )
+  def build_dagext( M, wrap ):
+    # min (x-2)^2 + (y-1)^2 + 0.3 x y s.t. x y <= 2, with the two functions in one FFDAGEXT operation or as they are;
+    # the objective is convex and its stationary point satisfies the constraint
+    DAG = pymc.FFGraph(); x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" )
+    M.set_dag( DAG ); M.add_decision( [x,y], 0.5, 4., 0 )
+    F = [ pymc.sqr(x-2.) + pymc.sqr(y-1.) + 0.3*x*y, x*y - 2. ]
+    if wrap: F = pymc.FFDAGEXT()( [x,y], pymc.DAGEXT( DAG, [x,y], F ) )
+    M.set_objective( M.MIN, F[0] ); M.add_constraint( M.LE, F[1] )
+  yopt = 1.4/1.955; xopt = 2. - 0.15*yopt; fopt = (xopt-2.)**2 + (yopt-1.)**2 + 0.3*xopt*yopt
+  for strategy, wrap in ( ( "PWREF", False ), ( "FSBB", True ), ( "PWREF", True ) ):
+    if only is not None and only != strategy: continue
+    M = MINLGO(); build_dagext( M, wrap ); setopt( M, STRATEGIES[strategy] ); M.setup()
+    pre = M.presolve(); stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+    check( pre == MINLGO.SUCCESSFUL and valid( M, stat, fopt ) and ( stat == MINLGO.SUCCESSFUL or ( strategy == "PWREF" and wrap ) ),
+           "model %s an FFDAGEXT operation, %s: status %s, incumbent %.6f, valid bound %.6f for the optimum %.6f"
+           % ( "given with" if wrap else "without", strategy, stat, M.incumbent_value, M.best_bound, fopt ) )
+  for s in ( NLPSLV.SNOPT, NLPSLV.IPOPT, NLPSLV.SLSQP, NLPSLV.TORCH ):
+    if NLPSLV.available( s ): continue
+    M = MINLGO(); build_qlin( M ); setopt( M, OPT.PWREF ); M.options.set_nlp_solver( s )
+    check( refused( lambda: M.setup(), disp=True ), "set_nlp_solver( %s ), a solver not in this build: refused at setup" % s.name )
+  M = MINLGO(); build_qlin( M ); setopt( M, OPT.PWREF )
+  r1 = refused( lambda: M.presolve() ); M.setup(); r2 = refused( lambda: M.optimize() )
+  check( r1 and r2 and M.status == MINLGO.ABORTED, "presolve before setup and optimize before presolve refused; status ABORTED before any solve" )
+  M = MINLGO(); build_param( M ); setopt( M, OPT.PWREF ); M.setup()
+  check( refused( lambda: M.presolve() ), "presolve without the parameter values refused" )
+  wrong = False
+  try: M.presolve( par=[ 1., 2. ] )
+  except ValueError: wrong = True
+  check( wrong, "wrong number of parameter values refused (ValueError)" )
+  for strategy in ( "PWREF", "FSBB" ):
+    if only is not None and only != strategy: continue
+    DAG = pymc.FFGraph(); x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" )
+    M = MINLGO(); M.set_dag( DAG ); M.add_decision( [x,y], 0., 1., 0 )
+    M.set_objective( M.MIN, x + y ); M.add_constraint( M.GE, x*y - 2 )
+    setopt( M, STRATEGIES[strategy] ); M.setup()
+    stat = M.presolve()
+    if stat == MINLGO.SUCCESSFUL: stat = M.optimize()
+    check( stat == MINLGO.INFEASIBLE and len( M.incumbent.x ) == 0 and M.incumbent_value >= 1e30,
+           "x*y >= 2 on the unit box, %s: status INFEASIBLE, no incumbent" % strategy )
+
+  print( "\n=== OPTIONS" )
+  O = OPT()
+  check( O.STRATEGY == OPT.NCVX and O.MAXITER == 1 and O.REFORM == 2 and O.MINLPBND.POLIMG.ALLOW_QUAD and not O.MINLPPRE.POLIMG.ALLOW_QUAD
+         and O.MINLPBND.MIPSLV.SAFEBND == MIPSLV.SAFELP,
+         "defaults: strategy NCVX, one iteration, quadratization, quadratic terms retained in the relaxations but not in presolve, safe bounds" )
+  check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
+         "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
+  check( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 and O.MINLPBND.BKPTDELTA == 0. and O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS
+         and not O.BKPTINC and O.MINLPBND.OBBTCONT,
+         "defaults: relative feasibility tolerance 1e-7 for the local solutions, breakpoints at the relaxation point on all image variables" )
+  O.reset( OPT.PWREF )
+  check( O.STRATEGY == OPT.PWREF and O.MAXITER == 10 and O.BKPTINC and O.MINLPBND.OBBTCONT and O.MINLPPRE.OBBTCONT,
+         "reset( PWREF ): breakpoint at the incumbent, bound tightening on the continuous relaxation" )
+  O.reset( OPT.RSBB )
+  check( O.STRATEGY == OPT.RSBB and O.MAXITER == 0 and O.REFORM == 0 and O.REDUCE == 2 and not O.MINLPBND.POLIMG.ALLOW_QUAD,
+         "reset( RSBB ): no iteration limit, elimination, linear relaxations" )
+  check( OPT( OPT.FSBB ).STRATEGY == OPT.FSBB and OPT( OPT.FSBB ).MAXITER == 0, "options constructed for a strategy" )
+  O.CVRTOL = 0.0123; O.MINLPBND.OBBTMAX = 7; O.MINLPSLV.MSLOC = 3
+  C = OPT( O )
+  C.CVRTOL = 0.5
+  check( C.STRATEGY == OPT.RSBB and C.MINLPBND.OBBTMAX == 7 and C.MINLPSLV.MSLOC == 3 and O.CVRTOL == 0.0123, "copy of the options, independent of the original" )
+  M = MINLGO(); M.options = O
+  M.options.MINLPBND.OBBTMAX = 9
+  check( M.options.STRATEGY == OPT.RSBB and M.options.CVRTOL == 0.0123 and M.options.MINLPBND.OBBTMAX == 9 and O.MINLPBND.OBBTMAX == 7,
+         "options assigned to a solver, then modified in place" )
+  for s in ( MIPSLV.GUROBI, MIPSLV.CPLEX, MIPSLV.HIGHS ):
+    O.set_mip_solver( s )
+    check( O.MINLPBND.MIPSLV.SOLVER == s and O.MINLPPRE.MIPSLV.SOLVER == s and O.MINLPSLV.MIPSLV.SOLVER == s,
+           "set_mip_solver( %s ): bounders and local solver" % s )
+  for s in ( NLPSLV.SNOPT, NLPSLV.IPOPT, NLPSLV.SLSQP, NLPSLV.TORCH ):
+    O.set_nlp_solver( s )
+    check( O.MINLPSLV.NLPSLV.SOLVER == s and O.MINLPSLV.MIPSLV.SOLVER == MIPSLV.HIGHS and O.MINLPBND.MIPSLV.SOLVER == MIPSLV.HIGHS,
+           "set_nlp_solver( %s ): local solver, MIP solvers unchanged" % s )
+
+  # Option file: keys of the earlier versions, and the new ones
+  name = optfile( "CVRTOL = 1e-7\nMAXITER = 15\nREDCUTS = -2\n[MINLPBND]\nPREOBBTMAX = 4\nOBBTMAX = 6\nMIPRELGAP = 4e-5\nPREMIPPRESOLVE = 2\n"
+                  "RETAINNLIN = 0\nCPMAX = 5\n[MINLPSLV]\nMSLOC = 5\nNLPFEASTOL = 1e-8\nMIPABSGAP = 1e-4\n" )
+  O = OPT(); O.read( name ); os.remove( name )
+  check( O.STRATEGY == OPT.NCVX and O.CVRTOL == 1e-7 and O.MAXITER == 15 and O.MINLPPRE.OBBTMAX == 4 and O.MINLPBND.OBBTMAX == 6
+         and O.MINLPBND.MIPSLV.MIPRELGAP == 4e-5 and len( O.MINLPBND.POLIMG.ALLOW_NLIN ) == 0 and O.MINLPBND.CPMAX == 5 and O.MINLPPRE.CPMAX == 5
+         and O.MINLPBND.SRED.ORDER == 2 and not O.MINLPBND.SRED.NODIV
+         and O.MINLPSLV.MSLOC == 5 and O.MINLPSLV.NLPSLV.FEASTOL == 1e-8 and O.MINLPSLV.MIPSLV.MIPABSGAP == 1e-4,
+         "option file with keys of the earlier versions" )
+  if MIPSLV.available( MIPSLV.GUROBI ):
+    check( O.MINLPPRE.MIPSLV.GUROBI.PRESOLVE == 2, "solver key passed on to the GUROBI options" )
+  if MIPSLV.available( MIPSLV.HIGHS ):
+    check( O.MINLPPRE.MIPSLV.HIGHS.PRESOLVE == True, "solver key passed on to the HIGHS options" )
+  name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
+                  "DCQUADCUTS = 1\nBKPTDELTA = 8\nBKPTVARS = 2\n[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nNLPFEASREL = 1e-6\n" )
+  O = OPT(); O.CVRTOL = 0.5; O.read( name ); os.remove( name )
+  B = O.MINLPBND
+  check( O.STRATEGY == OPT.FSBB and O.MAXITER == 44 and O.CVRTOL == 1e-3 and B.MIPSLV.SOLVER == MIPSLV.HIGHS
+         and O.MINLPPRE.MIPSLV.SOLVER == MIPSLV.CPLEX and O.MINLPSLV.MIPSLV.SOLVER == MIPSLV.GUROBI and O.MINLPSLV.NLPSLV.SOLVER == NLPSLV.SLSQP
+         and B.MIPSLV.SAFEBND == MIPSLV.SAFEALL and B.RELAXMETH == { B.DRL, B.SCDRL } and B.DCQUADCUTS
+         and B.BKPTDELTA == 8. and B.BKPTVARS == B.ORIGVARS and O.MINLPSLV.NLPSLV.FEASREL == 1e-6,
+         "option file with the new keys: strategy (which resets the options first), solvers, safe bounds, relaxation methods, refinement, relative feasibility tolerance" )
+  # NLP solver in all places with the key NLPSOLVER, as MIPSOLVER for the MIP solvers; the key of the local search
+  # takes precedence, wherever the two stand in the file
+  for s in ( NLPSLV.SNOPT, NLPSLV.IPOPT, NLPSLV.SLSQP, NLPSLV.TORCH ):
+    other = NLPSLV.IPOPT if s == NLPSLV.SLSQP else NLPSLV.SLSQP
+    got = []
+    for text in ( "NLPSOLVER = %s\nMAXITER = 7\n" % s.name,
+                  "NLPSOLVER = %s\n[MINLPSLV]\nNLPSOLVER = %s\n" % ( other.name, s.name ),
+                  "MINLPSLV.NLPSOLVER = %s\nNLPSOLVER = %s\n" % ( s.name, other.name ) ):
+      N = OPT(); N.MINLPSLV.NLPSLV.SOLVER = other
+      name = optfile( text ); N.read( name ); os.remove( name )
+      got.append( N.MINLPSLV.NLPSLV.SOLVER )
+    check( got == [ s, s, s ], "option file: NLPSOLVER = %s selects the NLP solver in all places; MINLPSLV.NLPSOLVER takes precedence" % s.name )
+  check( "--NLPSOLVER " in OPT().keys and "--MINLPSLV.NLPSOLVER " in OPT().keys, "NLPSOLVER among the keys listed, with MINLPSLV.NLPSOLVER" )
+  bad = True
+  for text in ( "NOSUCHKEY = 1\n", "STRATEGY = XYZ\n", "MIPSOLVER = XYZ\n", "NLPSOLVER = XYZ\n", "[MINLPSLV]\nNLPSOLVER = XYZ\n", "MAXITER = abc\n", "[MINLPBND]\nBKPTVARS = 3\n" ):
+    name = optfile( text )
+    if not refused( lambda: OPT().read( name ) ): bad = False
+    os.remove( name )
+  check( bad and refused( lambda: OPT().read( "/nonexistent/check_MINLGO.opt" ), disp=True ),
+         "option file errors raise RuntimeError: missing file, unknown key, strategy, solvers, value, breakpoint variables" )
+  check( "MINLPBND.MIPSOLVER" in O.keys and "STRATEGY" in O.keys and "FSBB" in str( O ) and O.logfile == "",
+         "description of the keys, display of the options" )
+
+  print()
+  if nfail: print( nfail, "check(s) failed" )
+  else: print( "all checks passed" )
+  return nfail
+
+if __name__ == "__main__":
+  sys.exit( main() )

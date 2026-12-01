@@ -1,10 +1,14 @@
 #include <fstream>
 #include <iomanip>
 #include "interval.hpp"
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   #include "nlpslv_snopt.hpp"
-#elif  MC__USE_IPOPT
+#elif  CANON__USE_IPOPT
   #include "nlpslv_ipopt.hpp"
+#endif
+
+#if !defined(CANON__USE_SNOPT) && !defined(CANON__USE_IPOPT)
+  #error "Define at least one of CANON__USE_SNOPT / CANON__USE_IPOPT"
 #endif
 
 // Predrag Milosavljevic, Alejandro G Marchetti, Andrea Cortinovis, Timm Faulwasser, Mehmet Mercangoz, Dominique Bonvin
@@ -60,7 +64,7 @@ int main()
 ////////////////////////////////////////////////////////////////////////
 {
 
-#ifdef MC__USE_SNOPT
+#ifdef CANON__USE_SNOPT
   mc::NLPSLV_SNOPT* NLP = new mc::NLPSLV_SNOPT;
   NLP->options.DISPLEVEL = 0;
   NLP->options.MAXITER   = 200;
@@ -68,8 +72,8 @@ int main()
   NLP->options.OPTIMTOL  = 1e-8;
   NLP->options.GRADMETH  = mc::NLPSLV_SNOPT::Options::FSYM;
   NLP->options.GRADCHECK = false;
-  NLP->options.MAXTHREAD = 0;
-#elif MC__USE_IPOPT
+  NLP->options.MAXTHREAD = 8;
+#elif CANON__USE_IPOPT
   mc::NLPSLV_IPOPT* NLP = new mc::NLPSLV_IPOPT;
   NLP->options.DISPLEVEL = 0;
   NLP->options.MAXITER   = 200;
@@ -78,7 +82,7 @@ int main()
   NLP->options.GRADMETH  = mc::NLPSLV_IPOPT::Options::FSYM;
   NLP->options.HESSMETH  = mc::NLPSLV_IPOPT::Options::LBFGS;
   NLP->options.GRADCHECK = false;
-  NLP->options.MAXTHREAD = 0;
+  NLP->options.MAXTHREAD = 8;
 #endif
 
   mc::FFGraph DAG;

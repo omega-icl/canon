@@ -1,9 +1,10 @@
 // Copyright (C) Benoit Chachuat, Imperial College London.
 // All Rights Reserved.
-// This code is published under the Eclipse Public License.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
-#ifndef MC__BASE_OPT_HPP
-#define MC__BASE_OPT_HPP
+#ifndef CANON__BASE_OPT_HPP
+#define CANON__BASE_OPT_HPP
 
 #include <vector>
 #include <cmath>
@@ -34,6 +35,20 @@ public:
     LE,		//!< Inequality constraint
     GE		//!< Inequality constraint
   };
+
+  //! @brief Power of two by which to multiply a linear row whose <a>n</a> coefficients <a>coef</a> are all below 0.5 in magnitude, so that the largest one comes into [0.5,1). An LP solver discards the coefficients under a threshold (1e-13 in GUROBI, 1e-9 in HIGHS), and a row whose coefficients are all small then loses terms that matter in it; multiplying by a power of two changes no digit. Returns 1, for a row to leave as it is, when a coefficient is 0.5 or more in magnitude, when none is nonzero, or when <a>bmax</a>, the largest magnitude among the finite sides of the row, would reach <a>binf</a> once multiplied, the value from which a solver takes a side as infinite
+  static double row_scale
+    ( unsigned const n, double const* coef, double const bmax=0., double const binf=1e20 )
+    {
+      double amax = 0.;
+      for( unsigned k=0; k<n; ++k )
+        if( std::fabs( coef[k] ) > amax ) amax = std::fabs( coef[k] );
+      if( !( amax > 0. ) || !( amax < 0.5 ) ) return 1.;
+      int e;
+      std::frexp( amax, &e );
+      double const scal = std::ldexp( 1., -e );
+      return bmax * scal < binf? scal: 1.;
+    }
 
   //! @brief Class constructor
   BASE_OPT()

@@ -7,17 +7,16 @@ LDFLAGS = -ldl -Wl,-rpath,\$$ORIGIN -Wl,-rpath,$(PATH_GAMS)
 
 #####
 
+all : check_MINLPSLV doxydoc main
+
+check_MINLPSLV : check_MINLPSLV.o gmomcc.o gevmcc.o optcc.o palmcc.o
+	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
+
 doxydoc : doxydoc.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 
 main : main.o gmomcc.o gevmcc.o optcc.o palmcc.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@ $(LDFLAGS)
-
-doe : doe.o
-	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
-
-doe% : doe%.o
-	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 
 %.o : %.cpp
 	$(CPP) -c $(FLAG_CPP) $(FLAG_CANON) $(INC_CANON) $< -o $@
@@ -31,5 +30,6 @@ doe% : doe%.o
 #####
 
 clean:
-	rm -f doxydoc main doe doe? dict.txt *.o *.lp *.lst *.out *.dat *.eps *.dot *.svg *~
+	rm -f check_MINLPSLV doxydoc main \
+	      dict.txt *.o *.lp *.lst *.out *.dat *.eps *.dot *.svg *~
 
