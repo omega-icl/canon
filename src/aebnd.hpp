@@ -1441,7 +1441,7 @@ AEBND<T,PMT,PVT>::_ge
 //!   - <a>Ix</a> [output] interval state enclosure
 //!   - <a>Ix0</a> [input] a priori interval state bounds (default: NULL)
 //!   - <a>os</a> [input] output stream (default: std::cout)
-//! .
+//!
 //! The return value is the status.
 template <typename T, typename PMT, typename PVT>
 inline
@@ -1570,7 +1570,7 @@ AEBND<T,PMT,PVT>::solve
   return NORMAL;
 }
 
-//! @fn template <typename T, typename PMT, typename PVT> inline typename AEBND<T,PMT,PVT>::STATUS AEBND<T,PMT,PVT>::solve( const PVT*PMp, PVT*PMx, const PVT*PMx0=0, std::ostream&os=std::cout )
+//! @fn template <typename T, typename PMT, typename PVT> template <typename INI> inline typename AEBND<T,PMT,PVT>::STATUS AEBND<T,PMT,PVT>::solve( PVT const* PMp, PVT* PMx, INI const* PMx0, std::ostream& os )
 //!
 //! This function computes an interval enclosure of the solution set of
 //! the parametric AEs:
@@ -1578,7 +1578,7 @@ AEBND<T,PMT,PVT>::solve
 //!   - <a>PMx</a> [output] polynomial model of state enclosure
 //!   - <a>PMx0</a> [input] a priori polynomial model of state bounds (default: NULL)
 //!   - <a>os</a> [input] output stream (default: std::cout)
-//! .
+//!
 //! The return value is the status.
 template <typename T, typename PMT, typename PVT>
 template <typename INI>

@@ -1,63 +1,75 @@
 /*!
 
-@mainpage CANON (version 1.0): Complete search Algorithms for Nonlinear OptimizatioN
+@mainpage CANON: Complete-Search Algorithms for Nonlinear Optimization
 
-@author Benoit C. Chachuat <tt>(b.chachuat@imperial.ac.uk)</tt> and Tanuj Karia <tt>(tanuj.karia17@imperial.ac.uk)</tt>
-@date 2022
+@author Benoit C. Chachuat (project lead), with Tanuj Karia, Marco Sandrin, Lifeng Zhang and Yanlin Zha (Imperial College London), and Claude Fable 5.2 -- see the file <tt>AUTHORS</tt>
+@date 2026
 
-<CENTER><TABLE border="1">
-<TR>
-<TD><CENTER><TABLE BORDER=0>
-  <TR>
-  <TD>CANON is a C++ library for global optimization of nonlinear models using complete search algorithms</TD>
-  </TR>
-  </TABLE></CENTER></TD>
-</TR>
-</TABLE></CENTER> 
+CANON is a header-only C++ library for the local and global optimization of nonlinear and mixed-integer nonlinear programs (NLP, MINLP), and for the enclosure of the feasible sets of such models by complete search. It is built on <A href="https://github.com/omega-icl/mcpp">MC++</A>: a model is declared on a directed acyclic graph (DAG) of factorable functions of MC++, which provides its symbolic representation, its derivatives, and the bounds and relaxations -- interval, McCormick, polynomial models, polyhedral relaxations -- that the complete searches rely on. CANON is also available in Python, as the module <tt>canon</tt> on top of PyMC++ (module <tt>pymcpp</tt>), and as a command-line solver, <tt>canon</tt>, for models read from file.
 
-The complete-search algorithms current implemented in <a>CANON</a> are:
-- Reformulation of the MINLP model as an equivalent mixed-integer quadratically-constrained program (MIQCP), followed by MIQCP global optimization using the solver <A href="http://www.gurobi.com/">GUROBI</A>. Various preprocessing strategies can be used, including local search and bounds tightening, prior to the MIQCP reformulation. The exact reformulation of polynomial subexpressions into quadratic form relies on the introduction of auxiliary variables and constraints. A number of nonlinear terms cam also be handled by <A href="http://www.gurobi.com/">GUROBI</A> via their approximation as piecewise linear expressions; or, alternatively, they can be enclosed by polynomial models within <a>CANON</a>.
-- Piecewise linearization of the MINLP model by progressively adding break-points to a MIP relaxation, thereby creating a convergent sequence of relaxations. The MIP relaxations are solved using  <A href="http://www.gurobi.com/">GUROBI</A>. Various preprocessing strategies can be used, including local search and bounds tightening, prior to the MIP relaxation hierarchy.
+The main components of CANON are:
+- the selection of a MIP solver (<A href="https://www.gurobi.com/">Gurobi</A>, <A href="https://www.ibm.com/products/ilog-cplex-optimization-studio">CPLEX</A>, <A href="https://highs.dev/">HiGHS</A>) and of a local NLP solver (<A href="https://coin-or.github.io/Ipopt/">Ipopt</A>, <A href="https://ccom.ucsd.edu/~optimizers/solvers/snopt/">SNOPT</A>, <A href="https://github.com/jacobwilliams/slsqp">SLSQP</A>, <A href="https://pytorch.org/">LibTorch</A>) at run time, among those compiled in, with safe bounds for the relaxations solved in floating-point arithmetic;
+- the local solution of NLPs and MINLPs (outer approximation, branch-and-bound), the sensitivity of a local solution with respect to the parameters, and its embedding as an external operation in a DAG of MC++;
+- the reformulation of a model -- lifting, quadratization of sparse polynomials, elimination of variables through invertible equality constraints, reduction constraints -- and the computation of rigorous bounds on its global solution value from polyhedral relaxations, with constraint propagation and optimization-based bound tightening;
+- the global optimization of MINLPs, by a single nonconvex relaxation solved by the MIP solver, a hierarchy of piecewise-linear relaxations, or spatial branch-and-bound in the full or a reduced space;
+- the enclosure of the set of points satisfying the constraints of a model by branch-and-prune, e.g. every solution of a system of nonlinear equations;
+- the reading of models written in AMPL (<tt>.nl</tt>, <tt>.mod</tt>) or GAMS (<tt>.gms</tt>).
 .
-<a>CANON</a> can be used by compiling the libraries as an executable, by passing a GAMS model and an option file (optional). Alternatively, <a>CANON</a> may be called from a C++ program by defining the optimization problem using built-in expression trees (from the library <A href="https://projects.coin-or.org/MCpp">MC++</A>.
 
 
 \section sec_CANON_install What do I need to run CANON?
 
-CANON is released as open source code under the <A href="http://www.eclipse.org/legal/epl-v10.html">Eclipse Public License (EPL)</A>.
+CANON is published under the <A href="https://www.eclipse.org/legal/epl-2.0/">Eclipse Public License 2.0</A>, with the GNU General Public License, version 2 or later, as a Secondary License (file <tt>LICENSE</tt>). The solvers and libraries it can be built with keep their own licences.
 
 CANON depends on the following third-party libraries:
-- <A href="https://projects.coin-or.org/MCpp">MC++</A> (version 2.1) for construction, manipulation and bounding of factorable functions
-- <A href="https://web.stanford.edu/group/SOL/snopt.htm">SNOPT</A> (version 7.7) for local solution of NLP problems
-- <A href="http://www.gurobi.com/">GUROBI</A> (version 9.5) for solution of LP/QP/MILP/MIQP/MIQCQP problems
-- <A href="https://www.boost.org/">BOOST</A> for managing the commandline and option files as well as random sampling and interval arithmetic
-- <A href="hhttps://www.gams.com/">GAMS</A> for importing model files written in the GAMS language
+- <A href="https://github.com/omega-icl/mcpp">MC++</A> (version 5) for the construction, manipulation and bounding of factorable functions, and the header <tt>ffblock.hpp</tt> of <A href="https://github.com/omega-icl/cronos">CRONOS</A> for block decompositions
+- <A href="https://www.boost.org/">Boost</A> for interval arithmetic, Sobol' sequences and the command line and option files; <A href="https://arma.sourceforge.net/">Armadillo</A> with BLAS and LAPACK, <A href="https://eigen.tuxfamily.org/">Eigen</A> and SuiteSparse BTF for linear algebra
+- at least one MIP solver among Gurobi, CPLEX and HiGHS, and one NLP solver among Ipopt, SNOPT and SLSQP; optionally LibTorch
+- optionally the <A href="https://github.com/ampl/mp">AMPL MP</A> library and the <A href="https://ampl.com/">AMPL</A> executable, and <A href="https://www.gams.com/">GAMS</A>, to read models from file
+- <A href="https://pybind11.readthedocs.io/">pybind11</A> and PyMC++ for the Python module
 .
 
-On distribution, the main directory should contain three subdirectories:
-- <tt>src</tt> contains the source code of CANON, which consists of header files only and needs linking to third-party libraries.
-- <tt>doc</tt> contains the Doxygen documentation for CANON, which needs to be compiled using the file <tt>CANON.dox</tt> and can then be accessed by opening the file <tt>doc/html/index.html</tt> with any browser.
-- <tt>test</tt> contains simple examples that should help you understand how to use different components of CANON, such as local search, relaxations, and global search.
+The installation is described in the files <tt>INSTALL.md</tt> and <tt>BUILD_CMAKE.md</tt>. The main directory contains:
+- <tt>src</tt>: the headers of CANON, the command-line solver (<tt>minlgo.cpp</tt>), and in <tt>src/interface</tt> the Python binders and check scripts;
+- <tt>test</tt>: the C++ check drivers and examples, one directory per class;
+- <tt>notebook</tt>: tutorials and applications, as Jupyter notebooks;
+- <tt>doc</tt>: this documentation, generated with <tt>cmake --build build --target doc</tt> (or <tt>doxygen CANON.dox</tt> in this directory) and read from <tt>html/index.html</tt>.
 .
 
 <CENTER><TABLE border="1">
 <TR>
 <TD><CENTER><TABLE BORDER=0>
   <TR>
-  <TD>CANON has been developed and tested primarily under Ubuntu Linux with the compiler <a href="http://gcc.gnu.org/"><tt>gcc</tt></a> (with C++17)</TD>
+  <TD>CANON has been developed and tested primarily under Ubuntu Linux with the compiler <a href="http://gcc.gnu.org/"><tt>gcc</tt></a> (with C++20)</TD>
   </TR>
   </TABLE></CENTER></TD>
 </TR>
-</TABLE></CENTER> 
+</TABLE></CENTER>
 
 
 \section sec_CANON_doc Where can I learn more about CANON?
 
 A description of the main components of CANON can be found under <A HREF="pages.html">Related Pages</A>:
-- \ref page_NLPSLV_SNOPT Local (Continuous) Nonlinear Optimization interfacing SNOPT with MC++
-- \ref page_MINLPSLV Local Mixed-Integer Nonlinear Optimization via Outer-Approximation using MC++
-- \ref page_MINLPBND Bounding of Factorable Mixed-Integer Nonlinear Programs using MC++
-- \ref page_MINLGO Global Mixed-Integer Nonlinear Optimization using MC++
+- Solvers selected at run time
+  - \ref page_MIPSLV
+  - \ref page_NLPSLV, with \ref page_NLPSLV_IPOPT, \ref page_NLPSLV_SNOPT, \ref page_NLPSLV_SLSQP and \ref page_NLPSLV_TORCH
+  .
+- Local optimization and sensitivity
+  - \ref page_MINLPSLV
+  - \ref page_NLPSENS
+  - \ref page_FFNLPSLV
+  .
+- Reformulation and bounding
+  - \ref page_SQUAD
+  - \ref page_SELIM
+  - \ref page_SRED
+  - \ref page_MINLPREF
+  - \ref page_MINLPBND
+  .
+- Global optimization and complete search
+  - \ref page_MINLGO
+  - \ref page_MINLCP
+  .
 .
 
 <CENTER><TABLE border="1">
@@ -71,7 +83,6 @@ A description of the main components of CANON can be found under <A HREF="pages.
   </TR>
   </TABLE></CENTER></TD>
 </TR>
-</TABLE></CENTER> 
+</TABLE></CENTER>
 
 */
-

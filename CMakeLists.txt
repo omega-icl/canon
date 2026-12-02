@@ -1096,8 +1096,29 @@ if(CANON_BUILD_EXECUTABLE)
   target_link_libraries(canon_exe PRIVATE canon_headers)
 endif()
 
-# 10. `make check` (or `cmake --build <dir> --target check`): checks the versions, the licence headers and the
-# documentation of the environment variables, then the type stub, then runs the Python check scripts against the
+# Documentation (after CRONOS).  `doc` builds the Doxygen pages into <build>/doc/html; with Doxygen installed,
+# `make check` fails on ANY Doxygen warning, and is skipped with a note otherwise.  Both run doc/CANON.dox through a
+# wrapper that only redirects the output and sets the warning handling, so the project's configuration stays the
+# single source (`cd doc && doxygen CANON.dox` writes doc/html, as before).
+find_package(Doxygen QUIET)
+if(DOXYGEN_FOUND)
+  set(_canon_dox_doc "${CMAKE_CURRENT_BINARY_DIR}/CANON-doc.dox")
+  set(_canon_dox_chk "${CMAKE_CURRENT_BINARY_DIR}/CANON-check.dox")
+  file(WRITE "${_canon_dox_doc}"
+       "@INCLUDE = ${CMAKE_CURRENT_SOURCE_DIR}/doc/CANON.dox\nOUTPUT_DIRECTORY = ${CMAKE_CURRENT_BINARY_DIR}/doc\n")
+  file(WRITE "${_canon_dox_chk}"
+       "@INCLUDE = ${CMAKE_CURRENT_SOURCE_DIR}/doc/CANON.dox\nOUTPUT_DIRECTORY = ${CMAKE_CURRENT_BINARY_DIR}/doc-check\n"
+       "HAVE_DOT = NO\nQUIET = YES\nWARN_AS_ERROR = FAIL_ON_WARNINGS\n")
+  add_custom_target(
+    doc
+    COMMAND ${DOXYGEN_EXECUTABLE} "${_canon_dox_doc}"
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/doc
+    COMMENT "Building the Doxygen documentation into ${CMAKE_CURRENT_BINARY_DIR}/doc/html"
+    VERBATIM)
+endif()
+
+# 10. `make check` (or `cmake --build <dir> --target check`): checks the versions, the licence headers, the
+# Doxygen pages (no warning) and the documentation of the environment variables, then the type stub, then runs the Python check scripts against the
 # freshly built canon module, in order, stopping at the first failure (a script exits non-zero when one of its checks
 # fails; 77 means that nothing could be tested in this build, and the script is reported as skipped).  The scripts
 # that take a MIP solver are run once for each MIP solver compiled in.  The scripts put the directories of
@@ -1174,6 +1195,17 @@ if(ENABLE_PYTHON)
         COMMAND ${Python3_EXECUTABLE} "${CANON_GEN_ENVIRONMENT}" --check "${CMAKE_CURRENT_SOURCE_DIR}"
         ${_check_cmds})
   endif()
+  # The Doxygen pages must come out without a warning (the comments of the headers were brought to zero).
+  if(DOXYGEN_FOUND)
+    set(_check_cmds
+        COMMAND ${CMAKE_COMMAND} -E echo "== doxygen (no warning allowed)"
+        COMMAND ${CMAKE_COMMAND} -E chdir "${CMAKE_CURRENT_SOURCE_DIR}/doc" ${DOXYGEN_EXECUTABLE} "${_canon_dox_chk}"
+        ${_check_cmds})
+  else()
+    set(_check_cmds
+        COMMAND ${CMAKE_COMMAND} -E echo "== doxygen: not found, documentation check skipped"
+        ${_check_cmds})
+  endif()
   # Every .hpp and .cpp file of src/ and test/ carries the project's header, which states the licence as LICENSE does
   # (EPL-2.0 with GPL-2.0-or-later as a Secondary License, plus the SPDX line); tools/update_licence_header.py adds or
   # updates it, `make check` verifies.  Third-party files (another copyright line) are left alone.
@@ -1202,7 +1234,7 @@ if(ENABLE_PYTHON)
       ${_check_cmds}
       DEPENDS canon
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-      COMMENT "Running the canon checks: versions, licence headers, environment variables, type stub, Python checks"
+      COMMENT "Running the canon checks: versions, licence headers, Doxygen, environment variables, type stub, Python checks"
       USES_TERMINAL VERBATIM)
   endif()
 endif()

@@ -34,7 +34,7 @@ methods are those common to all the solvers. The options are in two layers:
   selected solver at mc::NLPSLV::setup and before each solve, overriding the same fields of
   the solver-specific options;
 - the solver-specific options are the complete option structures of the compiled-in solvers,
-  mc::NLPSLV::Options::SNOPT, ::IPOPT, ::SLSQP and ::TORCH (e.g. IPOPT.LINMETH, IPOPT.HESSMETH,
+  mc::NLPSLV::Options::SNOPT, <tt>IPOPT</tt>, <tt>SLSQP</tt> and <tt>TORCH</tt> (e.g. IPOPT.LINMETH, IPOPT.HESSMETH,
   SNOPT.FEASPB, TORCH.SOLVER), passed to the selected solver as they are.
 
 \code

@@ -31,7 +31,7 @@ can replace any of them as the MIP solver of another class. The options are in t
   solves the model,
   overriding the same fields of the solver-specific options;
 - the solver-specific options are the complete option structures of the compiled-in solvers,
-  mc::MIPSLV::Options::GUROBI, ::CPLEX and ::HIGHS (e.g. GUROBI.NONCONVEX, CPLEX.MIPFOCUS,
+  mc::MIPSLV::Options::GUROBI, <tt>CPLEX</tt> and <tt>HIGHS</tt> (e.g. GUROBI.NONCONVEX, CPLEX.MIPFOCUS,
   HIGHS.PRESOLVE), passed to the selected solver as they are.
 
 mc::MIPSLV<T>::Options is a distinct type for each interval type <a>T</a>. The options of

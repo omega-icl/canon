@@ -1,0 +1,138 @@
+# Changes
+
+## 5.0.0 (unreleased)
+
+CANON 5 follows 4.1 (2025) and is built against MC++ 5 (`pymcpp`) and the header `ffblock.hpp` of CRONOS.  Its
+version line is its own from 5.0.0, not in step with MC++ and CRONOS.  Most classes were rewritten or added; the
+summary below goes by component, then lists the results that change for code written against 4.1, and the known
+gaps.
+
+### Solvers selected at run time: MIPSLV, NLPSLV
+
+* **`mc::MIPSLV<T>`** (`mipslv.hpp`, new): one interface to Gurobi (`MIPSLV_GUROBI`), CPLEX (`MIPSLV_CPLEX`, new) and
+  HiGHS (`MIPSLV_HIGHS`, new), selected at run time with `options.SOLVER` among those compiled in
+  (`CANON__USE_GUROBI`, `CANON__USE_CPLEX`, `CANON__USE_HIGHS`).  Options in two layers: the fields common to all
+  solvers, copied to the solver selected; the complete options of each solver, as `options.GUROBI`, `.CPLEX`,
+  `.HIGHS`.  A solver that is not compiled in is refused with `Exceptions::UNAVAILABLE` before anything is solved.
+* **Safe bounds** (`MIPSLV::Options::SAFEBND`): `SAFELP` recomputes the bound of an LP from the row duals in interval
+  arithmetic and certifies an infeasible LP by a Farkas ray (status `INFORUNBND` where it cannot); the bound of a MIP
+  or QCP is backed off (`SAFEBKOFF`).  `SAFEALL` returns proven bounds only.  Default: `NOSAFE` in `MIPSLV`, `SAFELP`
+  in `MINLPBND`.
+* **`mc::NLPSLV`** (`nlpslv.hpp`, new): one interface to Ipopt (`NLPSLV_IPOPT`), SNOPT (`NLPSLV_SNOPT`), SLSQP
+  (`NLPSLV_SLSQP`, new, from `extern/slsqp`) and LibTorch (`NLPSLV_TORCH`, new, bound constraints only), selected at
+  run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over interval bounds; an
+  initial point stored with the model (`set_varini`).  Ipopt's linear solver is chosen at run time among MA57, MA27
+  and MUMPS (`LINMETH = AUTO`), the HSL library loaded from `options.IPOPT.HSLLIB` or `CANON_HSLLIB`.
+
+### Local optimisation and sensitivity: MINLPSLV, NLPSENS, FFNLPSLV
+
+* **`mc::MINLPSLV<T>`**, formerly `MINLPSLV<T,NLP,MIP>`: the NLP and MIP solvers are those of `NLPSLV` and `MIPSLV`,
+  selected in `options.NLPSLV.SOLVER` and `options.MIPSLV.SOLVER`; outer approximation (`SEARCHALG = OA`, HiGHS
+  possible as master MIP solver) or branch-and-bound on the integer variables (`BB`, with `SBBTHREADS` workers).
+* **`mc::NLPSENS`** (`nlpsens.hpp`, new): first-order sensitivities of a local solution -- point, optimal value,
+  multipliers -- with respect to the parameters, after Andersson and Rawlings (2018), independent of the solver.
+* **`mc::FFNLPSLV`** (`ffnlpslv.hpp`, new): the local solution of a parametric NLP as an external operation of an
+  MC++ DAG, with its tangent and adjoint through `NLPSENS`.
+
+### Reformulation and bounding: MINLPREF, MINLPBND, SQUAD, SELIM, SRED, AEBND
+
+* **`mc::MINLPREF<T>`** and **`mc::MINLPBND<T>`**: the MIP solver is that of `MIPSLV` (`options.MIPSLV.SOLVER`), so
+  a build with HiGHS alone compiles; the options of a particular solver moved to `options.MIPSLV.GUROBI.*` (and
+  `.CPLEX.*`, `.HIGHS.*`).  Relaxation methods DRL, DRLQ, SCDRL and SCQ, combinable; quadratic and polynomial cuts;
+  refinement of the relaxation with breakpoints (`nref > 0`); constraint propagation and optimisation-based bound
+  tightening; elimination of variables through invertible equality constraints, with uniqueness over the variable
+  ranges proven by interval Gauss-Seidel on request (`ELIMGSBND`) and the variables that are linear in the whole
+  model preferred (`ELIMLINPREF`); the reduced model held in one `mc::FFDAGEXT` operation.
+* **`mc::SQuad`**, **`mc::SElimEnv`**, **`mc::SRed`** (`squad.hpp`, `selim.hpp`, `sred.hpp`, now in CANON): the MIPs
+  they solve go through `MIPSLV` (`options.MIPSLV`, replacing the `LP*`/`MIP*` fields).  `SQuad` needs Gurobi (its
+  MIP has bilinear constraints; another solver is refused with `Exceptions::MIPQUAD`); `SElim` and `SRed` take any.
+  `SQuad`'s options are a member of each object, no longer static.  `SRed` searches products and divisions of the
+  constraints by monomials in one graph, with the redundant products removed first.
+* **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
+  equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
+
+### Global optimisation and complete search: MINLGO, MINLCP
+
+* **`mc::MINLGO<T>`**, formerly `MINLGO<T,NLP,MIP>`: on `MINLPSLV<T>`, `MINLPBND<T>` and the run-time solvers;
+  `options.set_mip_solver(...)` sets the MIP solver everywhere.  Four strategies (`Options::STRATEGY_TYPE`, formerly
+  `METHOD`): `NCVX` (single relaxation solved to global optimality, Gurobi only), `PWREF` (piecewise-linear
+  relaxations refined with breakpoints), `FSBB` (spatial branch-and-bound in the full space, with `mc::SBBSLV`) and
+  `RSBB` (new: in the reduced space, after elimination of variables).  New accessors `get_incumbent_value()`,
+  `get_best_bound()`, `variable_bounds()`.
+* **Command-line solver `canon`** (`minlgo.cpp`): strategy and solvers from the option file or the command line
+  (`--STRATEGY FSBB --MIPSOLVER HIGHS`), every key of the option file as `--KEY VALUE`; new keys `STRATEGY`,
+  `MIPSOLVER`, `MINLPSLV.NLPSOLVER`, the safe bounds and the relaxation methods.
+* **`mc::MINLCP<T>`** (`minlcp.hpp`, new, with `mc::SBPSLV`): enclosure of the points satisfying the constraints of a
+  mixed-integer model by branch-and-prune, into inner, discarded and open boxes -- in the full space (`FSBP`) or the
+  reduced space (`RSBP`); inclusion tests in interval or sparse Chebyshev arithmetic, contraction by `MINLPBND`.
+
+### Model readers
+
+* **`mc::ModelReader`** (`reader.hpp`): AMPL `.nl` files through the AMPL MP library (`amplio.hpp`, `CANON__WITH_MP`;
+  the former reader on the AMPL solver library is withdrawn); `.mod` files through the AMPL executable, at run time
+  (`CANON__WITH_AMPL`, `AMPL_EXE`), its presolve off unless `options.PRESOLVE`; GAMS `.gms` files through GAMS
+  (`gamsio.hpp`, `CANON__WITH_GAMS`, `GAMS_EXE`).  A reader object can read several models in turn.
+
+### Python: the module canon
+
+* Binders for every class above (14 binders): `canon.MIPSLV`, `NLPSLV`, `FFNLPSLV`, `MINLPSLV`, `SQuad`, `SElim`,
+  `SRed`, `MINLPREF`, `MINLPBND`, `MINLGO`, `MINLCP`, `ModelReader`, with their options and documentation, and a
+  `canon.pyi` type stub.  `canon.__version__`; `canon.build_info()` reports the solvers and readers compiled in, the
+  interval library, and the MC++ and CRONOS releases compiled against.
+* `import canon` imports `pymcpp` (or `pymc`, its former name) and refuses one of another major.minor than the MC++
+  headers it was compiled against.
+* Notebooks in `notebook/`: seven tutorials and six applications (dynamic optimisation with CRONOS, neural networks,
+  systems of equations), replacing the version-4 notebooks of `src/interface`.
+
+### Build, checks and documents
+
+* **CMake build** (`CMakeLists.txt`, `cmake/`, `BUILD_CMAKE.md`), after those of MC++ and CRONOS: the interface target
+  `canon::headers`, the module and its stub, the executable; each solver and reader an option `CANON_WITH_<NAME>`
+  (`AUTO`, `ON`, `OFF`) found from the variables of the Make setup, with a summary table; install components
+  `headers`, `python_modules`, `executables`, `notebooks`.  The Make setup still works.
+* **`make check`**: CANON's version agrees across files (`tools/ci/check_version.py`); every source file carries the
+  licence header (`tools/update_licence_header.py`); the Doxygen pages have no warning; every environment variable
+  read by the code is documented (`tools/gen_environment.py`, `doc/ENVIRONMENT.md`); the type stub has no error; then
+  the twelve Python check scripts, those that take a MIP solver once per MIP solver compiled in.
+* **CTest** (`ENABLE_EXAMPLES`): the C++ check drivers of `test/`, per MIP solver where they take one, the reader
+  tests of `test/Reader` and `test/AMPLIO`; labels by directory and solver, `slow` for the two longest.
+* **Licence**: EPL-2.0 with GPL-2.0-or-later as a Secondary License (`LICENSE`, `LICENSES/`), stated with an SPDX line
+  in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `doc/CANON.dox` documents
+  every header.
+* Removed: the version-4 drivers that used CRONOS 4 or MC++ 4 (`test/DOSEQSLV`, `test/CAMbD`), the exports of the
+  version-4 notebooks, the ASL headers of the former `.nl` reader.
+
+### Results that change
+
+* **Bounds of `MINLPBND`** are safe by default (`SAFELP`): an LP bound may come out slightly lower than the LP
+  optimum, and an LP not proven infeasible is undecided (`INFORUNBND`) instead of infeasible; `MINLGO` and `MINLCP`
+  inherit this.  `MIPSLV.SAFEBND = NOSAFE` restores the previous behaviour.
+* **Bounds that were invalid in 4.1**, now fixed: the elimination read the uniqueness flag of the wrong block (a
+  non-unique inverse could be eliminated); lifted variables were evaluated on a subgraph that missed the earlier
+  lifts; the lift could drop a constraint; an empty integer domain was not detected in constraint propagation; SCQ
+  used the basis of SQUAD; DRLQ could attach the quadratic forms to the wrong functions; the refined cuts never
+  reached the MIP (`nref > 0`).
+* **`MINLGO::optimize` with FSBB** returns a `MINLGO::STATUS` (it returned the status of `SBBSLV`) and recovers the
+  incumbent and the bound of the search; a presolve that proves the incumbent optimal reports `SUCCESSFUL` (it
+  reported `INFEASIBLE`).
+* **`NLPSLV` warm start**: with `warm`, a solve restarts from the previous solution, which now takes precedence over
+  the initial point stored with the model (a model read from file never restarted from it); Ipopt is given that point
+  too.
+* **`MINLPSLV`**: a variable absent from the master MIP (in no cut with a nonzero coefficient) takes the value 0
+  projected on its bounds, rounded if integer; it was set to 0, possibly outside its bounds.
+* **MIPs of `SQuad`, `SElim`, `SRed`**: their cuts are in another order, so a degenerate MIP may return another of its
+  optimal solutions (same objective).
+* **Option names**: `INVBNDGS`, `INVKEEPLIN` and `SElimEnv::Options::MIPDISPLEVEL` no longer exist (`ELIMGSBND`,
+  `ELIMLINPREF`, `MIPSLV.DISPLEVEL`); `MINLGO::Options::METHOD` is `STRATEGY_TYPE`; the Gurobi options of
+  `MINLPBND`, `MINLGO`, `SQuad`, `SElim`, `SRed` are under `MIPSLV.GUROBI`.
+
+### Known gaps
+
+* Strategy `NCVX` of `MINLGO`, and `SQuad`, need Gurobi; with HiGHS or CPLEX alone, use `PWREF`, `FSBB` or `RSBB`.
+* `NLPSLV_TORCH` handles bound constraints only.
+* The interval libraries PROFIL and FILIB++ and `CANON_WITH_HSL` are not tested; the build is tested under Linux with
+  GCC only.
+* `SPoly<>::options.BASIS` is static in MC++: environments of `SQuad`, `SElim` or `MINLPREF` working in different bases
+  on several threads are not safe.
+* `test/AMPLIO/check_amplio.sh`, which compares the reader with the AMPL solver library, is run by hand (it needs ASL).
+* No Python wheels yet: they come with the next stage of the packaging.

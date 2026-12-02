@@ -91,10 +91,6 @@ static std::vector<double> mrow( Eigen::MatrixXd const& M, size_t i ){
   for( Eigen::Index j=0; j<M.cols(); j++ ) v[j] = M( i, j );
   return v;
 }
-// Row k of the derivatives of a solution map with np parameters
-static std::vector<double> row( std::vector<double> const& jac, size_t k, size_t np ){
-  return std::vector<double>( jac.begin()+k*np, jac.begin()+(k+1)*np );
-}
 static std::string str( double v ){
   std::ostringstream o; o << std::setprecision(10) << v; return o.str();
 }

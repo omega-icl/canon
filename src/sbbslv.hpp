@@ -46,7 +46,7 @@ template <typename T> struct lt_SBBNode;
 //! REFERENCES:
 //! - Horst, R., and H. Tuy, <A href="http://books.google.com/books?id=usFjGFvuBDEC&lpg=PA39&ots=DmNqBtTNOQ&dq=global%20optimization%20horst%20tuy&pg=PP1#v=onepage&q&f=false"><i>Global Optimization</i></A>, Springer-Verlag, Berlin, 1996.
 //! - Ryoo, H.S., and N.V. Sahinidis, <A href="http://dx.doi.org/10.1016/0098-1354(94)00097-8">Global optimization of nonconvex NLPs and MINLPs with application in process design</A>, <i>Computers & Chemical Engineering</i>, <b>19</b>(5):551--566, 1995.
-//! - Tawarmalani, M., and N. V. Sahinidis, <A HREF="http://books.google.com/books?id=MjueCVdGZfoC&lpg=PP1&ots=bgaQ0uqGU_&dq=tawarmalani%20sahinidis&pg=PP1#v=onepage&q&f=false">Convexification and Global Optimization in Continuous and Mixed-Integer Nonlinear Programming: Theory, Algorithms, Software, and Applications</A>, Kluwer Academic Publishers, Dordrecht, Vol. 65 in ``Nonconvex Optimization And Its Applications'' series, 2002.
+//! - Tawarmalani, M., and N. V. Sahinidis, <A HREF="http://books.google.com/books?id=MjueCVdGZfoC&lpg=PP1&ots=bgaQ0uqGU_&dq=tawarmalani%20sahinidis&pg=PP1#v=onepage&q&f=false">Convexification and Global Optimization in Continuous and Mixed-Integer Nonlinear Programming: Theory, Algorithms, Software, and Applications</A>, Kluwer Academic Publishers, Dordrecht, Vol. 65 in the series <i>Nonconvex Optimization And Its Applications</i>, 2002.
 //! .
 ////////////////////////////////////////////////////////////////////////
 template <typename T>

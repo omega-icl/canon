@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
 /*!
-\page page_MINLPSLV Local Mixed-Integer Nonlinear Optimizatio
+\page page_MINLPSLV Local Mixed-Integer Nonlinear Optimization
 \author Benoit Chachuat <tt>(b.chachuat@imperial.ac.uk)</tt>
 \version 5
 \date 2026

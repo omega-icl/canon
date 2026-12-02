@@ -17,7 +17,7 @@ Consider a nonlinear optimization problem in the form:
 \f}
 where \f$f, g_1, \ldots, g_m\f$ are factorable, possibly nonlinear, real-valued functions; and \f$x_1, \ldots, x_n\f$ can be either continuous or integer decision variables. The class mc::MINLPREF enables reformulation of such (MI)NLP problems, both lifted and reduced-space formulations, using set arithmetics and optimization-based tools available in <A href="https://projects.coin-or.org/MCpp">MC++</A>.
 
-\section sec_MINLPBND_bound How to Compute a Rigorous Bound on the Global Solution Value of my Optimization Model?
+\section sec_MINLPREF_bound How to Compute a Rigorous Bound on the Global Solution Value of my Optimization Model?
 
 Consider the following MINLP model:
 \f{align*}
