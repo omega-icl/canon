@@ -36,7 +36,7 @@ still works.
 | BLAS / LAPACK, Armadillo | | dense linear algebra |
 | Eigen | >= 3.3 | |
 | SuiteSparse BTF | | block triangular forms (`ffblock.hpp`); HSL MC13/MC21/MC33 instead with `CANON_WITH_HSL=ON` |
-| a MIP solver | Gurobi (12 or later, at run time), CPLEX or HiGHS | at least one; Gurobi is loaded at run time, not linked |
+| a MIP solver | Gurobi (12 or later, at run time), CPLEX (20.1 or later, at run time) or HiGHS | at least one; Gurobi and CPLEX are loaded at run time, not linked |
 | an NLP solver | Ipopt (>= 3.13), SNOPT or SLSQP | at least one; SLSQP is built from `extern/slsqp` with a Fortran compiler |
 | AMPL MP | optional | `.nl` files; with the AMPL executable, `.mod` files |
 | GAMS | optional | `.gms` files |
@@ -69,11 +69,13 @@ cmake -S <canon> -B build \
 
 `MCPP_ROOT` and `CRONOS_ROOT` are also read from the environment; without them, the directories `mcpp` and `cronos`
 next to CANON's are tried.  Each solver and model reader is an option `CANON_WITH_<NAME>`, `AUTO` by default (taken
-when found), `ON` (required) or `OFF`, found from the variables the Make setup reads (`CPLEX_HOME`, `HIGHS_HOME`,
-`IPOPT_HOME`, `SNOPT_HOME`, `AMPLMP_HOME`, `GAMS_HOME`, ...), so a shell where `make` works needs no more.  Gurobi
-needs nothing at build time: its library (Gurobi 12 or later) is loaded at run time, from `CANON_GUROBI_LIBRARY`,
-`GUROBI_HOME`, the package gurobipy or the library search path, and needs a licence of its own -- the licence that
-comes with gurobipy from pip works only from gurobipy.  The configuration ends with a table of what the build holds, and why a component is left out.
+when found), `ON` (required) or `OFF`, found from the variables the Make setup reads (`HIGHS_HOME`, `IPOPT_HOME`,
+`SNOPT_HOME`, `AMPLMP_HOME`, `GAMS_HOME`, ...), so a shell where `make` works needs no more.  Gurobi needs nothing at
+build time: its library (Gurobi 12 or later) is loaded at run time, from `CANON_GUROBI_LIBRARY`, `GUROBI_HOME`, the
+package gurobipy or the library search path, and needs a licence of its own -- the licence that comes with gurobipy
+from pip works only from gurobipy.  Nor does CPLEX: its library (CPLEX 20.1 or later) is loaded at run time, from
+`CANON_CPLEX_LIBRARY`, the CPLEX Optimization Studio in `CPLEX_HOME`, the package cplex (the Community Edition,
+limited to 1000 variables and constraints) or the library search path.  The configuration ends with a table of what the build holds, and why a component is left out.
 
 | variable (cache or environment) | points at |
 |---|---|
@@ -153,10 +155,11 @@ documentation: `cmake --build build --target doc`, then `build/doc/html/index.ht
 | `No MIP solver found` or `No NLP solver found` at configuration | set the `<SOLVER>_HOME` of one (the table at the end of the configuration says why each was left out), or `-DCANON_REQUIRE_SOLVERS=OFF` for a build without |
 | `extern/pybind11 is pybind11 3.1.0` | check out v3.0.4 there, or remove `extern/pybind11` |
 | a warning that the Torch setting differs from `pymcpp`'s | build both with Torch, or both without |
-| `MIPSLV::Exceptions` `UNAVAILABLE`, or strategy `NCVX` refused | the solver selected cannot be used -- `MIPSLV.unavailable_reason(solver)` tells why, and for Gurobi `canon.build_info()["gurobi"]` the library found; `NCVX` needs Gurobi: select `PWREF`, `FSBB` or `RSBB` with another MIP solver |
+| `MIPSLV::Exceptions` `UNAVAILABLE`, or strategy `NCVX` refused | the solver selected cannot be used -- `MIPSLV.unavailable_reason(solver)` tells why, and for Gurobi and CPLEX `canon.build_info()["gurobi"]` and `["cplex"]` the library found; `NCVX` needs Gurobi: select `PWREF`, `FSBB` or `RSBB` with another MIP solver |
 | `make check` stops at `gen_environment.py --check` | the code reads an environment variable that `doc/ENVIRONMENT.md` does not document: describe it in `tools/gen_environment.py`, then `cmake --build build --target gen-environment` |
 | `make check` stops at `update_licence_header.py --check` | a new source file without the project's header: `python tools/update_licence_header.py` adds it |
 | `PIP license can only be used from gurobipy interface` for GUROBI | the Gurobi library found is that of gurobipy, with the licence that pip installed: Gurobi needs a licence of your own (academic, WLS, licence server; `GRB_LICENSE_FILE`), with a Gurobi installation in `GUROBI_HOME` or the library of gurobipy |
+| `Community Edition. Problem size limits exceeded` for CPLEX (error 1016) | the CPLEX library found is that of the Python package cplex, limited to 1000 variables and 1000 constraints: point `CPLEX_HOME` (or `CANON_CPLEX_LIBRARY`) at a CPLEX Optimization Studio, or select another MIP solver |
 | Gurobi under WSL2 refuses its licence after a restart | the MAC address changes at each start: see the fix in the Make setup below |
 
 ## The Make setup

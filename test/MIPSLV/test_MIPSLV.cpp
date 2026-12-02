@@ -106,8 +106,9 @@ int main()
     return 1;
   }
 #elif defined(CANON__USE_CPLEX)
-  catch( IloException const& e ){
-    std::cerr << "IloException: " << e.getMessage() << std::endl;
+  catch( mc::CPXException const& e ){
+    std::cerr << "CPXException - Error code: " << e.getErrorCode() << std::endl
+              << e.getMessage() << std::endl;
     return 1;
   }
 #endif

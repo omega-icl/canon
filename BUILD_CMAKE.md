@@ -64,7 +64,7 @@ Each is a three-state option `CANON_WITH_<NAME>`:
 | option | found from | what it enables | licence |
 |---|---|---|---|
 | `CANON_WITH_GUROBI` | nothing at build time: the library is loaded at run time (below) | `mc::MIPSLV_GUROBI` (`CANON__USE_GUROBI`): MILP, MIQCP incl. nonconvex, nonlinear constraints | commercial |
-| `CANON_WITH_CPLEX` | `CPLEX_HOME` (the Studio directory, holding `cplex/`, `concert/`), `CPLEX_STUDIO_DIR<release>` | `mc::MIPSLV_CPLEX` (`CANON__USE_CPLEX`): MILP, convex MIQCP | commercial |
+| `CANON_WITH_CPLEX` | nothing at build time: the library is loaded at run time (below) | `mc::MIPSLV_CPLEX` (`CANON__USE_CPLEX`): MILP, convex MIQCP | commercial |
 | `CANON_WITH_HIGHS` | `HIGHS_HOME`, or HiGHS's CMake package on `CMAKE_PREFIX_PATH` | `mc::MIPSLV_HIGHS` (`CANON__USE_HIGHS`): MILP | MIT |
 | `CANON_WITH_IPOPT` | `IPOPT_HOME` (holding `include/coin-or/`, `lib/`), or `ipopt.pc` through pkg-config | `mc::NLPSLV_IPOPT` (`CANON__USE_IPOPT`) | EPL-2.0 |
 | `CANON_WITH_SNOPT` | `SNOPT_HOME` | `mc::NLPSLV_SNOPT` (`CANON__USE_SNOPT`) | commercial |
@@ -79,7 +79,7 @@ The configuration prints what it took, with the release and the library found, a
 ```
 -- CANON 5.0.0 -- solvers and model readers (-DCANON_WITH_<NAME>=AUTO|ON|OFF)
 --   MIP solvers    GUROBI ON   loaded at run time; GUROBI_HOME holds /opt/gurobi1400/linux64/lib/libgurobi140.so
---                  CPLEX  OFF  not found: set CPLEX_HOME to the CPLEX Studio directory holding cplex/ and concert/
+--                  CPLEX  ON   loaded at run time; CPLEX_HOME holds /opt/ibm/ILOG/CPLEX_Studio2211/cplex/bin/x86-64_linux/libcplex2211.so
 --                  HIGHS  ON   1.16.0  /opt/highs/lib/cmake/highs
 --   NLP solvers    IPOPT  ON   3.14.20  /opt/ipopt/lib/libipopt.so
 --   ...
@@ -88,8 +88,8 @@ The configuration prints what it took, with the release and the library found, a
 Notes:
 
 * **At least one MIP solver and one NLP solver** (Ipopt, SNOPT or SLSQP) are required; `-DCANON_REQUIRE_SOLVERS=OFF`
-  lifts that.  Gurobi, compiled in unless disabled, counts as a MIP solver, but needs its library and a licence at
-  run time: give a build HiGHS too.  mc::MIPSLV and mc::NLPSLV select among the solvers compiled in at run time;
+  lifts that.  Gurobi and CPLEX, compiled in unless disabled, count as MIP solvers, but need their library (and for
+  Gurobi a licence) at run time: give a build HiGHS too.  mc::MIPSLV and mc::NLPSLV select among the solvers compiled in at run time;
   `canon.build_info()` reports those compiled in, `MIPSLV.available` and `NLPSLV.available` those that can be used.
 * **Ipopt**: version 3.13 or later (headers under `coin-or/`).  A shared `libipopt` carries its own dependencies.  For
   a static one, pkg-config supplies them when `ipopt.pc` is installed; otherwise list them in
@@ -111,6 +111,17 @@ Notes:
   is true when a library is found and starts an environment, i.e. finds a licence -- the licence that comes with
   gurobipy from pip is refused outside gurobipy itself, so Gurobi then needs a licence of its own (academic, WLS,
   licence server).  `MIPSLV.unavailable_reason(GUROBI)` tells why it is not available.
+* **CPLEX** likewise is called through its C callable library, loaded when the first model is built
+  (`src/cpxapi.hpp`): no CPLEX header or library is needed to build CANON, `CANON_WITH_CPLEX` is on unless set `OFF`,
+  and a build works with whichever CPLEX, 20.1 or later, it finds when it runs.  The library is looked for, in this
+  order: the file or directory in the environment variable `CANON_CPLEX_LIBRARY`; the CPLEX Optimization Studio in
+  `CPLEX_HOME` (`cplex/bin/<platform>/`), then in the directories `CPLEX_STUDIO_DIR<release>` that the installer of
+  CPLEX sets; the Python package cplex, whose wheels carry the library (`cplex/_internal`; the module `canon` gives
+  its location when imported); the names `libcplex2211.so`, ... (`.dylib`, `cplex2211.dll`) on the library search
+  path.  `MIPSLV.available(CPLEX)` is true when a library is found and solves a small LP.  The CPLEX of the package
+  cplex is the Community Edition, which refuses models of more than 1000 variables or 1000 constraints (error 1016):
+  `canon.build_info()["cplex"]["community"]` tells, and the default MIP solver is then HiGHS, if compiled in, ahead
+  of CPLEX.  `MIPSLV.unavailable_reason(CPLEX)` tells why CPLEX is not available.
 * **HiGHS built with GPU support** (`CUPDLP_GPU`): its CMake package names the targets `CUDA::cudart`, `CUDA::cublas`
   and `CUDA::cusparse` without looking for the CUDA toolkit that defines them, and CMake stops on it when generating.
   CANON then links the shared `libhighs` itself, with the include directories of the package, and leaves the CUDA

@@ -175,7 +175,7 @@ pyOptionsCPLEX
  .def_readwrite( "LPWARMSTART",  &OPTCPLEX::LPWARMSTART,  "Use of warm start information for LP optimization [Default: 1=use; Other options: 0=ignore; 2=use also after presolve]" )
  .def_readwrite( "NUMERICFOCUS", &OPTCPLEX::NUMERICFOCUS, "Emphasis on precision over speed, for numerically difficult models [Default: False]" )
  .def_readwrite( "MIPFOCUS",     &OPTCPLEX::MIPFOCUS,     "MIP emphasis [Default: 0=balanced; 1=feasibility; 2=optimality; 3=best bound; 4=hidden feasibility]" )
- .def_readwrite( "LOGFILE",      &OPTCPLEX::LOGFILE,      "Name of CPLEX log file [Default: -]" )
+ .def_readwrite( "LOGFILE",      &OPTCPLEX::LOGFILE,      "Name of CPLEX log file, which receives the output of CPLEX in place of the screen [Default: -]" )
 ;
 #endif
 
@@ -198,7 +198,7 @@ pyMIPSLVOptions
  .def_property( "SOLVER",
    []( OPT const& self ){ return (MIPSLV::SOLVER_TYPE)(int)self.SOLVER; },
    []( OPT& self, MIPSLV::SOLVER_TYPE const slv ){ self.SOLVER = (typename MIP::SOLVER_TYPE)(int)slv; },
-   "MIP solver (GUROBI, CPLEX, HIGHS), in effect at the next reset or set_cuts [Default: first available]" )
+   "MIP solver (GUROBI, CPLEX, HIGHS), in effect at the next reset or set_cuts [Default: first available, a Community Edition of CPLEX after HIGHS]" )
  .def_readwrite( "CONTRELAX",  &OPT::CONTRELAX,  "Relaxation of binary/integer variables as continuous variables, for the variables added after it is set [Default: False=no relaxation; Other options: True=enable continuous relaxation]" )
  .def_readwrite( "FEASTOL",    &OPT::FEASTOL,    "Tolerance for constraint feasibility in LP solve [Default: 1e-6]" )
  .def_readwrite( "INTFEASTOL", &OPT::INTFEASTOL, "Tolerance for integral feasibility [Default: 1e-5]" )
@@ -291,13 +291,13 @@ pyMIPSLV
    "available",
    []( MIPSLV::SOLVER_TYPE const& slv ){ return MIPSLV::available( slv ); },
    py::arg("solver"),
-   "whether a solver can be used: compiled in and, for GUROBI, whose library is found at run time and finds a licence (tried once)"
+   "whether a solver can be used: compiled in and, for GUROBI and CPLEX, whose library is found at run time -- and for GUROBI finds a licence (tried once)"
  )
  .def_static(
    "unavailable_reason",
    []( MIPSLV::SOLVER_TYPE const& slv ){ return MIPSLV::unavailable_reason( slv ); },
    py::arg("solver"),
-   "why a solver cannot be used: not compiled in, or -- GUROBI -- no library found (the places looked at), or no licence"
+   "why a solver cannot be used: not compiled in, or -- GUROBI, CPLEX -- no library found (the places looked at), or for GUROBI no licence"
  )
  .def_static(
    "available_solvers",

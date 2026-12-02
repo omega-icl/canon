@@ -40,6 +40,7 @@ static constexpr bool kGUROBI = true;
 static constexpr bool kGUROBI = false;
 #endif
 #if defined(CANON__USE_CPLEX) || defined(MC__USE_CPLEX)
+#include "cpxapi.hpp"
 static constexpr bool kCPLEX = true;
 #else
 static constexpr bool kCPLEX = false;
@@ -166,6 +167,19 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
   catch( py::error_already_set& ){}
 #endif
 
+#if defined(CANON__USE_CPLEX) || defined(MC__USE_CPLEX)
+  // CPLEX is loaded at run time (cpxapi.hpp), when the first model is built: the Python package cplex, whose wheels
+  // carry the library of the Community Edition (in cplex/_internal), is one of the places looked at, after
+  // CANON_CPLEX_LIBRARY, CPLEX_HOME and CPLEX_STUDIO_DIR<release> -- its directory found without importing it
+  try{
+    py::object spec = py::module_::import( "importlib.util" ).attr( "find_spec" )( "cplex" );
+    if( !spec.is_none() && !spec.attr( "submodule_search_locations" ).is_none() )
+      for( auto const& d : spec.attr( "submodule_search_locations" ) )
+        mc::cpx::add_search_path( py::str( d ).cast<std::string>() );
+  }
+  catch( py::error_already_set& ){}
+#endif
+
   mc_base( m );
   mc_reader( m );     // after mc_base: ModelReader derives from BASE
   mc_mipslv( m );
@@ -198,16 +212,19 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
     rd["GAMS"]    = kGAMS;
     rd["MP"]      = kMP;
     rd["AMPL"]    = kAMPL;
-    bool const commercial = kCPLEX || kSNOPT || kHSL;   // Gurobi is not linked: it is loaded at run time
+    bool const commercial = kSNOPT || kHSL;   // Gurobi and CPLEX are not linked: they are loaded at run time
     py::dict d;
     d["version"]      = kVersion;
     d["license"]      = "EPL-2.0";
     std::string note = commercial
       ? "CANON is distributed under the Eclipse Public License 2.0; this binary also links commercial or licensed "
-        "solver libraries (CPLEX, SNOPT or HSL), which are subject to their own licences"
+        "solver libraries (SNOPT or HSL), which are subject to their own licences"
       : "links no GPL and no commercial component: this binary is distributed under the Eclipse Public License 2.0";
-    if( kGUROBI )
-      note += "; Gurobi, if used, is loaded at run time from the user's own installation, under its own licence";
+    if( kGUROBI || kCPLEX )
+      note += std::string( "; " ) + ( kGUROBI && kCPLEX? "Gurobi and CPLEX": kGUROBI? "Gurobi": "CPLEX" )
+            + ", if used, " + ( kGUROBI && kCPLEX? "are": "is" )
+            + " loaded at run time from the user's own installation, under " + ( kGUROBI && kCPLEX? "their": "its" )
+            + " own licence";
     d["license_note"] = note;
     d["mip_solvers"]  = mip;
     d["nlp_solvers"]  = nlp;
@@ -238,6 +255,21 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
       d["gurobi"]  = g;
     }
 #endif
+#if defined(CANON__USE_CPLEX) || defined(MC__USE_CPLEX)
+    {
+      // The CPLEX library loaded at run time: found, usable (it solves a small linear program), and its edition
+      py::dict c;
+      std::string why;
+      bool const loaded = mc::cpx::loadable( &why );
+      c["library"]   = loaded? py::object( py::str( mc::cpx::library().path ) ): py::object( py::none() );
+      c["release"]   = loaded? py::object( py::str( mc::cpx::library().release() ) ): py::object( py::none() );
+      bool const usable = loaded && mc::cpx::usable( &why );
+      c["usable"]    = usable;
+      c["community"] = usable && mc::cpx::community();
+      c["message"]   = usable? std::string(): why;
+      d["cplex"]     = c;
+    }
+#endif
 #if defined(CANON_MCPP_VERSION)
     d["mcpp_compiled"] = CANON_MCPP_VERSION;      // the MC++ headers this module was compiled against
 #endif
@@ -257,6 +289,8 @@ A solver compiled in may still be unusable at run time, e.g. without a licence: 
 ``NLPSLV.available`` tell which can be used. Gurobi is not linked but loaded at run time, from CANON_GUROBI_LIBRARY,
 GUROBI_HOME, the package gurobipy or the library search path: ``gurobi`` tells the ``library`` and ``release``
 found, whether it is ``usable`` (it starts an environment, i.e. finds a licence) and, if not, the ``message`` why --
-asking starts an environment once.
+asking starts an environment once. CPLEX is loaded at run time likewise, from CANON_CPLEX_LIBRARY, CPLEX_HOME,
+CPLEX_STUDIO_DIR<release>, the package cplex or the library search path: ``cplex`` tells the same, and whether the
+library is the ``community`` edition, limited to 1000 variables and 1000 constraints, as in the package cplex.
 )doc" );
 }

@@ -11,27 +11,31 @@
 #include <cassert>
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <sstream>
 #include <iomanip>
 #include <iostream>
 
 #include "base_opt.hpp"
 #include "polimage.hpp"
-#include <ilcplex/ilocplex.h>
+#include "cpxapi.hpp"
 
 #undef MC__MIPSLV_DEBUG
 #undef MC__MIPSLV_TRACE
+
+// CPLEX is called through its C callable library, loaded at run time (cpxapi.hpp): CPLEX 20.1 or later, found when
+// the first model is built.
 
 namespace mc
 {
 //! @brief C++ class for solution of mixed-integer programs using CPLEX
 ////////////////////////////////////////////////////////////////////////
-//! mc::MIPSLV_CPLEX is a C++ class to enable the construction and 
-//! solution of mixed-integer programs (MILP, MIQP, MIQCQP) using the
-//! Concert Technology C++ API of IBM ILOG CPLEX. Note that CPLEX does
-//! not support general nonlinear constraints or nonconvex quadratic
-//! constraints; an exception is thrown if such terms are passed by
-//! PolImg.
+//! mc::MIPSLV_CPLEX is a C++ class to enable the construction and
+//! solution of mixed-integer programs (MILP, MIQP, MIQCP) using the
+//! C callable library of IBM ILOG CPLEX (20.1 or later), loaded at run
+//! time (see cpxapi.hpp). Note that CPLEX does not support general
+//! nonlinear constraints or nonconvex quadratic constraints; an
+//! exception is thrown if such terms are passed by PolImg.
 ////////////////////////////////////////////////////////////////////////
 template< typename T>
 class MIPSLV_CPLEX
@@ -39,28 +43,28 @@ class MIPSLV_CPLEX
 {
 public:
   // Typedef's
-  typedef std::map< const PolVar<T>*, IloNumVar, lt_PolVar<T> > t_MIPVar;
-  typedef IloRange t_MIPCtr;
-  
+  //! @brief Variable of the CPLEX problem: its column
+  typedef std::map< const PolVar<T>*, int, lt_PolVar<T> > t_MIPVar;
+  //! @brief Linear constraint of the CPLEX problem: a handle that stays valid when other constraints are removed
+  struct t_MIPCtr
+  {
+    //! @brief Handle (-1: no constraint)
+    long id = -1;
+  };
+
 protected:
 
+  //! @brief CPLEX library
+  cpx::Library const* _CPXlib;
+
   //! @brief CPLEX environment
-  IloEnv _CPXenv;
+  cpx::env_t* _CPXenv;
 
-  //! @brief CPLEX model
-  IloModel* _CPXmodel;
-
-  //! @brief CPLEX solver
-  IloCplex* _CPXcplex;
-
-  //! @brief CPLEX objective
-  IloObjective _CPXobj;
+  //! @brief CPLEX problem
+  cpx::lp_t* _CPXlp;
 
   //! @brief map of variables in MIP model vs DAG
   t_MIPVar _MIPvar;
-
-  //! @brief CPLEX aborter for terminating a running solve
-  IloCplex::Aborter* _CPXaborter;
 
   //! @brief whether CPLEX has sent an exception
   bool _CPXexcpt;
@@ -68,30 +72,40 @@ protected:
   //! @brief Polyhedral image environment
   PolImg<T>* _POLenv;
 
+  //! @brief Number of linear rows in the problem
+  int _CPXnrow;
+
+  //! @brief Row of the linear constraint of each handle (-1: removed)
+  std::vector<int> _CPXrow;
+
+  //! @brief Termination flag of the environment, set by terminate
+  volatile int _CPXterm;
+
+  //! @brief Log file of the environment (empty: none)
+  std::string _CPXlog;
+
 public:
 
   //! @brief Constructor
   MIPSLV_CPLEX
     ()
-    : _CPXmodel( nullptr ),
-      _CPXcplex( nullptr ),
-      _CPXaborter( nullptr ),
+    : _CPXlib( nullptr ),
+      _CPXenv( nullptr ),
+      _CPXlp( nullptr ),
       _CPXexcpt( false ),
       _POLenv( nullptr ),
-      _startVars( nullptr ),
-      _startVals( nullptr ),
-      _CPXpartial( false )
+      _CPXnrow( 0 ),
+      _CPXterm( 0 )
     {}
 
   //! @brief Destructor
   virtual ~MIPSLV_CPLEX()
     {
-      delete _startVals;
-      delete _startVars;
-      delete _CPXaborter;
-      delete _CPXcplex;
-      delete _CPXmodel;
-      if( _CPXenv.getImpl() ) _CPXenv.end();
+      if( _CPXlp )  _CPXlib->freeprob( _CPXenv, &_CPXlp );
+      if( _CPXenv ){
+        if( !_CPXlog.empty() ) _CPXlib->setlogfilename( _CPXenv, nullptr, nullptr );
+        _CPXlib->closeCPLEX( &_CPXenv );
+      }
     }
 
   //! @brief MIP solution status
@@ -104,7 +118,7 @@ public:
      TIMELIMIT,   //!< Time limit reached
      OTHER        //!< Undefined
   };
-  
+
   //! @brief MIP options
   struct Options
   {
@@ -214,7 +228,7 @@ public:
     int DISPLEVEL;
     //! @brief Whether a ray proving infeasibility is wanted from an infeasible LP, see mc::MIPSLV::Options::SAFEBND. CPLEX returns one when its dual simplex finds the LP infeasible, but none when its presolve does; with DUALRAY, the presolve is limited to primal reductions (Preprocessing::Reduce = 1), so that it does not report a model as infeasible or unbounded without telling which.
     bool DUALRAY;
-    //! @brief The name of the CPLEX log file. Use an empty string for no log file.
+    //! @brief The name of the CPLEX log file, to which the output of CPLEX goes instead of the screen when DISPLEVEL is positive (appended to the file). Use an empty string for no log file.
     std::string LOGFILE;
     //! @brief The name of the file to be written before solving the model. Valid suffixes are .mps, .lp, or .sav for writing the model.
     std::string OUTPUTFILE;
@@ -259,7 +273,7 @@ public:
 
   //! @brief Add constraint in MIP
   t_MIPCtr add_constraint
-    ( unsigned const nCtr, PolVar<T> const* pCtr, double const* cCtr, 
+    ( unsigned const nCtr, PolVar<T> const* pCtr, double const* cCtr,
       t_CTR const& tCtr, double const rhs=0., bool const appvar_=true );
 
   //! @brief Modify constraint RHS in MIP
@@ -268,8 +282,9 @@ public:
 
   //! @brief Dummy constraint in MIP
   t_MIPCtr dummy_constraint
-    ();
-    
+    ()
+    { return t_MIPCtr(); }
+
   //! @brief Remove constraint from MIP
   void remove_constraint
     ( t_MIPCtr & ctr );
@@ -287,19 +302,12 @@ public:
         auto itv = _set_var( X, appvar_ );
         if( itv == _MIPvar.end() ) return false;
         if( pval ){
-          if( !_startVars ){
-            _startVars = new IloNumVarArray( _CPXenv );
-            _startVals = new IloNumArray( _CPXenv );
-          }
-          _startVars->add( itv->second );
-          _startVals->add( *pval );
+          _startind.push_back( itv->second );
+          _startval.push_back( *pval );
         }
-        _CPXcplex->setPriority( itv->second, (int)priority );
+        _priority[itv->second] = (int)priority;
       }
       catch( std::runtime_error const& e ){
-        return false;
-      }
-      catch( IloException const& e ){
         return false;
       }
       return true;
@@ -313,7 +321,7 @@ public:
       auto itv = _MIPvar.find( const_cast<PolVar<T>*>(&X) );
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_CPLEX - Error: Querying non-partipating variable");
-      return _CPXcplex->getValue( itv->second );
+      return _get_x( itv->second );
     }
 
   //! @brief Value of DAG variable <a>X</a> after last MIP call
@@ -328,7 +336,7 @@ public:
       if( itv == _MIPvar.end() ) std::cerr << X << " " << *itp->second << std::endl;
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_CPLEX - Error: Querying non-partipating variable");
-      return _CPXcplex->getValue( itv->second );
+      return _get_x( itv->second );
     }
 
   //! @brief Optimal cost value after last MIP call
@@ -336,7 +344,9 @@ public:
     ()
     const
     {
-      return _CPXcplex->getObjValue();
+      double v = 0.;
+      _check( _CPXlib->getobjval( _CPXenv, _CPXlp, &v ), "objective value" );
+      return v;
     }
 
   //! @brief Optimal cost bound after last MIP call
@@ -344,10 +354,10 @@ public:
     ()
     const
     {
-      if( _CPXcplex->isMIP() )
-        return _CPXcplex->getBestObjValue();
-      else
-        return _CPXcplex->getObjValue();
+      if( !_is_mip() ) return get_objective();
+      double v = 0.;
+      _check( _CPXlib->getbestobjval( _CPXenv, _CPXlp, &v ), "objective bound" );
+      return v;
     }
 
   //! @brief Whether the model has integer variables or SOS
@@ -355,9 +365,8 @@ public:
     ()
     const
     {
-      if( _CPXexcpt || !_CPXcplex ) return false;
-      try{ return _CPXcplex->isMIP(); }
-      catch( IloException const& ){ return false; }
+      if( _CPXexcpt || !_CPXlp ) return false;
+      return _is_mip();
     }
 
   //! @brief Whether the last MIP call found a feasible solution, e.g. before a time limit
@@ -365,9 +374,10 @@ public:
     ()
     const
     {
-      if( _CPXexcpt || !_CPXcplex ) return false;
-      try{ return _CPXcplex->isPrimalFeasible(); }
-      catch( IloException const& ){ return false; }
+      if( _CPXexcpt || !_CPXlp ) return false;
+      int method = 0, type = 0, pfeas = 0, dfeas = 0;
+      if( _CPXlib->solninfo( _CPXenv, _CPXlp, &method, &type, &pfeas, &dfeas ) ) return false;
+      return type != cpx::NO_SOLN && pfeas;
     }
 
   //! @brief Status after last MIP call
@@ -375,123 +385,141 @@ public:
     ()
     const
     {
-      if( _CPXexcpt ) return OTHER;
-      IloAlgorithm::Status stat = _CPXcplex->getStatus();
-      IloCplex::CplexStatus cstat = _CPXcplex->getCplexStatus();
-      switch( stat ){
-       case IloAlgorithm::Optimal:    return OPTIMAL;
-       case IloAlgorithm::Feasible:
-         // Distinguish sub-optimal from time-limit
-         if( cstat == IloCplex::AbortTimeLim )
-           return TIMELIMIT;
-         return SUBOPTIMAL;
-       case IloAlgorithm::Infeasible:  return INFEASIBLE;
-       case IloAlgorithm::Unbounded:   return UNBOUNDED;
-       case IloAlgorithm::InfeasibleOrUnbounded: return INFORUNBND;
+      if( _CPXexcpt || !_CPXlp ) return OTHER;
+      switch( _CPXlib->getstat( _CPXenv, _CPXlp ) ){
+       case cpx::STAT_OPTIMAL:
+       case cpx::STAT_OPTIMAL_FACE_UNBOUNDED:
+       case cpx::MIP_OPTIMAL:
+       case cpx::MIP_OPTIMAL_TOL:
+       case cpx::MIP_OPTIMAL_POPULATED:
+       case cpx::MIP_OPTIMAL_POPULATED_TOL:
+         return OPTIMAL;
+       case cpx::STAT_INFEASIBLE:
+       case cpx::MIP_INFEASIBLE:
+         return INFEASIBLE;
+       case cpx::STAT_INForUNBD:
+       case cpx::MIP_INForUNBD:
+         return INFORUNBND;
+       case cpx::STAT_UNBOUNDED:
+       case cpx::MIP_UNBOUNDED:
+         return UNBOUNDED;
+       case cpx::STAT_ABORT_TIME_LIM:
+       case cpx::STAT_ABORT_DETTIME_LIM:
+       case cpx::MIP_TIME_LIM_FEAS:
+       case cpx::MIP_TIME_LIM_INFEAS:
+       case cpx::MIP_DETTIME_LIM_FEAS:
+       case cpx::MIP_DETTIME_LIM_INFEAS:
+         return TIMELIMIT;
+       // Stopped or unable to reach the tolerances: sub-optimal if a feasible solution was found
+       case cpx::STAT_OPTIMAL_INFEAS:
+       case cpx::STAT_NUM_BEST:
+       case cpx::STAT_ABORT_IT_LIM:
+       case cpx::STAT_ABORT_OBJ_LIM:
+       case cpx::STAT_ABORT_USER:
+       case cpx::STAT_FEASIBLE:
+       case cpx::STAT_FIRSTORDER:
+       case cpx::MIP_SOL_LIM:
+       case cpx::MIP_NODE_LIM_FEAS:
+       case cpx::MIP_FAIL_FEAS:
+       case cpx::MIP_MEM_LIM_FEAS:
+       case cpx::MIP_ABORT_FEAS:
+       case cpx::MIP_OPTIMAL_INFEAS:
+       case cpx::MIP_FAIL_FEAS_NO_TREE:
+       case cpx::MIP_FEASIBLE:
+         return has_solution()? SUBOPTIMAL: OTHER;
        default:
-         if( cstat == IloCplex::AbortTimeLim )
-           return TIMELIMIT;
          return OTHER;
       }
     }
 
-  //! @brief Linear program held by the solver, with the multipliers of its rows after the last solve: dual values, or a ray proving infeasibility if <a>ray</a> is true. Quadratic and SOS constraints are left out. Returns false if the multipliers are not available, e.g. after a MIP solve The linear program <a>lp</a> is of the type mc::MIPSLV<T>::t_LP, or any type with the same fields
+  //! @brief Linear program held by the solver, with the multipliers of its rows after the last solve: dual values, or a ray proving infeasibility if <a>ray</a> is true (which needs the option DUALRAY). Quadratic and SOS constraints are left out. Returns false if the multipliers are not available, e.g. after a MIP solve The linear program <a>lp</a> is of the type mc::MIPSLV<T>::t_LP, or any type with the same fields
   template <typename LP>
   bool get_lp
     ( LP& lp, bool const ray )
-    const
-    {
-      lp.clear();
-      if( _CPXexcpt || !_CPXcplex || !_CPXmodel ) return false;
-      try{
-        // Variables, in the order of the map, and their indices
-        std::map<IloInt,unsigned> ndx;
-        for( auto const& [pvar,var] : _MIPvar ){
-          if( !ndx.insert( { var.getId(), (unsigned)lp.collb.size() } ).second ) continue;
-          lp.collb.push_back( var.getLB() );
-          lp.colub.push_back( var.getUB() );
-        }
-        lp.colobj.assign( lp.collb.size(), 0. );
+    const;
 
-        // Objective
-        lp.minimize = ( _CPXobj.getSense() == IloObjective::Minimize );
-        lp.objcst   = _CPXobj.getConstant();
-        for( IloExpr::LinearIterator it = _CPXobj.getLinearIterator(); it.ok(); ++it ){
-          auto itv = ndx.find( it.getVar().getId() );
-          if( itv == ndx.end() ) return false;
-          lp.colobj[itv->second] += it.getCoef();
-        }
-
-        // Linear rows
-        size_t const nrow = _CPXrows.size();
-        lp.row.assign( nrow, {} ); lp.rowlb.resize( nrow ); lp.rowub.resize( nrow );
-        for( size_t i=0; i<nrow; ++i ){
-          lp.rowlb[i] = _CPXrows[i].getLB();
-          lp.rowub[i] = _CPXrows[i].getUB();
-          for( IloExpr::LinearIterator it = _CPXrows[i].getLinearIterator(); it.ok(); ++it ){
-            auto itv = ndx.find( it.getVar().getId() );
-            if( itv == ndx.end() ) return false;
-            lp.row[i].push_back( { itv->second, it.getCoef() } );
-          }
-        }
-        lp.partial = _CPXpartial;
-        lp.mip     = _CPXcplex->isMIP();
-        if( lp.mip ) return false;
-
-        // Multipliers
-        lp.rowmul.assign( nrow, 0. );
-        if( !ray ){
-          for( size_t i=0; i<nrow; ++i )
-            lp.rowmul[i] = _CPXcplex->getDual( _CPXrows[i] );
-          // Values of the variables, if there is a solution
-          if( _CPXcplex->isPrimalFeasible() ){
-            lp.colval.assign( lp.collb.size(), 0. );
-            for( auto const& [pvar,var] : _MIPvar ){
-              auto itv = ndx.find( var.getId() );
-              if( itv == ndx.end() ){ lp.colval.clear(); break; }
-              try{ lp.colval[itv->second] = _CPXcplex->getValue( var ); }
-              catch( IloException const& ){ lp.colval.clear(); break; }
-            }
-          }
-          return true;
-        }
-        std::map<IloInt,unsigned> rndx;
-        for( size_t i=0; i<nrow; ++i ) rndx[_CPXrows[i].getId()] = i;
-        IloConstraintArray rayctr( _CPXenv );
-        IloNumArray        rayval( _CPXenv );
-        _CPXcplex->dualFarkas( rayctr, rayval );
-        for( IloInt k=0; k<rayctr.getSize(); ++k ){
-          auto itr = rndx.find( rayctr[k].getId() );
-          if( itr != rndx.end() ) lp.rowmul[itr->second] = rayval[k];
-        }
-        rayctr.end();
-        rayval.end();
-        return true;
-      }
-      catch( IloException const& ){
-        lp.rowmul.clear();
-        return false;
-      }
-    }
-
-  //! @brief Pointer to CPLEX solver
-  IloCplex const* get_solver
+  //! @brief Pointer to the CPLEX problem (C callable library), e.g. for calls of the CPLEX library through mc::cpx::library()
+  cpx::lp_t* get_model
     ()
     const
-    { return _CPXcplex; }
+    { return _CPXlp; }
 
-  //! @brief Pointer to CPLEX model
-  IloModel const* get_model
+  //! @brief Pointer to the CPLEX environment of the problem
+  cpx::env_t* get_env
     ()
     const
-    { return _CPXmodel; }
+    { return _CPXenv; }
+
+  //! @brief The CPLEX library in use (null before the first model)
+  cpx::Library const* library
+    ()
+    const
+    { return _CPXlib; }
 
   //! @brief Terminate solve process
   void terminate
     ()
-    { if( _CPXaborter ) _CPXaborter->abort(); }
+    { _CPXterm = 1; }
 
 protected:
+
+  //! @brief Throw mc::CPXException for the error code <a>err</a> of a call of the CPLEX library, if not zero
+  void _check
+    ( int const err, char const* what )
+    const
+    {
+      if( !err ) return;
+      throw CPXException( _CPXlib->message( _CPXenv, err ) + " (" + what + ")", err );
+    }
+
+  //! @brief Whether the problem is mixed-integer
+  bool _is_mip
+    ()
+    const
+    {
+      int const type = _CPXlib->getprobtype( _CPXenv, _CPXlp );
+      return type == cpx::PROB_MILP || type == cpx::PROB_MIQP || type == cpx::PROB_MIQCP;
+    }
+
+  //! @brief Value of the variable in column <a>j</a> after the last solve
+  double _get_x
+    ( int const j )
+    const
+    {
+      double v = 0.;
+      _check( _CPXlib->getx( _CPXenv, _CPXlp, &v, j, j ), "variable value" );
+      return v;
+    }
+
+  //! @brief Append a variable to the CPLEX problem; its column
+  int _new_var
+    ( double lb, double ub, char const type, std::string const& name="" )
+    {
+      lb = std::max( lb, -cpx::INFBOUND );
+      ub = std::min( ub,  cpx::INFBOUND );
+      double const obj = 0.;
+      char* cname = name.empty()? nullptr: const_cast<char*>( name.c_str() );
+      // A continuous column is added without a type, which would make the problem mixed-integer
+      _check( _CPXlib->newcols( _CPXenv, _CPXlp, 1, &obj, &lb, &ub, type == cpx::CONTINUOUS? nullptr: &type,
+                                cname? &cname: nullptr ), "add variable" );
+      return _CPXlib->getnumcols( _CPXenv, _CPXlp ) - 1;
+    }
+
+  //! @brief Append the linear row sum_k <a>val</a>[k] x[<a>ind</a>[k]] <a>sense</a> <a>rhs</a>, the terms of a
+  //!        same variable summed (the C callable library refuses repeated variables); its row
+  int _new_lin
+    ( unsigned const n, int const* ind, double const* val, char const sense, double const rhs )
+    {
+      _merge( n, ind, val );
+      int const beg = 0;
+      _check( _CPXlib->addrows( _CPXenv, _CPXlp, 0, 1, (int)_linind.size(), &rhs, &sense, &beg, _linind.data(),
+                                _linval.data(), nullptr, nullptr ), "add constraint" );
+      return _CPXnrow++;
+    }
+
+  //! @brief Terms of a linear expression, those of a same variable summed, into _linind and _linval
+  void _merge
+    ( unsigned const n, int const* ind, double const* val );
 
   //! @brief Set options of MIP solver
   void _set_options
@@ -500,44 +528,51 @@ protected:
   //! @brief Append variable to MIP model
   std::pair<typename t_MIPVar::iterator,bool> _add_var
     ( PolVar<T> const* pVar );
-    
+
   //! @brief Append variable to MIP model
   typename t_MIPVar::iterator _set_var
     ( PolVar<T> const& pVar, bool const appvar_ );
-    
+
   //! @brief Append constraint to MIP model
   void _add_cut
     ( PolCut<T> const* pCut, bool const appvar_ );
 
   //! @brief Append constraint to MIP model
   void _add_ctr
-    ( PolCut<T> const* pCut, double lo, double up );
+    ( PolCut<T> const* pCut, char const sense );
+
+  //! @brief Append the objective sum_k <a>cObj</a>[k] x[<a>ind</a>[k]] of sense <a>tObj</a>, in place of the
+  //!        current one
+  void _set_objective
+    ( unsigned const n, int const* ind, double const* cObj, t_OBJ const& tObj );
 
 private:
 
-  //! @brief Accumulated MIP start variables
-  IloNumVarArray* _startVars;
+  //! @brief MIP start: columns and values accumulated until the next solve
+  std::vector<int> _startind;
+  std::vector<double> _startval;
 
-  //! @brief Accumulated MIP start values
-  IloNumArray* _startVals;
-
-  //! @brief Linear rows of the model, for get_lp
-  std::vector<IloRange> _CPXrows;
-
-  //! @brief Whether the model has constraints other than linear rows (quadratic, SOS), for get_lp
-  bool _CPXpartial;
+  //! @brief Branching priorities of the columns
+  std::map<int,int> _priority;
 
   //! @brief Vector of CPLEX variables in linear terms
-  std::vector<IloNumVar> _cutvar;
+  std::vector<int> _cutvar;
 
   //! @brief Vector of variable bounds in linear terms
   std::vector<T> _bndvar;
 
-  //! @brief Vector of CPLEX variables in quadratic terms
-  std::vector<IloNumVar> _cutqvar1;
+  //! @brief Vector of coefficients in the linear terms of a row multiplied by a power of two
+  std::vector<double> _cutcoef;
 
   //! @brief Vector of CPLEX variables in quadratic terms
-  std::vector<IloNumVar> _cutqvar2;
+  std::vector<int> _cutqvar1;
+
+  //! @brief Vector of CPLEX variables in quadratic terms
+  std::vector<int> _cutqvar2;
+
+  //! @brief Terms of a linear expression passed to CPLEX
+  std::vector<int> _linind;
+  std::vector<double> _linval;
 
   //! @brief Private methods to block default compiler methods
   MIPSLV_CPLEX
@@ -548,6 +583,92 @@ private:
 
 template <typename T>
 inline void
+MIPSLV_CPLEX<T>::_merge
+( unsigned const n, int const* ind, double const* val )
+{
+  _linind.assign( ind, ind+n );
+  _linval.assign( val, val+n );
+  // Fast path: no repeated variable
+  bool repeated = false;
+  for( unsigned k=1; k<n && !repeated; ++k )
+    if( std::find( ind, ind+k, ind[k] ) != ind+k ) repeated = true;
+  if( !repeated ) return;
+  std::map<int,double> terms;
+  for( unsigned k=0; k<n; ++k ) terms[ ind[k] ] += val[k];
+  _linind.clear(); _linval.clear();
+  for( auto const& [i,v] : terms ){ _linind.push_back( i ); _linval.push_back( v ); }
+}
+
+template <typename T>
+template <typename LP>
+inline bool
+MIPSLV_CPLEX<T>::get_lp
+( LP& lp, bool const ray )
+const
+{
+  lp.clear();
+  if( _CPXexcpt || !_CPXlp ) return false;
+  try{
+    cpx::Library const& L = *_CPXlib;
+    int const ncol = L.getnumcols( _CPXenv, _CPXlp );
+    int const nrow = L.getnumrows( _CPXenv, _CPXlp );
+    lp.inf      = cpx::INFBOUND;
+    lp.minimize = ( L.getobjsen( _CPXenv, _CPXlp ) == cpx::MIN );
+    lp.objcst   = 0.;
+    lp.mip      = _is_mip();
+    lp.partial  = L.getnumqconstrs( _CPXenv, _CPXlp ) || L.getnumsos( _CPXenv, _CPXlp );
+    lp.colobj.resize( ncol ); lp.collb.resize( ncol ); lp.colub.resize( ncol );
+    if( ncol ){
+      _check( L.getobj( _CPXenv, _CPXlp, lp.colobj.data(), 0, ncol-1 ), "objective" );
+      _check( L.getlb(  _CPXenv, _CPXlp, lp.collb.data(),  0, ncol-1 ), "lower bounds" );
+      _check( L.getub(  _CPXenv, _CPXlp, lp.colub.data(),  0, ncol-1 ), "upper bounds" );
+    }
+    lp.row.assign( nrow, {} ); lp.rowlb.resize( nrow ); lp.rowub.resize( nrow );
+    if( nrow ){
+      // Number of nonzeros: a first call without space returns its opposite as surplus
+      int nnz = 0, surplus = 0;
+      std::vector<int> beg( nrow );
+      L.getrows( _CPXenv, _CPXlp, &nnz, beg.data(), nullptr, nullptr, 0, &surplus, 0, nrow-1 );
+      int const space = surplus < 0? -surplus: 0;
+      std::vector<int> ind( space );
+      std::vector<double> val( space ), rhs( nrow );
+      std::vector<char> sense( nrow );
+      _check( L.getrows( _CPXenv, _CPXlp, &nnz, beg.data(), ind.data(), val.data(), space, &surplus, 0, nrow-1 ),
+              "rows" );
+      _check( L.getsense( _CPXenv, _CPXlp, sense.data(), 0, nrow-1 ), "senses" );
+      _check( L.getrhs( _CPXenv, _CPXlp, rhs.data(), 0, nrow-1 ), "right-hand sides" );
+      for( int i=0; i<nrow; ++i ){
+        int const end = ( i+1 < nrow? beg[i+1]: nnz );
+        for( int k=beg[i]; k<end; ++k )
+          lp.row[i].push_back( { (unsigned)ind[k], val[k] } );
+        lp.rowlb[i] = ( sense[i] == 'L'? -cpx::INFBOUND: rhs[i] );
+        lp.rowub[i] = ( sense[i] == 'G'?  cpx::INFBOUND: rhs[i] );
+      }
+    }
+    // No multipliers for a MIP
+    if( lp.mip ) return false;
+    lp.rowmul.resize( nrow );
+    if( ray ){
+      double proof = 0.;
+      _check( L.dualfarkas( _CPXenv, _CPXlp, lp.rowmul.data(), &proof ), "Farkas ray" );
+      return true;
+    }
+    if( nrow ) _check( L.getpi( _CPXenv, _CPXlp, lp.rowmul.data(), 0, nrow-1 ), "dual values" );
+    // Values of the variables, if there is a solution
+    if( has_solution() ){
+      lp.colval.resize( ncol );
+      if( ncol ) _check( L.getx( _CPXenv, _CPXlp, lp.colval.data(), 0, ncol-1 ), "variable values" );
+    }
+    return true;
+  }
+  catch( CPXException const& ){
+    lp.rowmul.clear();
+    return false;
+  }
+}
+
+template <typename T>
+inline void
 MIPSLV_CPLEX<T>::solve
 ()
 {
@@ -555,23 +676,38 @@ MIPSLV_CPLEX<T>::solve
 
   try{
     _set_options();
-    // Flush accumulated MIP start values
-    if( _startVars && _startVars->getSize() > 0 ){
-      if( options.LPWARMSTART > 0 && _CPXcplex->isMIP() )
-        _CPXcplex->addMIPStart( *_startVars, *_startVals );
-      // For LP/QP, warm starting is handled automatically by CPLEX
-      // through basis retention between successive solve() calls,
-      // controlled by the Advance parameter (options.LPWARMSTART).
-      _startVars->clear();
-      _startVals->clear();
+    if( _is_mip() ){
+      // Branching priorities, and the MIP start accumulated since the last solve
+      if( !_priority.empty() ){
+        std::vector<int> ind, pri;
+        for( auto const& [j,p] : _priority ){ ind.push_back( j ); pri.push_back( p ); }
+        _check( _CPXlib->copyorder( _CPXenv, _CPXlp, (int)ind.size(), ind.data(), pri.data(), nullptr ),
+                "branching priorities" );
+      }
+      if( !_startind.empty() && options.LPWARMSTART > 0 ){
+        int const beg = 0, effort = cpx::MIPSTART_AUTO;
+        _check( _CPXlib->addmipstarts( _CPXenv, _CPXlp, 1, (int)_startind.size(), &beg, _startind.data(),
+                                       _startval.data(), &effort, nullptr ), "MIP start" );
+      }
     }
+    // For LP/QP, warm starting is handled by CPLEX through the basis kept between successive solves,
+    // controlled by the advanced start parameter (options.LPWARMSTART)
+    _startind.clear();
+    _startval.clear();
     if( options.OUTPUTFILE != "" )
-      _CPXcplex->exportModel( options.OUTPUTFILE.c_str() );
-    _CPXcplex->solve();
+      _check( _CPXlib->writeprob( _CPXenv, _CPXlp, options.OUTPUTFILE.c_str(), nullptr ), "write" );
+    _CPXterm = 0;
+    switch( _CPXlib->getprobtype( _CPXenv, _CPXlp ) ){
+      case cpx::PROB_LP:  _check( _CPXlib->lpopt(  _CPXenv, _CPXlp ), "optimize" ); break;
+      case cpx::PROB_QP:  _check( _CPXlib->qpopt(  _CPXenv, _CPXlp ), "optimize" ); break;
+      case cpx::PROB_QCP: _check( _CPXlib->baropt( _CPXenv, _CPXlp ), "optimize" ); break;
+      default:            _check( _CPXlib->mipopt( _CPXenv, _CPXlp ), "optimize" ); break;
+    }
   }
 
-  catch( IloException const& e ){
-    std::cout << "IloException: " << e.getMessage() << std::endl;
+  catch( CPXException const& e ){
+    std::cout << "CPXException - Error code: " << e.getErrorCode() << std::endl
+              << e.getMessage() << std::endl;
     _CPXexcpt = true;
     throw;
   }
@@ -592,31 +728,30 @@ inline void
 MIPSLV_CPLEX<T>::reset
 ()
 {
-  // Delete C++ handles first
-  delete _startVals;  _startVals  = nullptr;
-  delete _startVars;  _startVars  = nullptr;
-  delete _CPXaborter; _CPXaborter = nullptr;
-  delete _CPXcplex;   _CPXcplex   = nullptr;
-  delete _CPXmodel;   _CPXmodel   = nullptr;
+  if( !_CPXenv ){
+    // The library is loaded on the first model: mc::CPXException (error code -1) if there is none
+    _CPXlib = &cpx::library();
+    int err = 0;
+    cpx::env_t* env = _CPXlib->openCPLEX( &err );
+    if( !env )
+      throw CPXException( "CPLEX " + _CPXlib->release() + " (" + _CPXlib->path + "): cannot open an environment: "
+                          + _CPXlib->message( nullptr, err ), err );
+    _CPXenv = env;
+    _check( _CPXlib->setintparam( _CPXenv, cpx::PARAM_SCRIND, 0 ), "screen output" );
+    _check( _CPXlib->setterminate( _CPXenv, &_CPXterm ), "termination flag" );
+  }
+
+  if( _CPXlp ) _CPXlib->freeprob( _CPXenv, &_CPXlp );
+  _CPXlp = nullptr;
+  int err = 0;
+  _CPXlp = _CPXlib->createprob( _CPXenv, &err, "canon" );
+  if( !_CPXlp ) _check( err? err: -1, "new problem" );
   _MIPvar.clear();
-  _CPXrows.clear();
-  _CPXpartial = false;
-
-  // Tear down the Concert environment to release ALL objects
-  // (IloNumVar, IloRange, IloSOS, etc.) accumulated in its pool.
-  // Without this, memory grows at every reset() call because
-  // Concert objects survive the deletion of IloModel/IloCplex.
-  if( _CPXenv.getImpl() ) _CPXenv.end();
-  _CPXenv = IloEnv();
-
-  _CPXmodel   = new IloModel( _CPXenv );
-  _CPXcplex   = new IloCplex( *_CPXmodel );
-  _CPXcplex->setOut( _CPXenv.getNullStream() );
-  _CPXcplex->setWarning( _CPXenv.getNullStream() );
-  _CPXaborter = new IloCplex::Aborter( _CPXenv );
-  _CPXcplex->use( *_CPXaborter );
-  _CPXobj     = IloObjective( _CPXenv );
-  _CPXmodel->add( _CPXobj );
+  _CPXnrow = 0;
+  _CPXrow.clear();
+  _startind.clear();
+  _startval.clear();
+  _priority.clear();
 }
 
 template <typename T>
@@ -650,7 +785,7 @@ inline std::pair<typename MIPSLV_CPLEX<T>::t_MIPVar::iterator,bool>
 MIPSLV_CPLEX<T>::_add_var
 ( PolVar<T> const* pVar_ )
 {
-  IloNumVar var;
+  int var = -1;
   PolVar<T> const* pVar = pVar_;
   // Canonicalise a PolVar copy back to the registered entry (see GUROBI version).
   if( pVar_->id().first == PolVar<T>::VARCONT
@@ -664,20 +799,17 @@ MIPSLV_CPLEX<T>::_add_var
       case PolVar<T>::VARCONT:
       case PolVar<T>::AUXCONT:
       case PolVar<T>::AUXCST:
-        var = IloNumVar( _CPXenv, Op<T>::l(pVar->range()), Op<T>::u(pVar->range()),
-          ILOFLOAT, pVar->name().c_str() );
+        var = _new_var( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()), cpx::CONTINUOUS, pVar->name() );
         break;
-      
+
       case PolVar<T>::VARINT:
       case PolVar<T>::AUXINT:
         if( options.CONTRELAX )
-          var = IloNumVar( _CPXenv, Op<T>::l(pVar->range()), Op<T>::u(pVar->range()),
-            ILOFLOAT, pVar->name().c_str() );
+          var = _new_var( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()), cpx::CONTINUOUS, pVar->name() );
         else if( isequal( Op<T>::l(pVar->range()), 0. ) && isequal( Op<T>::u(pVar->range()), 1. ) )
-          var = IloNumVar( _CPXenv, 0., 1., ILOBOOL, pVar->name().c_str() );
+          var = _new_var( 0., 1., cpx::BINARY, pVar->name() );
         else
-          var = IloNumVar( _CPXenv, Op<T>::l(pVar->range()), Op<T>::u(pVar->range()),
-            ILOINT, pVar->name().c_str() );
+          var = _new_var( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()), cpx::INTEGER, pVar->name() );
         break;
 
       default:
@@ -685,13 +817,13 @@ MIPSLV_CPLEX<T>::_add_var
     }
   }
 
-  catch( IloException const& e ){
-    std::cout << "IloException: " << e.getMessage() << std::endl;
+  catch( CPXException const& e ){
+    std::cout << "CPXException - Error code: " << e.getErrorCode() << std::endl
+              << e.getMessage() << std::endl;
     std::cout << "name: " << pVar->name() << "  range: " << pVar->range() << std::endl;
     throw;
   }
 
-  _CPXmodel->add( var );
   return _MIPvar.insert( std::make_pair( pVar, var ) );
 }
 
@@ -711,19 +843,28 @@ MIPSLV_CPLEX<T>::_set_var
 
 template <typename T>
 inline void
+MIPSLV_CPLEX<T>::_set_objective
+( unsigned const n, int const* ind, double const* cObj, t_OBJ const& tObj )
+{
+  // The objective replaces the current one: every other coefficient is zero
+  int const ncol = _CPXlib->getnumcols( _CPXenv, _CPXlp );
+  std::vector<double> obj( ncol, 0. );
+  std::vector<int> col( ncol );
+  for( int j=0; j<ncol; ++j ) col[j] = j;
+  for( unsigned k=0; k<n; ++k ) obj[ ind[k] ] += cObj[k];
+  if( ncol )
+    _check( _CPXlib->chgobj( _CPXenv, _CPXlp, ncol, col.data(), obj.data() ), "objective" );
+  _check( _CPXlib->chgobjsen( _CPXenv, _CPXlp, tObj == MAX? cpx::MAX: cpx::MIN ), "objective sense" );
+}
+
+template <typename T>
+inline void
 MIPSLV_CPLEX<T>::set_objective
 ( PolVar<T> const& pObj, t_OBJ const& tObj, bool const appvar_ )
 {
-  // Set objective
   auto jtobj = _set_var( pObj, appvar_ );
-  IloExpr expr( _CPXenv );
-  expr += jtobj->second;
-  _CPXobj.setExpr( expr );
-  switch( tObj ){
-    case MIN: _CPXobj.setSense( IloObjective::Minimize ); break;
-    case MAX: _CPXobj.setSense( IloObjective::Maximize ); break;
-  }
-  expr.end();
+  double const one = 1.;
+  _set_objective( 1, &jtobj->second, &one, tObj );
 }
 
 template <typename T>
@@ -732,18 +873,12 @@ MIPSLV_CPLEX<T>::set_objective
 ( unsigned const nObj, PolVar<T> const* pObj, double const* cObj,
   t_OBJ const& tObj, bool const appvar_ )
 {
-  // Set objective
-  IloExpr linobj( _CPXenv );
+  _cutvar.resize( nObj );
   for( unsigned k=0; k<nObj; k++ ){
     auto itvar = _set_var( pObj[k], appvar_ );
-    linobj += cObj[k] * itvar->second;
+    _cutvar[k] = itvar->second;
   }
-  _CPXobj.setExpr( linobj );
-  switch( tObj ){
-    case MIN: _CPXobj.setSense( IloObjective::Minimize ); break;
-    case MAX: _CPXobj.setSense( IloObjective::Maximize ); break;
-  }
-  linobj.end();
+  _set_objective( nObj, _cutvar.data(), cObj, tObj );
 }
 
 template <typename T>
@@ -751,9 +886,8 @@ inline void
 MIPSLV_CPLEX<T>::update_objective
 ( PolVar<T> const& pObj, double const& cObj, bool const appvar_ )
 {
-  // Update objective: extract current expression, modify coefficient
   auto jtobj = _set_var( pObj, appvar_ );
-  _CPXobj.setLinearCoef( jtobj->second, cObj );
+  _check( _CPXlib->chgobj( _CPXenv, _CPXlp, 1, &jtobj->second, &cObj ), "objective" );
 }
 
 template <typename T>
@@ -764,7 +898,7 @@ MIPSLV_CPLEX<T>::update_objective
 {
   for( unsigned k=0; k<nObj; k++ ){
     auto jtobj = _set_var( pObj[k], appvar_ );
-    _CPXobj.setLinearCoef( jtobj->second, cObj[k] );
+    _check( _CPXlib->chgobj( _CPXenv, _CPXlp, 1, &jtobj->second, &cObj[k] ), "objective" );
   }
 }
 
@@ -773,10 +907,15 @@ inline void
 MIPSLV_CPLEX<T>::remove_constraint
 ( typename MIPSLV_CPLEX<T>::t_MIPCtr & ctr )
 {
-  if( ctr.getImpl() )
-    for( auto it=_CPXrows.begin(); it!=_CPXrows.end(); ++it )
-      if( it->getImpl() == ctr.getImpl() ){ _CPXrows.erase( it ); break; }
-  _CPXmodel->remove( ctr );
+  if( ctr.id < 0 || ctr.id >= (long)_CPXrow.size() || _CPXrow[ctr.id] < 0 )
+    throw CPXException( "MIPSLV_CPLEX - Error: Removing a constraint that is not in the model", 0 );
+  int const row = _CPXrow[ctr.id];
+  _check( _CPXlib->delrows( _CPXenv, _CPXlp, row, row ), "remove constraint" );
+  // The rows after the one removed move up by one
+  for( auto& r : _CPXrow ) if( r > row ) --r;
+  _CPXrow[ctr.id] = -1;
+  --_CPXnrow;
+  ctr.id = -1;
 }
 
 template <typename T>
@@ -784,21 +923,10 @@ inline typename MIPSLV_CPLEX<T>::t_MIPCtr &
 MIPSLV_CPLEX<T>::update_constraint
 ( typename MIPSLV_CPLEX<T>::t_MIPCtr & ctr, double const rhs )
 {
-  // For IloRange, adjust bounds depending on current sense
-  double lo = ctr.getLB();
-  double up = ctr.getUB();
-  if( lo == up ){
-    // Equality constraint
-    ctr.setBounds( rhs, rhs );
-  }
-  else if( up < IloInfinity/2. ){
-    // LE constraint: lhs <= rhs
-    ctr.setUB( rhs );
-  }
-  else{
-    // GE constraint: lhs >= rhs
-    ctr.setLB( rhs );
-  }
+  if( ctr.id < 0 || ctr.id >= (long)_CPXrow.size() || _CPXrow[ctr.id] < 0 )
+    throw CPXException( "MIPSLV_CPLEX - Error: Updating a constraint that is not in the model", 0 );
+  int const row = _CPXrow[ctr.id];
+  _check( _CPXlib->chgrhs( _CPXenv, _CPXlp, 1, &row, &rhs ), "right-hand side" );
   return ctr;
 }
 
@@ -808,20 +936,8 @@ MIPSLV_CPLEX<T>::add_constraint
 ( PolVar<T> const& pCtr, t_CTR const& tCtr, double const rhs,
   bool const appvar_ )
 {
-  // Set constraint
-  auto jtctr = _set_var( pCtr, appvar_ );
-  IloExpr lhs( _CPXenv );
-  lhs += jtctr->second;
-  IloRange ctr;
-  switch( tCtr ){
-    case EQ: ctr = IloRange( _CPXenv, rhs, lhs, rhs );             break;
-    case LE: ctr = IloRange( _CPXenv, -IloInfinity, lhs, rhs );    break;
-    case GE: ctr = IloRange( _CPXenv, rhs, lhs, IloInfinity );     break;
-  }
-  _CPXmodel->add( ctr );
-  _CPXrows.push_back( ctr );
-  lhs.end();
-  return ctr;
+  double const one = 1.;
+  return add_constraint( 1, &pCtr, &one, tCtr, rhs, appvar_ );
 }
 
 template <typename T>
@@ -830,67 +946,55 @@ MIPSLV_CPLEX<T>::add_constraint
 ( unsigned const nCtr, PolVar<T> const* pCtr, double const* cCtr,
   t_CTR const& tCtr, double const rhs, bool const appvar_ )
 {
-  // Set constraint
-  IloExpr lhs( _CPXenv );
+  _cutvar.resize( nCtr );
   for( unsigned k=0; k<nCtr; k++ ){
     auto jtctr = _set_var( pCtr[k], appvar_ );
-    lhs += cCtr[k] * jtctr->second;
+    _cutvar[k] = jtctr->second;
   }
-  IloRange ctr;
+  char sense = 'E';
   switch( tCtr ){
-    case EQ: ctr = IloRange( _CPXenv, rhs, lhs, rhs );             break;
-    case LE: ctr = IloRange( _CPXenv, -IloInfinity, lhs, rhs );    break;
-    case GE: ctr = IloRange( _CPXenv, rhs, lhs, IloInfinity );     break;
+    case EQ: sense = 'E'; break;
+    case LE: sense = 'L'; break;
+    case GE: sense = 'G'; break;
   }
-  _CPXmodel->add( ctr );
-  _CPXrows.push_back( ctr );
-  lhs.end();
-  return ctr;
-}
-
-template <typename T>
-inline typename MIPSLV_CPLEX<T>::t_MIPCtr
-MIPSLV_CPLEX<T>::dummy_constraint
-()
-{
-  IloRange ctr;
+  int const row = _new_lin( nCtr, _cutvar.data(), cCtr, sense, rhs );
+  t_MIPCtr ctr;
+  ctr.id = (long)_CPXrow.size();
+  _CPXrow.push_back( row );
   return ctr;
 }
 
 template <typename T>
 inline void
 MIPSLV_CPLEX<T>::_add_ctr
-( PolCut<T> const* pCut, double lo, double up )
+( PolCut<T> const* pCut, char const sense )
 {
   if( pCut->nqvar() ){
-    // Build quadratic expression
-    IloExpr qlhs( _CPXenv );
+    // Quadratic constraint: the terms of a same variable, or of a same pair of variables, summed
+    _merge( pCut->nvar(), _cutvar.data(), pCut->coef() );
+    std::map<std::pair<int,int>,double> quad;
     for( unsigned k=0; k<pCut->nqvar(); k++ )
-      qlhs += pCut->qcoef()[k] * _cutqvar1[k] * _cutqvar2[k];
-    for( unsigned k=0; k<pCut->nvar(); k++ )
-      qlhs += pCut->coef()[k] * _cutvar[k];
-    _CPXmodel->add( IloRange( _CPXenv, lo, qlhs, up ) );
-    _CPXpartial = true;
-    qlhs.end();
+      quad[ std::minmax( _cutqvar1[k], _cutqvar2[k] ) ] += pCut->qcoef()[k];
+    std::vector<int> qrow, qcol;
+    std::vector<double> qval;
+    for( auto const& [ij,v] : quad ){ qrow.push_back( ij.first ); qcol.push_back( ij.second ); qval.push_back( v ); }
+    _check( _CPXlib->addqconstr( _CPXenv, _CPXlp, (int)_linind.size(), (int)qval.size(), pCut->rhs(), (int)sense,
+                                 _linind.data(), _linval.data(), qrow.data(), qcol.data(), qval.data(), nullptr ),
+            "add quadratic constraint" );
   }
   else{
     // A row whose coefficients are all small is multiplied by a power of two, as for the other
     // solvers, which discard the coefficients under a threshold
-    double const scal = BASE_OPT::row_scale( pCut->nvar(), pCut->coef(),
-      std::max( lo > -IloInfinity? std::fabs( lo ): 0., up < IloInfinity? std::fabs( up ): 0. ) );
+    double const* coef = pCut->coef();
+    double rhs = pCut->rhs();
+    double const scal = BASE_OPT::row_scale( pCut->nvar(), coef, std::fabs( rhs ) );
     if( scal != 1. ){
-      if( lo > -IloInfinity ) lo *= scal;
-      if( up <  IloInfinity ) up *= scal;
+      _cutcoef.assign( coef, coef + pCut->nvar() );
+      for( auto& c : _cutcoef ) c *= scal;
+      coef = _cutcoef.data();
+      rhs *= scal;
     }
-
-    // Build linear expression
-    IloExpr lhs( _CPXenv );
-    for( unsigned k=0; k<pCut->nvar(); k++ )
-      lhs += ( scal * pCut->coef()[k] ) * _cutvar[k];
-    IloRange ctr( _CPXenv, lo, lhs, up );
-    _CPXmodel->add( ctr );
-    _CPXrows.push_back( ctr );
-    lhs.end();
+    _new_lin( pCut->nvar(), _cutvar.data(), coef, sense, rhs );
   }
 }
 
@@ -933,49 +1037,29 @@ MIPSLV_CPLEX<T>::_add_cut
   try{
     switch( pCut->type() ){
       case PolCut<T>::EQ:
-        _add_ctr( pCut, pCut->rhs(), pCut->rhs() );
+        _add_ctr( pCut, 'E' );
         break;
 
       case PolCut<T>::LE:
-        _add_ctr( pCut, -IloInfinity, pCut->rhs() );
+        _add_ctr( pCut, 'L' );
         break;
 
       case PolCut<T>::GE:
-        _add_ctr( pCut, pCut->rhs(), IloInfinity );
+        _add_ctr( pCut, 'G' );
         break;
 
-      case PolCut<T>::SOS1:{
-        if( pCut->nqvar() )
-          throw std::runtime_error("MIPSLV_CPLEX - Error: Invalid SOS1 cut with quadratic terms");
-        IloNumVarArray vars( _CPXenv, (IloInt)pCut->nvar() );
-        IloNumArray    wts( _CPXenv, (IloInt)pCut->nvar() );
-        for( unsigned k=0; k<pCut->nvar(); k++ ){
-          vars[(IloInt)k] = _cutvar[k];
-          wts[(IloInt)k]  = pCut->coef()[k];
-        }
-        _CPXmodel->add( IloSOS1( _CPXenv, vars, wts ) );
-        _CPXpartial = true;
-        vars.end();
-        wts.end();
-        break;
-      }
-
+      case PolCut<T>::SOS1:
       case PolCut<T>::SOS2:{
         if( pCut->nqvar() )
-          throw std::runtime_error("MIPSLV_CPLEX - Error: Invalid SOS2 cut with quadratic terms");
-        IloNumVarArray vars( _CPXenv, (IloInt)pCut->nvar() );
-        IloNumArray    wts( _CPXenv, (IloInt)pCut->nvar() );
-        for( unsigned k=0; k<pCut->nvar(); k++ ){
-          vars[(IloInt)k] = _cutvar[k];
-          wts[(IloInt)k]  = pCut->coef()[k];
-        }
-        _CPXmodel->add( IloSOS2( _CPXenv, vars, wts ) );
-        _CPXpartial = true;
-        vars.end();
-        wts.end();
+          throw std::runtime_error( std::string( "MIPSLV_CPLEX - Error: Invalid " )
+                                    + ( pCut->type() == PolCut<T>::SOS1? "SOS1": "SOS2" ) + " cut with quadratic terms");
+        char const type = ( pCut->type() == PolCut<T>::SOS1? cpx::TYPE_SOS1: cpx::TYPE_SOS2 );
+        int const beg = 0;
+        _check( _CPXlib->addsos( _CPXenv, _CPXlp, 1, (int)pCut->nvar(), &type, &beg, _cutvar.data(),
+                                 pCut->coef(), nullptr ), "add SOS constraint" );
         break;
       }
-        
+
       case PolCut<T>::NLIN:
         // CPLEX does not support general nonlinear constraints.
         // All nonlinear cut types from PolImg (IPOW, DPOW, CHEB, PROD,
@@ -985,15 +1069,16 @@ MIPSLV_CPLEX<T>::_add_cut
           "MIPSLV_CPLEX - Error: Nonlinear constraint (type "
           + std::to_string( (int)pCut->op()->type )
           + ") is not supported by CPLEX. "
-          "CPLEX can only solve LP, QP, QCQP (convex), and MIP problems.");
+          "CPLEX can only solve LP, QP, QCP (convex), and MIP problems.");
 
       default:
         throw std::runtime_error("MIPSLV_CPLEX - Error: Unknown cut type");
     }
   }
 
-  catch( IloException const& e ){
-    std::cout << "IloException: " << e.getMessage() << std::endl;
+  catch( CPXException const& e ){
+    std::cout << "CPXException - Error code: " << e.getErrorCode() << std::endl
+              << e.getMessage() << std::endl;
     throw;
   }
 }
@@ -1003,39 +1088,41 @@ inline void
 MIPSLV_CPLEX<T>::_set_options
 ()
 {
-  // Configure output streams first so that setParam diagnostics go
-  // to the intended destination (or are suppressed)
-  if( options.DISPLEVEL > 0 && options.LOGFILE.empty() ){
-    _CPXcplex->setOut( std::cout );
-    _CPXcplex->setWarning( std::cerr );
+  // Output: on the screen, or in the log file, if DISPLEVEL is positive
+  std::string const log = ( options.DISPLEVEL > 0? options.LOGFILE: std::string() );
+  if( log != _CPXlog ){
+    _check( _CPXlib->setlogfilename( _CPXenv, log.empty()? nullptr: log.c_str(), log.empty()? nullptr: "a" ),
+            "log file" );
+    _CPXlog = log;
   }
-  else{
-    _CPXcplex->setOut( _CPXenv.getNullStream() );
-    _CPXcplex->setWarning( _CPXenv.getNullStream() );
-  }
+  _check( _CPXlib->setintparam( _CPXenv, cpx::PARAM_SCRIND, options.DISPLEVEL > 0 && options.LOGFILE.empty() ),
+          "screen output" );
 
   // Display level for simplex and MIP logs
-  _CPXcplex->setParam( IloCplex::Param::Simplex::Display,
-                        options.DISPLEVEL > 1 ? 2 : (options.DISPLEVEL > 0 ? 1 : 0) );
-  if( options.DISPLEVEL > 0 )
-    _CPXcplex->setParam( IloCplex::Param::MIP::Display, 2 );
-  else
-    _CPXcplex->setParam( IloCplex::Param::MIP::Display, 0 );
+  _check( _CPXlib->setintparam( _CPXenv, cpx::PARAM_SIMDISPLAY,
+                                options.DISPLEVEL > 1 ? 2 : (options.DISPLEVEL > 0 ? 1 : 0) ), "simplex display" );
+  _check( _CPXlib->setintparam( _CPXenv, cpx::PARAM_MIPDISPLAY, options.DISPLEVEL > 0 ? 2 : 0 ), "MIP display" );
 
   // CPLEX options
-  _CPXcplex->setParam( IloCplex::Param::Advance,                          options.LPWARMSTART );
-  _CPXcplex->setParam( IloCplex::Param::Simplex::Tolerances::Feasibility, options.FEASTOL );
-  _CPXcplex->setParam( IloCplex::Param::Simplex::Tolerances::Optimality,  options.OPTIMTOL );
-  _CPXcplex->setParam( IloCplex::Param::MIP::Tolerances::Integrality,     options.INTFEASTOL );
-  _CPXcplex->setParam( IloCplex::Param::MIP::Tolerances::MIPGap,          options.MIPRELGAP );
-  _CPXcplex->setParam( IloCplex::Param::MIP::Tolerances::AbsMIPGap,       options.MIPABSGAP );
-  _CPXcplex->setParam( IloCplex::Param::TimeLimit,                        options.TIMELIMIT > 0 ? options.TIMELIMIT : 1e+75 );
-  _CPXcplex->setParam( IloCplex::Param::RootAlgorithm,                    options.ALGO );
-  _CPXcplex->setParam( IloCplex::Param::Preprocessing::Presolve,          options.PRESOLVE ? 1 : 0 );
-  _CPXcplex->setParam( IloCplex::Param::Preprocessing::Reduce,            options.DUALRAY ? 1 : 3 ); // primal reductions only for a ray
-  _CPXcplex->setParam( IloCplex::Param::Emphasis::Numerical,              options.NUMERICFOCUS ? 1 : 0 );
-  _CPXcplex->setParam( IloCplex::Param::Emphasis::MIP,                    options.MIPFOCUS );
-  _CPXcplex->setParam( IloCplex::Param::Threads,                          (int)options.THREADS );
+  auto setint = [&]( int const param, int const val, char const* name ){
+    _check( _CPXlib->setintparam( _CPXenv, param, val ), name );
+  };
+  auto setdbl = [&]( int const param, double const val, char const* name ){
+    _check( _CPXlib->setdblparam( _CPXenv, param, val ), name );
+  };
+  setint( cpx::PARAM_ADVIND,            options.LPWARMSTART,                              "LPWARMSTART" );
+  setdbl( cpx::PARAM_EPRHS,             options.FEASTOL,                                  "FEASTOL" );
+  setdbl( cpx::PARAM_EPOPT,             options.OPTIMTOL,                                 "OPTIMTOL" );
+  setdbl( cpx::PARAM_EPINT,             options.INTFEASTOL,                               "INTFEASTOL" );
+  setdbl( cpx::PARAM_EPGAP,             options.MIPRELGAP,                                "MIPRELGAP" );
+  setdbl( cpx::PARAM_EPAGAP,            options.MIPABSGAP,                                "MIPABSGAP" );
+  setdbl( cpx::PARAM_TILIM,             options.TIMELIMIT > 0 ? options.TIMELIMIT : 1e+75, "TIMELIMIT" );
+  setint( cpx::PARAM_LPMETHOD,          options.ALGO,                                     "ALGO" );
+  setint( cpx::PARAM_PREIND,            options.PRESOLVE ? 1 : 0,                         "PRESOLVE" );
+  setint( cpx::PARAM_REDUCE,            options.DUALRAY ? 1 : 3,                          "DUALRAY" ); // primal reductions only for a ray
+  setint( cpx::PARAM_NUMERICALEMPHASIS, options.NUMERICFOCUS ? 1 : 0,                     "NUMERICFOCUS" );
+  setint( cpx::PARAM_MIPEMPHASIS,       options.MIPFOCUS,                                 "MIPFOCUS" );
+  setint( cpx::PARAM_THREADS,           (int)options.THREADS,                             "THREADS" );
 }
 
 template <typename T>

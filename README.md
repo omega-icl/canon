@@ -64,8 +64,9 @@ a model built in code; they are listed in [doc/ENVIRONMENT.md](doc/ENVIRONMENT.m
 
 CANON depends on MC++ (v5) and the header `ffblock.hpp` of CRONOS, Boost, BLAS/LAPACK, Armadillo, Eigen and
 SuiteSparse BTF; on at least one MIP solver (Gurobi, CPLEX or HiGHS) and one NLP solver (Ipopt, SNOPT or SLSQP); and on
-Python with pybind11 for the `canon` module.  Gurobi is needed at run time only: CANON loads the library of a Gurobi
-installation, or that of the Python package gurobipy, with the user's licence.  Refer to [INSTALL.md](INSTALL.md) for the installation guide and to
+Python with pybind11 for the `canon` module.  Gurobi and CPLEX are needed at run time only: CANON loads the library of
+a Gurobi installation, or that of the Python package gurobipy, with the user's licence, and that of a CPLEX
+Optimization Studio, or of the Python package cplex (the size-limited Community Edition).  Refer to [INSTALL.md](INSTALL.md) for the installation guide and to
 [BUILD_CMAKE.md](BUILD_CMAKE.md) for the complete list of build options.
 
 ```
@@ -103,6 +104,7 @@ extern/slsqp         SLSQP, built with CANON when no SLSQP library is given
 
 CANON is published under the Eclipse Public License 2.0, with the GNU General Public License, version 2 or later, as
 a Secondary License (see [LICENSE](LICENSE)).  The solvers, model readers and libraries CANON can be built with keep
-their own licences, listed in [BUILD_CMAKE.md](BUILD_CMAKE.md#solvers-and-model-readers): some are commercial (CPLEX,
-SNOPT, the AMPL and GAMS systems) or licensed (the HSL routines), and a binary that links one is subject to its terms
-too.  Gurobi is not linked: CANON loads the user's own Gurobi library at run time, which is used under its licence.
+their own licences, listed in [BUILD_CMAKE.md](BUILD_CMAKE.md#solvers-and-model-readers): some are commercial (SNOPT,
+the AMPL and GAMS systems) or licensed (the HSL routines), and a binary that links one is subject to its terms too.
+Gurobi and CPLEX are not linked: CANON loads the user's own Gurobi or CPLEX library at run time, which is used under
+its licence.

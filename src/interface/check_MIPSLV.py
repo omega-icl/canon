@@ -31,6 +31,13 @@ def check( ok, what ):
   print( "  ok    " if ok else "  FAIL  ", what )
   nfail += not ok
 
+def default_solver():
+  # The default MIP solver: the first that can be used, a Community Edition of CPLEX after HIGHS
+  av = MIPSLV.available_solvers()
+  if canon.build_info().get( "cplex", {} ).get( "community" ) and MIPSLV.CPLEX in av and MIPSLV.HIGHS in av:
+    av = [ s for s in av if s != MIPSLV.CPLEX ] + [ MIPSLV.CPLEX ]
+  return av[0] if av else MIPSLV.GUROBI
+
 def near( a, b, tol=1e-6 ):
   return abs( a - b ) <= tol * ( 1. + abs( b ) )
 
@@ -233,7 +240,7 @@ def test_solver( solver ):
          "common options and options." + solver.name + " set after the model: optimum " + str( MIP.val_objective() ) + " (2)" )
   MIP.options.reset()
   check( MIP.options.MIPRELGAP == 1e-4 and MIP.options.MAXTHREAD == 0 and ( specific.PRESOLVE == True if solver == MIPSLV.HIGHS else specific.MIPFOCUS == 0 )
-         and MIP.options.SOLVER == MIPSLV.available_solvers()[0], "options.reset: defaults, including options." + solver.name )
+         and MIP.options.SOLVER == default_solver(), "options.reset: defaults, including options." + solver.name )
 
   # Relaxation of problem 71
   G = image_hs071( False )
@@ -388,6 +395,9 @@ for n in names:
 available = MIPSLV.available_solvers()
 print( "Solvers:", "  ".join( s.name + ( " [off]" if not MIPSLV.available( s ) else " [on]" if not names or s.name in names else " [on, not tested]" ) for s in all_solvers ) )
 check( available == [ s for s in all_solvers if MIPSLV.available( s ) ], "available_solvers() consistent with available()" )
+check( MIPSLV.Options().SOLVER == default_solver(),
+       "default solver " + default_solver().name + ": the first available"
+       + ( ", the Community Edition of CPLEX after HIGHS" if canon.build_info().get( "cplex", {} ).get( "community" ) else "" ) )
 
 # A solver that cannot start a model here (e.g. no licence) is skipped
 usable = []

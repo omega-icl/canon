@@ -50,13 +50,13 @@ endif()
 #
 # Solvers and model readers are three-state options, AUTO | ON | OFF: AUTO takes what is found, ON fails when the
 # component is not found, OFF does not look for it.  Each is found from the variable the Make setup reads
-# (CPLEX_HOME, HIGHS_HOME, IPOPT_HOME, SNOPT_HOME, SLSQP_HOME, AMPLMP_HOME, AMPL_HOME, GAMS_HOME), as a cache or an
-# environment variable.  Gurobi needs nothing at build time: its library is loaded when it runs.  A table at the end
-# of the configuration shows what was taken.
+# (HIGHS_HOME, IPOPT_HOME, SNOPT_HOME, SLSQP_HOME, AMPLMP_HOME, AMPL_HOME, GAMS_HOME), as a cache or an environment
+# variable.  Gurobi and CPLEX need nothing at build time: their libraries are loaded when they run.  A table at the
+# end of the configuration shows what was taken.
 #
 # MIP solvers (mc::MIPSLV selects among those compiled in at run time)
 canon_option(GUROBI AUTO "MIP solver Gurobi (commercial), loaded at run time -- mc::MIPSLV_GUROBI, CANON__USE_GUROBI")
-canon_option(CPLEX AUTO "MIP solver CPLEX (commercial) -- mc::MIPSLV_CPLEX, CANON__USE_CPLEX")
+canon_option(CPLEX AUTO "MIP solver CPLEX (commercial), loaded at run time -- mc::MIPSLV_CPLEX, CANON__USE_CPLEX")
 canon_option(HIGHS AUTO "MIP solver HiGHS (MIT) -- mc::MIPSLV_HIGHS, CANON__USE_HIGHS")
 # NLP solvers (mc::NLPSLV selects among those compiled in at run time)
 canon_option(IPOPT AUTO "NLP solver Ipopt (EPL-2.0) -- mc::NLPSLV_IPOPT, CANON__USE_IPOPT")
@@ -537,10 +537,35 @@ else()
     endif()
   endif()
 endif()
-canon_find_solver(CPLEX CPLEX CPLEX::ILOCPLEX CANON__USE_CPLEX
-                  "set CPLEX_HOME to the CPLEX Studio directory holding cplex/ and concert/")
-if(CANON_HAVE_CPLEX)
-  set(CANON_WHERE_CPLEX "${CPLEX_LIBRARY}")
+# CPLEX likewise is called through its C callable library, loaded at run time (src/cpxapi.hpp), and compiled in
+# unless CANON_WITH_CPLEX=OFF.  Its library (CPLEX 20.1 or later) is found when the first model is built -- from
+# CANON_CPLEX_LIBRARY, CPLEX_HOME, CPLEX_STUDIO_DIR<release>, the Python package cplex (Community Edition, limited to
+# 1000 variables and constraints) or the library search path -- and mc::MIPSLV::available(CPLEX) tells whether it was
+# found.  The table shows the library of CPLEX_HOME, if there is one, for information only.
+set(CANON_HAVE_CPLEX OFF)
+set(CANON_VERSION_CPLEX "")
+set(CANON_WHERE_CPLEX "")
+set(CANON_NOTE_CPLEX "")
+if(CANON_REQ_CPLEX STREQUAL "OFF")
+  set(CANON_NOTE_CPLEX "disabled (CANON_WITH_CPLEX=OFF)")
+else()
+  set(CANON_HAVE_CPLEX ON)
+  list(APPEND CANON_SOLVER_DEFINITIONS CANON__USE_CPLEX)
+  set(CANON_WHERE_CPLEX "loaded at run time")
+  set(_cpx_home "${CPLEX_HOME}")
+  if(NOT _cpx_home AND DEFINED ENV{CPLEX_HOME})
+    set(_cpx_home "$ENV{CPLEX_HOME}")
+  endif()
+  if(_cpx_home)
+    file(GLOB _cpx_libs "${_cpx_home}/cplex/bin/*/libcplex[0-9]*.so" "${_cpx_home}/cplex/bin/*/libcplex[0-9]*.dylib"
+                        "${_cpx_home}/cplex/bin/*/cplex[0-9]*.dll" "${_cpx_home}/bin/*/libcplex[0-9]*.so"
+                        "${_cpx_home}/bin/*/libcplex[0-9]*.dylib" "${_cpx_home}/bin/*/cplex[0-9]*.dll")
+    if(_cpx_libs)
+      list(SORT _cpx_libs COMPARE NATURAL ORDER DESCENDING)
+      list(GET _cpx_libs 0 _cpx_lib)
+      set(CANON_WHERE_CPLEX "loaded at run time; CPLEX_HOME holds ${_cpx_lib}")
+    endif()
+  endif()
 endif()
 
 # HiGHS installs a CMake package (highs-config.cmake, target highs::highs); a library and header search otherwise.
@@ -971,9 +996,9 @@ list(REMOVE_ITEM _canon_nlp_constrained TORCH)   # bound constraints only
 if(CANON_REQUIRE_SOLVERS)
   if(NOT CANON_MIP_SOLVERS)
     message(FATAL_ERROR
-      "No MIP solver found (Gurobi, CPLEX, HiGHS): the relaxations of CANON need one.  Gurobi is disabled: leave "
-      "CANON_WITH_GUROBI on, or set CPLEX_HOME or HIGHS_HOME -- or pass -DCANON_REQUIRE_SOLVERS=OFF to build without "
-      "(see the table of -DCANON_WITH_* options).")
+      "No MIP solver found (Gurobi, CPLEX, HiGHS): the relaxations of CANON need one.  Gurobi and CPLEX are disabled: "
+      "leave CANON_WITH_GUROBI or CANON_WITH_CPLEX on, or set HIGHS_HOME -- or pass -DCANON_REQUIRE_SOLVERS=OFF to "
+      "build without (see the table of -DCANON_WITH_* options).")
   endif()
   if(NOT _canon_nlp_constrained)
     message(FATAL_ERROR
@@ -1286,11 +1311,13 @@ set(CANON_HEADERS
     base_ae.hpp
     base_nlp.hpp
     base_opt.hpp
+    cpxapi.hpp
     extcall.hpp
     ffnlpslv.hpp
     gamsio.hpp
     GamsNLinstr.h
     gamswriter.hpp
+    grbapi.hpp
     minlcp.hpp
     minlgo.hpp
     minlpbnd.hpp

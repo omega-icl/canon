@@ -24,6 +24,16 @@ gaps.
   12).  `MIPSLV::available(GUROBI)` is true when the library is found and starts an environment, i.e. finds a
   licence; the licence that comes with gurobipy from pip is refused outside gurobipy itself.  Errors of the library
   are `mc::GRBException` (message and error code, as the C++ API's `GRBException`).
+* **CPLEX loaded at run time** (`mipslv_cplex.hpp`, `cpxapi.hpp`): `MIPSLV_CPLEX` is written on the C callable library
+  of CPLEX (it was on Concert Technology, linked at build time), whose library -- CPLEX 20.1 or later -- is loaded
+  when the first model is built: from `CANON_CPLEX_LIBRARY`, `CPLEX_HOME` or `CPLEX_STUDIO_DIR<release>`, the Python
+  package cplex (whose wheels carry the library of the Community Edition, limited to 1000 variables and 1000
+  constraints) or the library search path.  Nothing of CPLEX is needed to build CANON, and `CANON_WITH_CPLEX` is on
+  unless set off.  `MIPSLV::available(CPLEX)` is true when the library is found and solves a small LP;
+  `mc::cpx::community()` (`canon.build_info()["cplex"]["community"]`) tells the Community Edition, which comes after
+  HiGHS in the choice of the default MIP solver.  Errors of the library are `mc::CPXException` (message and error
+  code).  A MIP stopped by its time limit is `TIMELIMIT`, with or without a feasible point, as with Gurobi; `LOGFILE`
+  receives the output of CPLEX in place of the screen.
 * **Safe bounds** (`MIPSLV::Options::SAFEBND`): `SAFELP` recomputes the bound of an LP from the row duals in interval
   arithmetic and certifies an infeasible LP by a Farkas ray (status `INFORUNBND` where it cannot); the bound of a MIP
   or QCP is backed off (`SAFEBKOFF`).  `SAFEALL` returns proven bounds only.  Default: `NOSAFE` in `MIPSLV`, `SAFELP`
@@ -144,9 +154,10 @@ gaps.
 ### Known gaps
 
 * Strategy `NCVX` of `MINLGO`, and `SQuad`, need Gurobi; with HiGHS or CPLEX alone, use `PWREF`, `FSBB` or `RSBB`.
-* Gurobi through the library of gurobipy with a licence of the user's own (academic, WLS, licence server): to be
-  confirmed -- the licence that comes with gurobipy from pip is refused outside gurobipy.  Gurobi 12 is supported but
-  not tested at run time (only its expression tree for `tanh`); 13 and 14 are.
+* Gurobi 12 is supported but not tested at run time (only its expression tree for `tanh`); 13 and 14 are, also
+  through the library of gurobipy with a licence of the user's own.  CPLEX is tested with the Community Edition of
+  CPLEX 22.2 (package cplex) only, on models within its limits.  The loading of Gurobi and CPLEX is tested under Linux
+  only.
 * `NLPSLV_TORCH` handles bound constraints only.
 * The interval libraries PROFIL and FILIB++ and `CANON_WITH_HSL` are not tested; the build is tested under Linux with
   GCC only.

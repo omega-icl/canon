@@ -32,16 +32,14 @@ LIB_NLP    += -L$(PATH_SLSQP)/lib -lslsqp -lgfortran
 INC_NLP    +=
 FLAG_NLP   += -DCANON__USE_SLSQP
 
-PATH_CPLEX   = $(CPLEX_HOME)
-LIB_MIP      = -L$(PATH_CPLEX)/cplex/lib/x86-64_linux/static_pic -lilocplex \
-               -L$(PATH_CPLEX)/concert/lib/x86-64_linux/static_pic -lconcert -lcplex \
-               -lm -lpthread
-INC_MIP      = -I$(PATH_CPLEX)/cplex/include -I$(PATH_CPLEX)/concert/include
-FLAG_MIP     = -DCANON__USE_CPLEX -m64 -fPIC -fexceptions -DIL_STD -Wno-ignored-attributes
+# CPLEX: nothing to compile or link against, its library is loaded at run time (cpxapi.hpp) -- from
+# CANON_CPLEX_LIBRARY, CPLEX_HOME, CPLEX_STUDIO_DIR<release>, the Python package cplex or the library search path
+LIB_MIP      = -ldl -pthread
+INC_MIP      =
+FLAG_MIP     = -DCANON__USE_CPLEX
 
 # Gurobi: nothing to compile or link against, its library is loaded at run time (grbapi.hpp) -- from
 # CANON_GUROBI_LIBRARY, GUROBI_HOME, gurobipy or the library search path
-LIB_MIP     += -ldl -pthread
 FLAG_MIP    += -DCANON__USE_GUROBI
 
 PATH_HIGHS = $(HIGHS_HOME)

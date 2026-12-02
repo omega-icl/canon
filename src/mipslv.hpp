@@ -19,11 +19,16 @@ option mc::MIPSLV::Options::SOLVER:
 | mc::MIPSLV::CPLEX  | mc::MIPSLV_CPLEX   | MILP, convex MIQCP (no quadratic equality)        | CANON__USE_CPLEX    |
 | mc::MIPSLV::HIGHS  | mc::MIPSLV_HIGHS   | MILP                                              | CANON__USE_HIGHS    |
 
-Only the solvers whose build flag is defined are compiled in. GUROBI needs nothing of Gurobi to
-be compiled in: its library (Gurobi 12 or later) is loaded when it is first needed, from the
-file or directory in the environment variable CANON_GUROBI_LIBRARY, the installation in
-GUROBI_HOME, the Python package gurobipy, or the library search path (see grbapi.hpp), and it
-must find a licence. mc::MIPSLV::available reports the solvers that can be used, and
+Only the solvers whose build flag is defined are compiled in. GUROBI and CPLEX need nothing of
+these solvers to be compiled in: their library is loaded when it is first needed. For GUROBI
+(Gurobi 12 or later), it is taken from the file or directory in the environment variable
+CANON_GUROBI_LIBRARY, the installation in GUROBI_HOME, the Python package gurobipy, or the
+library search path (see grbapi.hpp), and it must find a licence. For CPLEX (CPLEX 20.1 or
+later), it is taken from CANON_CPLEX_LIBRARY, the CPLEX Optimization Studio in CPLEX_HOME (or
+CPLEX_STUDIO_DIR<release>), the Python package cplex, or the library search path (see
+cpxapi.hpp); the CPLEX of the package cplex is the Community Edition, which refuses models of
+more than 1000 variables or 1000 constraints (mc::cpx::community).
+mc::MIPSLV::available reports the solvers that can be used, and
 mc::MIPSLV::unavailable_reason why another cannot. Selecting another solver is refused cleanly:
 every call that builds or solves a model throws mc::MIPSLV::Exceptions::UNAVAILABLE, with that
 reason, and nothing is solved.
@@ -81,7 +86,7 @@ takes effect at the next mc::MIPSLV::reset or mc::MIPSLV::set_cuts; building or 
 current model with another solver selected throws mc::MIPSLV::Exceptions::SOLVER, while its
 status and solution remain readable.
 
-Exceptions of the underlying solvers (GRBException, IloException, std::exception) are rethrown
+Exceptions of the underlying solvers (GRBException, CPXException, std::exception) are rethrown
 as mc::MIPSLV::Exceptions::FAILURE, with the solver's message; if this happens in
 mc::MIPSLV::reset or mc::MIPSLV::set_cuts (e.g. no licence, or cuts that the solver does not
 support), no model is left.
@@ -419,8 +424,8 @@ public:
      OTHER        //!< Undefined, or no model
   };
 
-  //! @brief Whether a solver can be used: compiled in and, for GUROBI, whose library is found and starts an
-  //!        environment, i.e. finds a licence (tried once, see mc::grb::usable)
+  //! @brief Whether a solver can be used: compiled in and, for GUROBI and CPLEX, whose library is found and starts
+  //!        an environment -- for GUROBI, finds a licence (tried once, see mc::grb::usable and mc::cpx::usable)
   static bool available
     ( SOLVER_TYPE const slv )
     {
@@ -429,7 +434,7 @@ public:
         case GUROBI: return grb::usable();
 #endif
 #ifdef CANON__USE_CPLEX
-        case CPLEX:  return true;
+        case CPLEX:  return cpx::usable();
 #endif
 #ifdef CANON__USE_HIGHS
         case HIGHS:  return true;
@@ -438,13 +443,17 @@ public:
       }
     }
 
-  //! @brief Why a solver cannot be used: not compiled in, or -- GUROBI -- no library or no licence found
+  //! @brief Why a solver cannot be used: not compiled in, or -- GUROBI, CPLEX -- no library found, or for GUROBI no
+  //!        licence found
   static std::string unavailable_reason
     ( SOLVER_TYPE const slv )
     {
-#ifdef CANON__USE_GUROBI
       std::string why;
+#ifdef CANON__USE_GUROBI
       if( slv == GUROBI && !grb::usable( &why ) ) return name( slv ) + ": " + why;
+#endif
+#ifdef CANON__USE_CPLEX
+      if( slv == CPLEX && !cpx::usable( &why ) ) return name( slv ) + ": " + why;
 #endif
       return name( slv ) + ": not compiled in";
     }
@@ -566,7 +575,7 @@ public:
         return *this;
       }
 
-    //! @brief Selected solver [Default: first compiled-in among GUROBI, CPLEX, HIGHS]
+    //! @brief Selected solver [Default: first that can be used among GUROBI, CPLEX, HIGHS -- a Community Edition of CPLEX after HIGHS]
     SOLVER_TYPE SOLVER;
     //! @brief Whether to relax the binary/integer variables as continuous variables -- applies to the variables added after it is set [Default: false]
     bool CONTRELAX;
@@ -634,8 +643,14 @@ public:
     static SOLVER_TYPE _default_solver
       ()
       {
+        // The Community Edition of CPLEX, limited to small models, comes after HIGHS
+        bool cplexce = false;
+#ifdef CANON__USE_CPLEX
+        cplexce = cpx::community();
+#endif
         for( int s = MIPSLV<T>::GUROBI; s <= MIPSLV<T>::HIGHS; ++s )
-          if( MIPSLV<T>::available( (SOLVER_TYPE)s ) ) return (SOLVER_TYPE)s;
+          if( !( s == MIPSLV<T>::CPLEX && cplexce ) && MIPSLV<T>::available( (SOLVER_TYPE)s ) ) return (SOLVER_TYPE)s;
+        if( cplexce ) return MIPSLV<T>::CPLEX;
         return MIPSLV<T>::GUROBI;
       }
   } options;
@@ -1297,7 +1312,9 @@ const
     case CPLEX:
       try{ return f( *_cplex ); }
       catch( Exceptions const& ){ throw; }
-      catch( IloException const& e ){ _failure( CPLEX, e.getMessage() ); }
+      catch( CPXException const& e ){
+        _failure( CPLEX, e.getMessage() + " (error code " + std::to_string( e.getErrorCode() ) + ")" );
+      }
       catch( std::exception const& e ){ _failure( CPLEX, e.what() ); }
 #endif
 #ifdef CANON__USE_HIGHS
@@ -1365,7 +1382,7 @@ MIPSLV<T>::_start
     catch( GRBException const& e ){ _failure( options.SOLVER, e.getMessage() ); }
 #endif
 #ifdef CANON__USE_CPLEX
-    catch( IloException const& e ){ _failure( options.SOLVER, e.getMessage() ); }
+    catch( CPXException const& e ){ _failure( options.SOLVER, e.getMessage() ); }
 #endif
     catch( std::exception const& e ){ _failure( options.SOLVER, e.what() ); }
     _active = options.SOLVER;
