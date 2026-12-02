@@ -39,7 +39,7 @@ set(CMAKE_CXX_FLAGS_RELEASE
     "-O2"
     CACHE STRING "Release flags" FORCE)
 
-# An installed binary keeps the directories of the libraries it was linked with (HiGHS, Gurobi, Ipopt, ... outside
+# An installed binary keeps the directories of the libraries it was linked with (HiGHS, CPLEX, Ipopt, ... outside
 # the system directories) in its run path, as the Make setup does for HiGHS.  A wheel is repaired by auditwheel /
 # delocate, which rewrite it.
 if(NOT DEFINED CMAKE_INSTALL_RPATH_USE_LINK_PATH)
@@ -50,11 +50,12 @@ endif()
 #
 # Solvers and model readers are three-state options, AUTO | ON | OFF: AUTO takes what is found, ON fails when the
 # component is not found, OFF does not look for it.  Each is found from the variable the Make setup reads
-# (GUROBI_HOME, CPLEX_HOME, HIGHS_HOME, IPOPT_HOME, SNOPT_HOME, SLSQP_HOME, AMPLMP_HOME, AMPL_HOME, GAMS_HOME), as a
-# cache or an environment variable.  A table at the end of the configuration shows what was taken.
+# (CPLEX_HOME, HIGHS_HOME, IPOPT_HOME, SNOPT_HOME, SLSQP_HOME, AMPLMP_HOME, AMPL_HOME, GAMS_HOME), as a cache or an
+# environment variable.  Gurobi needs nothing at build time: its library is loaded when it runs.  A table at the end
+# of the configuration shows what was taken.
 #
 # MIP solvers (mc::MIPSLV selects among those compiled in at run time)
-canon_option(GUROBI AUTO "MIP solver Gurobi (commercial) -- mc::MIPSLV_GUROBI, CANON__USE_GUROBI")
+canon_option(GUROBI AUTO "MIP solver Gurobi (commercial), loaded at run time -- mc::MIPSLV_GUROBI, CANON__USE_GUROBI")
 canon_option(CPLEX AUTO "MIP solver CPLEX (commercial) -- mc::MIPSLV_CPLEX, CANON__USE_CPLEX")
 canon_option(HIGHS AUTO "MIP solver HiGHS (MIT) -- mc::MIPSLV_HIGHS, CANON__USE_HIGHS")
 # NLP solvers (mc::NLPSLV selects among those compiled in at run time)
@@ -507,10 +508,34 @@ macro(canon_find_solver name pkg target definition hint)
 endmacro()
 
 # -- MIP solvers
-canon_find_solver(GUROBI GUROBI GUROBI::GUROBI_CXX CANON__USE_GUROBI
-                  "set GUROBI_HOME to the Gurobi directory holding include/ and lib/")
-if(CANON_HAVE_GUROBI)
-  set(CANON_WHERE_GUROBI "${GUROBI_LIBRARY}")
+# Gurobi is called through its C API, loaded at run time (src/grbapi.hpp): nothing of Gurobi is needed to build, and
+# it is compiled in unless CANON_WITH_GUROBI=OFF.  Its library (Gurobi 12 or later) is found when the first model is
+# built -- from CANON_GUROBI_LIBRARY, GUROBI_HOME, the Python package gurobipy or the library search path -- and
+# mc::MIPSLV::available(GUROBI) tells whether it was found and found a licence.  The table shows the library of
+# GUROBI_HOME, if there is one, for information only.
+set(CANON_HAVE_GUROBI OFF)
+set(CANON_VERSION_GUROBI "")
+set(CANON_WHERE_GUROBI "")
+set(CANON_NOTE_GUROBI "")
+if(CANON_REQ_GUROBI STREQUAL "OFF")
+  set(CANON_NOTE_GUROBI "disabled (CANON_WITH_GUROBI=OFF)")
+else()
+  set(CANON_HAVE_GUROBI ON)
+  list(APPEND CANON_SOLVER_DEFINITIONS CANON__USE_GUROBI)
+  set(CANON_WHERE_GUROBI "loaded at run time")
+  set(_grb_home "${GUROBI_HOME}")
+  if(NOT _grb_home AND DEFINED ENV{GUROBI_HOME})
+    set(_grb_home "$ENV{GUROBI_HOME}")
+  endif()
+  if(_grb_home)
+    file(GLOB _grb_libs "${_grb_home}/lib/libgurobi[0-9]*.so" "${_grb_home}/lib/libgurobi[0-9]*.dylib"
+                        "${_grb_home}/bin/gurobi[0-9]*.dll")
+    if(_grb_libs)
+      list(SORT _grb_libs COMPARE NATURAL ORDER DESCENDING)
+      list(GET _grb_libs 0 _grb_lib)
+      set(CANON_WHERE_GUROBI "loaded at run time; GUROBI_HOME holds ${_grb_lib}")
+    endif()
+  endif()
 endif()
 canon_find_solver(CPLEX CPLEX CPLEX::ILOCPLEX CANON__USE_CPLEX
                   "set CPLEX_HOME to the CPLEX Studio directory holding cplex/ and concert/")
@@ -946,8 +971,9 @@ list(REMOVE_ITEM _canon_nlp_constrained TORCH)   # bound constraints only
 if(CANON_REQUIRE_SOLVERS)
   if(NOT CANON_MIP_SOLVERS)
     message(FATAL_ERROR
-      "No MIP solver found (Gurobi, CPLEX, HiGHS): the relaxations of CANON need one.  Set GUROBI_HOME, CPLEX_HOME or "
-      "HIGHS_HOME -- or pass -DCANON_REQUIRE_SOLVERS=OFF to build without (see the table of -DCANON_WITH_* options).")
+      "No MIP solver found (Gurobi, CPLEX, HiGHS): the relaxations of CANON need one.  Gurobi is disabled: leave "
+      "CANON_WITH_GUROBI on, or set CPLEX_HOME or HIGHS_HOME -- or pass -DCANON_REQUIRE_SOLVERS=OFF to build without "
+      "(see the table of -DCANON_WITH_* options).")
   endif()
   if(NOT _canon_nlp_constrained)
     message(FATAL_ERROR

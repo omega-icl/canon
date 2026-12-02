@@ -15,13 +15,18 @@ option mc::MIPSLV::Options::SOLVER:
 
 | Value              | Class              | Problems                                          | Build flag          |
 |--------------------|--------------------|---------------------------------------------------|---------------------|
-| mc::MIPSLV::GUROBI | mc::MIPSLV_GUROBI  | MILP, MIQCP incl. nonconvex, function constraints | CANON__USE_GUROBI   |
+| mc::MIPSLV::GUROBI | mc::MIPSLV_GUROBI  | MILP, MIQCP incl. nonconvex, nonlinear constraints| CANON__USE_GUROBI   |
 | mc::MIPSLV::CPLEX  | mc::MIPSLV_CPLEX   | MILP, convex MIQCP (no quadratic equality)        | CANON__USE_CPLEX    |
 | mc::MIPSLV::HIGHS  | mc::MIPSLV_HIGHS   | MILP                                              | CANON__USE_HIGHS    |
 
-Only the solvers whose build flag is defined are compiled in, which mc::MIPSLV::available
-reports. Selecting another solver is refused cleanly: every call that builds or solves a model
-throws mc::MIPSLV::Exceptions::UNAVAILABLE, and nothing is solved.
+Only the solvers whose build flag is defined are compiled in. GUROBI needs nothing of Gurobi to
+be compiled in: its library (Gurobi 12 or later) is loaded when it is first needed, from the
+file or directory in the environment variable CANON_GUROBI_LIBRARY, the installation in
+GUROBI_HOME, the Python package gurobipy, or the library search path (see grbapi.hpp), and it
+must find a licence. mc::MIPSLV::available reports the solvers that can be used, and
+mc::MIPSLV::unavailable_reason why another cannot. Selecting another solver is refused cleanly:
+every call that builds or solves a model throws mc::MIPSLV::Exceptions::UNAVAILABLE, with that
+reason, and nothing is solved.
 
 The methods are those common to the three solvers, with the same signatures, so that mc::MIPSLV
 can replace any of them as the MIP solver of another class. The options are in two layers:
@@ -414,13 +419,14 @@ public:
      OTHER        //!< Undefined, or no model
   };
 
-  //! @brief Whether a solver is compiled in
+  //! @brief Whether a solver can be used: compiled in and, for GUROBI, whose library is found and starts an
+  //!        environment, i.e. finds a licence (tried once, see mc::grb::usable)
   static bool available
     ( SOLVER_TYPE const slv )
     {
       switch( slv ){
 #ifdef CANON__USE_GUROBI
-        case GUROBI: return true;
+        case GUROBI: return grb::usable();
 #endif
 #ifdef CANON__USE_CPLEX
         case CPLEX:  return true;
@@ -430,6 +436,17 @@ public:
 #endif
         default:     return false;
       }
+    }
+
+  //! @brief Why a solver cannot be used: not compiled in, or -- GUROBI -- no library or no licence found
+  static std::string unavailable_reason
+    ( SOLVER_TYPE const slv )
+    {
+#ifdef CANON__USE_GUROBI
+      std::string why;
+      if( slv == GUROBI && !grb::usable( &why ) ) return name( slv ) + ": " + why;
+#endif
+      return name( slv ) + ": not compiled in";
     }
 
   //! @brief Solver name
@@ -651,7 +668,7 @@ public:
         case MODEL:       w = "MIPSLV::Exceptions  No model"; break;
         case SOLUTION:    w = "MIPSLV::Exceptions  No solution"; break;
         case SOLVER:      w = "MIPSLV::Exceptions  Solver changed since the model was started"; break;
-        case UNAVAILABLE: w = "MIPSLV::Exceptions  Solver not available in this build"; break;
+        case UNAVAILABLE: w = "MIPSLV::Exceptions  Solver not available"; break;
         case HANDLE:      w = "MIPSLV::Exceptions  Constraint of another solver or model"; break;
         case FAILURE:     w = "MIPSLV::Exceptions  Solver error"; break;
         case VARIABLE:    w = "MIPSLV::Exceptions  Variable not in the model"; break;
@@ -1323,7 +1340,7 @@ MIPSLV<T>::_start
   // A solver that is not compiled in leaves no model behind
   if( !available( options.SOLVER ) ){
     _release();
-    throw Exceptions( Exceptions::UNAVAILABLE, name( options.SOLVER ) );
+    throw Exceptions( Exceptions::UNAVAILABLE, unavailable_reason( options.SOLVER ) );
   }
 
   // The solver of the previous model is kept if selected again (e.g. its licence stays checked out)
@@ -1412,7 +1429,7 @@ MIPSLV<T>::_require_model
 {
   // A solver that is not compiled in is refused, with the current model left as it is
   if( !available( options.SOLVER ) )
-    throw Exceptions( Exceptions::UNAVAILABLE, name( options.SOLVER ) );
+    throw Exceptions( Exceptions::UNAVAILABLE, unavailable_reason( options.SOLVER ) );
   // The solvers need the polyhedral image to add variables to the model
   if( _active < 0 || !_POLenv )
     throw Exceptions( Exceptions::MODEL, "call set_cuts() first" );
@@ -1525,7 +1542,7 @@ MIPSLV<T>::set_cuts
   if( reset_ || _active < 0 || _terms ) reset();
   else{
     if( !available( options.SOLVER ) )
-      throw Exceptions( Exceptions::UNAVAILABLE, name( options.SOLVER ) );
+      throw Exceptions( Exceptions::UNAVAILABLE, unavailable_reason( options.SOLVER ) );
     if( _active != options.SOLVER )
       throw Exceptions( Exceptions::SOLVER, "model started with " + name( (SOLVER_TYPE)_active )
                         + ", now " + name( options.SOLVER ) + " selected; call reset() or set_cuts()" );

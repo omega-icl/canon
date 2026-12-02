@@ -12,41 +12,39 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <iomanip>
+#include <sstream>
 
 #include "base_opt.hpp"
 #include "polimage.hpp"
-#include "gurobi_c++.h"
+#include "grbapi.hpp"
 
 #undef MC__MIPSLV_DEBUG
 #undef MC__MIPSLV_TRACE
 
-// Nonlinear cuts (PolCut<T>::NLIN) are passed to Gurobi as expression trees:
-//  - Gurobi 13:  general nonlinear constraints, addGenConstrNL( y, f )
-//  - Gurobi 14+: nonlinear constraints, addNLConstr( f - y == 0 ); general
-//                nonlinear constraints are deprecated as of Gurobi 14
-// The installed gurobi_c.h decides which, through GRB_VERSION_MAJOR. Defining
-// MC__MIPSLV_USE_GENCONSTR12 selects the function constraints instead
-// (addGenConstrPoly/Pow/Exp/...), deprecated since Gurobi 13 and needed only
-// for Gurobi 12 and earlier.
-#ifndef GRB_VERSION_MAJOR
-  #error "MIPSLV_GUROBI: GRB_VERSION_MAJOR undefined -- gurobi_c++.h not included?"
-#endif
-#if GRB_VERSION_MAJOR < 13 && !defined( MC__MIPSLV_USE_GENCONSTR12 )
-  #error "MIPSLV_GUROBI: Gurobi 12 or earlier lacks the nonlinear opcodes used here; define MC__MIPSLV_USE_GENCONSTR12"
-#endif
+// Gurobi is called through its C API, loaded at run time (grbapi.hpp): Gurobi 12 or later, found when the first
+// model is built. Nonlinear cuts (PolCut<T>::NLIN) are passed to Gurobi as expression trees, through the calls of
+// the release loaded:
+//  - Gurobi 12-13: general nonlinear constraints, GRBaddgenconstrNL( y, f );
+//  - Gurobi 14+:   nonlinear constraints, GRBaddnlconstr( f - y == 0 ); general nonlinear constraints are
+//                  deprecated as of Gurobi 14.
+// tanh, an operation of the trees from Gurobi 13, is written 2 logistic(2x) - 1 with Gurobi 12. Defining
+// MC__MIPSLV_USE_GENCONSTR12 selects the function constraints instead (GRBaddgenconstrPoly/Pow/Exp/...),
+// piecewise-linear approximations deprecated since Gurobi 13.
 
+#if defined(__GLIBC__)
 extern "C"{
   #include <fenv.h>
-  int fedisableexcept( int );
 }
+#endif
 
 namespace mc
 {
 //! @brief C++ class for solution of mixed-integer programs using GUROBI
 ////////////////////////////////////////////////////////////////////////
-//! mc::MIPSLV_GUROBI is a C++ class to enable the construction and 
-//! solution of mixed-integer programs (MILP, MIQP, MIQCQP)  using the
-//! C++ API of GUROBI (v13 or later).
+//! mc::MIPSLV_GUROBI is a C++ class to enable the construction and
+//! solution of mixed-integer programs (MILP, MIQP, MIQCQP) using the
+//! C API of GUROBI (12 or later), loaded at run time (see grbapi.hpp).
 ////////////////////////////////////////////////////////////////////////
 template< typename T>
 class MIPSLV_GUROBI
@@ -54,16 +52,25 @@ class MIPSLV_GUROBI
 {
 public:
   // Typedef's
-  typedef std::map< const PolVar<T>*, GRBVar, lt_PolVar<T> > t_MIPVar;
-  typedef GRBConstr t_MIPCtr;
-  
+  //! @brief Variable of the Gurobi model: its index
+  typedef std::map< const PolVar<T>*, int, lt_PolVar<T> > t_MIPVar;
+  //! @brief Linear constraint of the Gurobi model: a handle that stays valid when other constraints are removed
+  struct t_MIPCtr
+  {
+    //! @brief Handle (-1: no constraint)
+    long id = -1;
+  };
+
 protected:
 
+  //! @brief Gurobi library
+  grb::Library const* _GRBlib;
+
   //! @brief GUROBI environment
-  GRBEnv* _GRBenv;
+  grb::env_t* _GRBenv;
 
   //! @brief GUROBI model
-  GRBModel* _GRBmodel;
+  grb::model_t* _GRBmodel;
 
   //! @brief map of variables in MIP model vs DAG
   t_MIPVar _MIPvar;
@@ -74,22 +81,38 @@ protected:
   //! @brief Polyhedral image environment
   PolImg<T>* _POLenv;
 
+  //! @brief Number of variables in the model (pending ones included)
+  int _GRBnvar;
+
+  //! @brief Number of linear constraints in the model (pending ones included)
+  int _GRBnrow;
+
+  //! @brief Row of the linear constraint of each handle (-1: removed)
+  std::vector<int> _GRBrow;
+
+  //! @brief Whether variables or constraints were added since the last update of the model
+  bool _GRBpending;
+
 public:
 
   //! @brief Constructor
   MIPSLV_GUROBI
     ()
-    : _GRBenv( nullptr ),
+    : _GRBlib( nullptr ),
+      _GRBenv( nullptr ),
       _GRBmodel( nullptr ),
       _GRBexcpt( false ),
-      _POLenv( nullptr )
+      _POLenv( nullptr ),
+      _GRBnvar( 0 ),
+      _GRBnrow( 0 ),
+      _GRBpending( false )
     {}
 
   //! @brief Destructor
   virtual ~MIPSLV_GUROBI()
     {
-      delete _GRBmodel;
-      delete _GRBenv;
+      if( _GRBmodel ) _GRBlib->freemodel( _GRBmodel );
+      if( _GRBenv )   _GRBlib->freeenv( _GRBenv );
     }
 
   //! @brief MIP solution status
@@ -102,7 +125,7 @@ public:
      TIMELIMIT,   //!< Time limit reached
      OTHER        //!< Undefined
   };
-  
+
   //! @brief MIP options
   struct Options
   {
@@ -292,10 +315,6 @@ public:
   void set_cuts
     ( PolImg<T>* env, bool const reset_=true );
 
-//  //! @brief Set objective in MIP
-//  void set_objective
-//    ( FFVar const& pObj, t_OBJ const& tObj );
-
   //! @brief Set objective in MIP
   void set_objective
     ( PolVar<T> const& pObj, t_OBJ const& tObj, bool const appvar_=true );
@@ -314,10 +333,6 @@ public:
     ( unsigned const nObj, PolVar<T> const* pObj, double const* cObj,
       bool const appvar_=true );
 
-//  //! @brief Add constraint in MIP
-//  t_MIPCtr add_constraint
-//    ( FFVar const& pCtr, t_CTR const& tCtr, const double rhs=0. );
-
   //! @brief Add constraint in MIP
   t_MIPCtr add_constraint
     ( PolVar<T> const& pCtr, t_CTR const& tCtr, const double rhs=0.,
@@ -325,7 +340,7 @@ public:
 
   //! @brief Add constraint in MIP
   t_MIPCtr add_constraint
-    ( unsigned const nCtr, PolVar<T> const* pCtr, double const* cCtr, 
+    ( unsigned const nCtr, PolVar<T> const* pCtr, double const* cCtr,
       t_CTR const& tCtr, double const rhs=0., bool const appvar_=true );
 
   //! @brief Modify constraint RHS in MIP
@@ -334,8 +349,9 @@ public:
 
   //! @brief Dummy constraint in MIP
   t_MIPCtr dummy_constraint
-    ();
-    
+    ()
+    { return t_MIPCtr(); }
+
   //! @brief Remove constraint from MIP
   void remove_constraint
     ( t_MIPCtr & ctr );
@@ -350,10 +366,10 @@ public:
       bool const appvar_ )
     {
       try{
-        auto itv = _set_var( X, appvar_ ); //_MIPvar.find( const_cast<PolVar<T>*>(&X) );
+        auto itv = _set_var( X, appvar_ );
         if( itv == _MIPvar.end() ) return false;
-        itv->second.set( GRB_DoubleAttr_Start, pval? *pval: GRB_UNDEFINED );
-        itv->second.set( GRB_IntAttr_BranchPriority, (int)priority );
+        _check( _GRBlib->setdblattrelement( _GRBmodel, "Start", itv->second, pval? *pval: grb::UNDEFINED ), "Start" );
+        _check( _GRBlib->setintattrelement( _GRBmodel, "BranchPriority", itv->second, (int)priority ), "BranchPriority" );
       }
       catch( std::runtime_error const& e ){
         return false;
@@ -369,7 +385,7 @@ public:
       auto itv = _MIPvar.find( const_cast<PolVar<T>*>(&X) );
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_GUROBI - Error: Querying non-partipating variable");
-      return itv->second.get( GRB_DoubleAttr_X );
+      return _get_dbl( "X", itv->second );
     }
 
   //! @brief Value of DAG variable <a>X</a> after last MIP call
@@ -384,7 +400,7 @@ public:
       if( itv == _MIPvar.end() ) std::cerr << X << " " << *itp->second << std::endl;
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_GUROBI - Error: Querying non-partipating variable");
-      return itv->second.get( GRB_DoubleAttr_X );
+      return _get_dbl( "X", itv->second );
     }
 
   //! @brief Optimal cost value after last MIP call
@@ -392,7 +408,7 @@ public:
     ()
     const
     {
-      return _GRBmodel->get( GRB_DoubleAttr_ObjVal );
+      return _get_dbl( "ObjVal" );
     }
 
   //! @brief Optimal cost bound after last MIP call
@@ -400,9 +416,7 @@ public:
     ()
     const
     {
-      return _GRBmodel->get( GRB_IntAttr_IsMIP )?
-             _GRBmodel->get( GRB_DoubleAttr_ObjBound ):
-             _GRBmodel->get( GRB_DoubleAttr_ObjVal );
+      return _get_int( "IsMIP" )? _get_dbl( "ObjBound" ): _get_dbl( "ObjVal" );
     }
 
   //! @brief Whether the model has integer variables, SOS or general constraints
@@ -411,7 +425,7 @@ public:
     const
     {
       if( _GRBexcpt || !_GRBmodel ) return false;
-      try{ return _GRBmodel->get( GRB_IntAttr_IsMIP ); }
+      try{ return _get_int( "IsMIP" ); }
       catch( GRBException const& ){ return false; }
     }
 
@@ -421,7 +435,7 @@ public:
     const
     {
       if( _GRBexcpt || !_GRBmodel ) return false;
-      try{ return _GRBmodel->get( GRB_IntAttr_SolCount ) > 0; }
+      try{ return _get_int( "SolCount" ) > 0; }
       catch( GRBException const& ){ return false; }
     }
 
@@ -430,82 +444,119 @@ public:
     ()
     const
     {
-      if( _GRBexcpt )         return OTHER;
-      switch( _GRBmodel->get( GRB_IntAttr_Status ) ){
-       case GRB_OPTIMAL:      return OPTIMAL;
-       case GRB_SUBOPTIMAL:   return SUBOPTIMAL;
-       case GRB_INFEASIBLE:   return INFEASIBLE;
-       case GRB_INF_OR_UNBD:  return INFORUNBND;
-       case GRB_UNBOUNDED:    return UNBOUNDED;
-       case GRB_TIME_LIMIT:   return TIMELIMIT;
-       default:               return OTHER;
+      if( _GRBexcpt || !_GRBmodel ) return OTHER;
+      switch( _get_int( "Status" ) ){
+       case grb::OPTIMAL:      return OPTIMAL;
+       case grb::SUBOPTIMAL:   return SUBOPTIMAL;
+       case grb::INFEASIBLE:   return INFEASIBLE;
+       case grb::INF_OR_UNBD:  return INFORUNBND;
+       case grb::UNBOUNDED:    return UNBOUNDED;
+       case grb::TIME_LIMIT:   return TIMELIMIT;
+       default:                return OTHER;
       }
     }
 
-  //! @brief Linear program held by the solver, with the multipliers of its rows after the last solve: dual values, or a ray proving infeasibility if <a>ray</a> is true (which needs the option DUALRAY). Quadratic, general and SOS constraints are left out. Returns false if the multipliers are not available, e.g. after a MIP solve The linear program <a>lp</a> is of the type mc::MIPSLV<T>::t_LP, or any type with the same fields
+  //! @brief Linear program held by the solver, with the multipliers of its rows after the last solve: dual values, or a ray proving infeasibility if <a>ray</a> is true (which needs the option DUALRAY). Quadratic, general, nonlinear and SOS constraints are left out. Returns false if the multipliers are not available, e.g. after a MIP solve The linear program <a>lp</a> is of the type mc::MIPSLV<T>::t_LP, or any type with the same fields
   template <typename LP>
   bool get_lp
     ( LP& lp, bool const ray )
-    const
-    {
-      lp.clear();
-      if( _GRBexcpt || !_GRBmodel ) return false;
-      try{
-        int const ncol = _GRBmodel->get( GRB_IntAttr_NumVars );
-        int const nrow = _GRBmodel->get( GRB_IntAttr_NumConstrs );
-        lp.minimize = ( _GRBmodel->get( GRB_IntAttr_ModelSense ) > 0 );
-        lp.objcst   = _GRBmodel->get( GRB_DoubleAttr_ObjCon );
-        lp.mip      = _GRBmodel->get( GRB_IntAttr_IsMIP );
-        lp.partial  = _GRBmodel->get( GRB_IntAttr_NumQConstrs ) || _GRBmodel->get( GRB_IntAttr_NumSOS )
-                   || _GRBmodel->get( GRB_IntAttr_NumGenConstrs );
-        std::unique_ptr<GRBVar[]>    vars( _GRBmodel->getVars() );
-        std::unique_ptr<GRBConstr[]> ctrs( _GRBmodel->getConstrs() );
-        lp.colobj.resize( ncol ); lp.collb.resize( ncol ); lp.colub.resize( ncol );
-        for( int j=0; j<ncol; ++j ){
-          lp.colobj[j] = vars[j].get( GRB_DoubleAttr_Obj );
-          lp.collb[j]  = vars[j].get( GRB_DoubleAttr_LB );
-          lp.colub[j]  = vars[j].get( GRB_DoubleAttr_UB );
-        }
-        lp.row.assign( nrow, {} ); lp.rowlb.resize( nrow ); lp.rowub.resize( nrow );
-        for( int i=0; i<nrow; ++i ){
-          GRBLinExpr lhs = _GRBmodel->getRow( ctrs[i] );
-          for( unsigned k=0; k<lhs.size(); ++k )
-            lp.row[i].push_back( { lhs.getVar( k ).index(), lhs.getCoeff( k ) } );
-          char const   sense = ctrs[i].get( GRB_CharAttr_Sense );
-          double const rhs   = ctrs[i].get( GRB_DoubleAttr_RHS );
-          lp.rowlb[i] = ( sense == GRB_LESS_EQUAL?    -GRB_INFINITY: rhs );
-          lp.rowub[i] = ( sense == GRB_GREATER_EQUAL?  GRB_INFINITY: rhs );
-        }
-        // No multipliers for a MIP, nor for a quadratic objective
-        if( lp.mip || _GRBmodel->get( GRB_IntAttr_IsQP ) ) return false;
-        lp.rowmul.resize( nrow );
-        for( int i=0; i<nrow; ++i )
-          lp.rowmul[i] = ctrs[i].get( ray? GRB_DoubleAttr_FarkasDual: GRB_DoubleAttr_Pi );
-        // Values of the variables, if there is a solution
-        if( !ray && _GRBmodel->get( GRB_IntAttr_SolCount ) > 0 ){
-          lp.colval.resize( ncol );
-          for( int j=0; j<ncol; ++j ) lp.colval[j] = vars[j].get( GRB_DoubleAttr_X );
-        }
-        return true;
-      }
-      catch( GRBException const& ){
-        lp.rowmul.clear();
-        return false;
-      }
-    }
+    const;
 
-  //! @brief Pointer to MIP model
-  GRBModel const* get_model
+  //! @brief Pointer to the Gurobi model (C API), e.g. for calls of the Gurobi library through mc::grb::library()
+  grb::model_t* get_model
     ()
     const
     { return _GRBmodel; }
 
+  //! @brief The Gurobi library in use (null before the first model)
+  grb::Library const* library
+    ()
+    const
+    { return _GRBlib; }
+
   //! @brief Terminate solve process
   void terminate
     ()
-    { if( _GRBmodel ) _GRBmodel->terminate(); }
+    { if( _GRBmodel ) _GRBlib->terminate( _GRBmodel ); }
 
 protected:
+
+  //! @brief Throw mc::GRBException for the error code <a>err</a> of a call of the Gurobi library, if not zero
+  void _check
+    ( int const err, char const* what )
+    const
+    {
+      if( !err ) return;
+      grb::env_t* env = _GRBmodel? _GRBlib->getenv( _GRBmodel ): _GRBenv;
+      std::string msg = env? _GRBlib->geterrormsg( env ): "";
+      if( msg.empty() ) msg = "error " + std::to_string( err );
+      throw GRBException( msg + " (" + what + ")", err );
+    }
+
+  //! @brief Integer attribute of the model
+  int _get_int
+    ( char const* attr )
+    const
+    {
+      int v = 0;
+      _check( _GRBlib->getintattr( _GRBmodel, attr, &v ), attr );
+      return v;
+    }
+
+  //! @brief Real attribute of the model
+  double _get_dbl
+    ( char const* attr )
+    const
+    {
+      double v = 0.;
+      _check( _GRBlib->getdblattr( _GRBmodel, attr, &v ), attr );
+      return v;
+    }
+
+  //! @brief Real attribute of the variable or constraint <a>i</a>
+  double _get_dbl
+    ( char const* attr, int const i )
+    const
+    {
+      double v = 0.;
+      _check( _GRBlib->getdblattrelement( _GRBmodel, attr, i, &v ), attr );
+      return v;
+    }
+
+  //! @brief Apply the variables and constraints added since the last update
+  void _flush
+    ()
+    {
+      if( !_GRBpending ) return;
+      _check( _GRBlib->updatemodel( _GRBmodel ), "update" );
+      _GRBpending = false;
+    }
+
+  //! @brief Append a variable to the Gurobi model; its index
+  int _new_var
+    ( double const lb, double const ub, char const type, std::string const& name="" )
+    {
+      _check( _GRBlib->addvar( _GRBmodel, 0, nullptr, nullptr, 0., lb, ub, type, name.empty()? nullptr: name.c_str() ),
+              "add variable" );
+      _GRBpending = true;
+      return _GRBnvar++;
+    }
+
+  //! @brief Append the linear constraint sum_k <a>val</a>[k] x[<a>ind</a>[k]] <a>sense</a> <a>rhs</a>, the terms
+  //!        of a same variable summed (the C API refuses repeated variables); its row
+  int _new_lin
+    ( unsigned const n, int const* ind, double const* val, char const sense, double const rhs )
+    {
+      _merge( n, ind, val );
+      _check( _GRBlib->addconstr( _GRBmodel, (int)_linind.size(), _linind.data(), _linval.data(), sense, rhs, nullptr ),
+              "add constraint" );
+      _GRBpending = true;
+      return _GRBnrow++;
+    }
+
+  //! @brief Terms of a linear expression, those of a same variable summed, into _linind and _linval
+  void _merge
+    ( unsigned const n, int const* ind, double const* val );
 
   //! @brief Set options of MIP solver
   void _set_options
@@ -514,11 +565,11 @@ protected:
   //! @brief Append variable to MIP model
   std::pair<typename t_MIPVar::iterator,bool> _add_var
     ( PolVar<T> const* pVar );
-    
+
   //! @brief Append variable to MIP model
   typename t_MIPVar::iterator _set_var
     ( PolVar<T> const& pVar, bool const appvar_ );
-    
+
   //! @brief Append constraint to MIP model
   void _add_cut
     ( PolCut<T> const* pCut, bool const appvar_ );
@@ -529,17 +580,22 @@ protected:
 
   //! @brief Append nonlinear constraint <a>res</a> = f, with f an expression tree of <a>nnodes</a> nodes rooted at node 0
   void _add_nl
-    ( GRBVar const& res, int const nnodes, int const* opcode, double const* data,
+    ( int const res, int const nnodes, int const* opcode, double const* data,
       int const* parent );
 
   //! @brief Append nonlinear constraint <a>res</a> = op( <a>arg</a> ), with op a unary opcode
   void _add_nl
-    ( GRBVar const& res, int const opcode, GRBVar const& arg );
+    ( int const res, int const opcode, int const arg );
+
+  //! @brief Append the objective sum_k <a>cObj</a>[k] x[<a>ind</a>[k]] of sense <a>tObj</a>, in place of the
+  //!        current one
+  void _set_objective
+    ( unsigned const n, int const* ind, double const* cObj, t_OBJ const& tObj );
 
 private:
 
   //! @brief Vector of Gurobi variables in linear/nonlinear terms
-  std::vector<GRBVar> _cutvar;
+  std::vector<int> _cutvar;
 
   //! @brief Vector of variable bounds in linear/nonlinear terms
   std::vector<T> _bndvar;
@@ -548,10 +604,14 @@ private:
   std::vector<double> _cutcoef;
 
   //! @brief Vector of Gurobi variables in quadratic terms
-  std::vector<GRBVar> _cutqvar1;
+  std::vector<int> _cutqvar1;
 
   //! @brief Vector of Gurobi variables in quadratic terms
-  std::vector<GRBVar> _cutqvar2;
+  std::vector<int> _cutqvar2;
+
+  //! @brief Terms of a linear expression passed to Gurobi
+  std::vector<int> _linind;
+  std::vector<double> _linval;
 
   //! @brief Private methods to block default compiler methods
   MIPSLV_GUROBI
@@ -562,6 +622,84 @@ private:
 
 template <typename T>
 inline void
+MIPSLV_GUROBI<T>::_merge
+( unsigned const n, int const* ind, double const* val )
+{
+  _linind.assign( ind, ind+n );
+  _linval.assign( val, val+n );
+  // Fast path: no repeated variable
+  bool repeated = false;
+  for( unsigned k=1; k<n && !repeated; ++k )
+    if( std::find( ind, ind+k, ind[k] ) != ind+k ) repeated = true;
+  if( !repeated ) return;
+  std::map<int,double> terms;
+  for( unsigned k=0; k<n; ++k ) terms[ ind[k] ] += val[k];
+  _linind.clear(); _linval.clear();
+  for( auto const& [i,v] : terms ){ _linind.push_back( i ); _linval.push_back( v ); }
+}
+
+template <typename T>
+template <typename LP>
+inline bool
+MIPSLV_GUROBI<T>::get_lp
+( LP& lp, bool const ray )
+const
+{
+  lp.clear();
+  if( _GRBexcpt || !_GRBmodel ) return false;
+  try{
+    int const ncol = _get_int( "NumVars" );
+    int const nrow = _get_int( "NumConstrs" );
+    lp.minimize = ( _get_int( "ModelSense" ) > 0 );
+    lp.objcst   = _get_dbl( "ObjCon" );
+    lp.mip      = _get_int( "IsMIP" );
+    lp.partial  = _get_int( "NumQConstrs" ) || _get_int( "NumSOS" ) || _get_int( "NumGenConstrs" )
+               || ( _GRBlib->major >= 14 && _get_int( "NumNLConstrs" ) );
+    lp.colobj.resize( ncol ); lp.collb.resize( ncol ); lp.colub.resize( ncol );
+    if( ncol ){
+      _check( _GRBlib->getdblattrarray( _GRBmodel, "Obj", 0, ncol, lp.colobj.data() ), "Obj" );
+      _check( _GRBlib->getdblattrarray( _GRBmodel, "LB",  0, ncol, lp.collb.data() ),  "LB" );
+      _check( _GRBlib->getdblattrarray( _GRBmodel, "UB",  0, ncol, lp.colub.data() ),  "UB" );
+    }
+    lp.row.assign( nrow, {} ); lp.rowlb.resize( nrow ); lp.rowub.resize( nrow );
+    if( nrow ){
+      int const nnz = _get_int( "NumNZs" );
+      std::vector<int> beg( nrow ), ind( nnz );
+      std::vector<double> val( nnz ), rhs( nrow );
+      std::vector<char> sense( nrow );
+      int numnz = 0;
+      _check( _GRBlib->getconstrs( _GRBmodel, &numnz, beg.data(), ind.data(), val.data(), 0, nrow ), "rows" );
+      _check( _GRBlib->getcharattrarray( _GRBmodel, "Sense", 0, nrow, sense.data() ), "Sense" );
+      _check( _GRBlib->getdblattrarray( _GRBmodel, "RHS", 0, nrow, rhs.data() ), "RHS" );
+      for( int i=0; i<nrow; ++i ){
+        int const end = ( i+1 < nrow? beg[i+1]: numnz );
+        for( int k=beg[i]; k<end; ++k )
+          lp.row[i].push_back( { ind[k], val[k] } );
+        lp.rowlb[i] = ( sense[i] == grb::LESS_EQUAL?    -grb::INF: rhs[i] );
+        lp.rowub[i] = ( sense[i] == grb::GREATER_EQUAL?  grb::INF: rhs[i] );
+      }
+    }
+    // No multipliers for a MIP, nor for a quadratic objective
+    if( lp.mip || _get_int( "IsQP" ) ) return false;
+    lp.rowmul.resize( nrow );
+    if( nrow )
+      _check( _GRBlib->getdblattrarray( _GRBmodel, ray? "FarkasDual": "Pi", 0, nrow, lp.rowmul.data() ),
+              ray? "FarkasDual": "Pi" );
+    // Values of the variables, if there is a solution
+    if( !ray && _get_int( "SolCount" ) > 0 ){
+      lp.colval.resize( ncol );
+      if( ncol ) _check( _GRBlib->getdblattrarray( _GRBmodel, "X", 0, ncol, lp.colval.data() ), "X" );
+    }
+    return true;
+  }
+  catch( GRBException const& ){
+    lp.rowmul.clear();
+    return false;
+  }
+}
+
+template <typename T>
+inline void
 MIPSLV_GUROBI<T>::solve
 ()
 {
@@ -569,11 +707,13 @@ MIPSLV_GUROBI<T>::solve
 
   try{
     _set_options();
-    _GRBmodel->update();
+    _flush();
     if( options.OUTPUTFILE != "" )
-      _GRBmodel->write( options.OUTPUTFILE );
+      _check( _GRBlib->write( _GRBmodel, options.OUTPUTFILE.c_str() ), "write" );
+#if defined(__GLIBC__)
     fedisableexcept(FE_ALL_EXCEPT);
-    _GRBmodel->optimize();
+#endif
+    _check( _GRBlib->optimize( _GRBmodel ), "optimize" );
   }
 
   catch( GRBException const& e ){
@@ -583,7 +723,6 @@ MIPSLV_GUROBI<T>::solve
     throw;
   }
 
-  //if( !_GRBexcpt && options.DISPLEVEL > 1
   if( options.DISPLEVEL > 1
    && (get_status() == OPTIMAL || get_status() == TIMELIMIT) ){
     std::cout << "MIP solution complete\n";
@@ -601,15 +740,28 @@ MIPSLV_GUROBI<T>::reset
 ()
 {
   if( !_GRBenv ){
-    _GRBenv = new GRBEnv( true );
-    //_GRBenv->set( GRB_IntParam_LogToConsole, 1 );
-    _GRBenv->set( GRB_IntParam_OutputFlag, 0 );
-    _GRBenv->start();
+    // The library is loaded on the first model: mc::GRBException (error code -1) if there is none
+    _GRBlib = &grb::library();
+    grb::env_t* env = nullptr;
+    int err = _GRBlib->new_env( &env );
+    if( !err ) err = _GRBlib->setintparam( env, "OutputFlag", 0 );
+    if( !err ) err = _GRBlib->startenv( env );
+    if( err ){
+      std::string const msg = env? _GRBlib->geterrormsg( env ): "";
+      if( env ) _GRBlib->freeenv( env );
+      throw GRBException( "Gurobi " + _GRBlib->release() + " (" + _GRBlib->path + "): "
+                          + ( msg.empty()? "error " + std::to_string( err ): msg ), err );
+    }
+    _GRBenv = env;
   }
-  
-  delete _GRBmodel;
-  _GRBmodel = new GRBModel( *_GRBenv );
+
+  if( _GRBmodel ) _GRBlib->freemodel( _GRBmodel );
+  _GRBmodel = nullptr;
+  _check( _GRBlib->newmodel( _GRBenv, &_GRBmodel, "", 0, nullptr, nullptr, nullptr, nullptr, nullptr ), "new model" );
   _MIPvar.clear();
+  _GRBnvar = _GRBnrow = 0;
+  _GRBrow.clear();
+  _GRBpending = false;
 }
 
 template <typename T>
@@ -643,7 +795,7 @@ inline std::pair<typename MIPSLV_GUROBI<T>::t_MIPVar::iterator,bool>
 MIPSLV_GUROBI<T>::_add_var
 ( PolVar<T> const* pVar_ )
 {
-  GRBVar var;
+  int var = -1;
   PolVar<T> const* pVar = pVar_;
   // The _Vars lookup canonicalises a PolVar copy back to the registered entry.
   // It is only meaningful for VARCONT/VARINT nodes, whose _var pointer is
@@ -661,21 +813,17 @@ MIPSLV_GUROBI<T>::_add_var
       case PolVar<T>::VARCONT:
       case PolVar<T>::AUXCONT:
       case PolVar<T>::AUXCST:
-        //std::cout << "Adding " << pVar->name() << " in " << pVar->range() << std::endl;
-        var = _GRBmodel->addVar( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()),
-          0., GRB_CONTINUOUS, pVar->name() );
+        var = _new_var( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()), grb::CONTINUOUS, pVar->name() );
         break;
-      
+
       case PolVar<T>::VARINT:
       case PolVar<T>::AUXINT:
         if( options.CONTRELAX )
-          var = _GRBmodel->addVar( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()),
-            0., GRB_CONTINUOUS, pVar->name() );
+          var = _new_var( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()), grb::CONTINUOUS, pVar->name() );
         else if( isequal( Op<T>::l(pVar->range()), 0. ) && isequal( Op<T>::u(pVar->range()), 1. ) )
-          var = _GRBmodel->addVar( 0., 1., 0., GRB_BINARY, pVar->name() );
+          var = _new_var( 0., 1., grb::BINARY, pVar->name() );
         else
-          var = _GRBmodel->addVar( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()),
-            0., GRB_INTEGER, pVar->name() );
+          var = _new_var( Op<T>::l(pVar->range()), Op<T>::u(pVar->range()), grb::INTEGER, pVar->name() );
         break;
 
       default:
@@ -684,10 +832,9 @@ MIPSLV_GUROBI<T>::_add_var
   }
 
   catch( GRBException const& e ){
-    //if( options.DISPLEVEL )
-      std::cout << "GRBException - Error code: " << e.getErrorCode() << std::endl
-                << e.getMessage() << std::endl;
-      std::cout << "name: " << pVar->name() << "  range: " << pVar->range() << std::endl;
+    std::cout << "GRBException - Error code: " << e.getErrorCode() << std::endl
+              << e.getMessage() << std::endl;
+    std::cout << "name: " << pVar->name() << "  range: " << pVar->range() << std::endl;
     throw;
   }
 
@@ -710,16 +857,26 @@ MIPSLV_GUROBI<T>::_set_var
 
 template <typename T>
 inline void
+MIPSLV_GUROBI<T>::_set_objective
+( unsigned const n, int const* ind, double const* cObj, t_OBJ const& tObj )
+{
+  // The objective replaces the current one: every other coefficient is zero, as is the constant
+  std::vector<double> obj( _GRBnvar, 0. );
+  for( unsigned k=0; k<n; ++k ) obj[ ind[k] ] += cObj[k];
+  if( _GRBnvar )
+    _check( _GRBlib->setdblattrarray( _GRBmodel, "Obj", 0, _GRBnvar, obj.data() ), "Obj" );
+  _check( _GRBlib->setdblattr( _GRBmodel, "ObjCon", 0. ), "ObjCon" );
+  _check( _GRBlib->setintattr( _GRBmodel, "ModelSense", tObj == MAX? -1: 1 ), "ModelSense" );
+}
+
+template <typename T>
+inline void
 MIPSLV_GUROBI<T>::set_objective
 ( PolVar<T> const& pObj, t_OBJ const& tObj, bool const appvar_ )
 {
-  // Set objective
   auto jtobj = _set_var( pObj, appvar_ );
-  _GRBmodel->setObjective( GRBLinExpr( jtobj->second ) );
-  switch( tObj ){
-    case MIN: _GRBmodel->set( GRB_IntAttr_ModelSense,  1 ); break;
-    case MAX: _GRBmodel->set( GRB_IntAttr_ModelSense, -1 ); break;
-  }
+  double const one = 1.;
+  _set_objective( 1, &jtobj->second, &one, tObj );
 }
 
 template <typename T>
@@ -728,19 +885,12 @@ MIPSLV_GUROBI<T>::set_objective
 ( unsigned const nObj, PolVar<T> const* pObj, double const* cObj,
   t_OBJ const& tObj, bool const appvar_ )
 {
-  // Set objective
-  GRBLinExpr linobj;
   _cutvar.resize( nObj );
   for( unsigned k=0; k<nObj; k++ ){
     auto itvar = _set_var( pObj[k], appvar_ );
     _cutvar[k] = itvar->second;
   }
-  linobj.addTerms( cObj, _cutvar.data(), nObj );
-  _GRBmodel->setObjective( linobj );
-  switch( tObj ){
-    case MIN: _GRBmodel->set( GRB_IntAttr_ModelSense,  1 ); break;
-    case MAX: _GRBmodel->set( GRB_IntAttr_ModelSense, -1 ); break;
-  }
+  _set_objective( nObj, _cutvar.data(), cObj, tObj );
 }
 
 template <typename T>
@@ -748,9 +898,8 @@ inline void
 MIPSLV_GUROBI<T>::update_objective
 ( PolVar<T> const& pObj, double const& cObj, bool const appvar_ )
 {
-  // Update objective
   auto jtobj = _set_var( pObj, appvar_ );
-  jtobj->second.set( GRB_DoubleAttr_Obj, cObj );
+  _check( _GRBlib->setdblattrelement( _GRBmodel, "Obj", jtobj->second, cObj ), "Obj" );
 }
 
 template <typename T>
@@ -759,10 +908,9 @@ MIPSLV_GUROBI<T>::update_objective
 ( unsigned const nObj, PolVar<T> const* pObj, double const* cObj,
   bool const appvar_ )
 {
-  // Set objective
   for( unsigned k=0; k<nObj; k++ ){
     auto jtobj = _set_var( pObj[k], appvar_ );
-    jtobj->second.set( GRB_DoubleAttr_Obj, cObj[k] );
+    _check( _GRBlib->setdblattrelement( _GRBmodel, "Obj", jtobj->second, cObj[k] ), "Obj" );
   }
 }
 
@@ -771,7 +919,17 @@ inline void
 MIPSLV_GUROBI<T>::remove_constraint
 ( typename MIPSLV_GUROBI<T>::t_MIPCtr & ctr )
 {
-  _GRBmodel->remove( ctr );
+  if( ctr.id < 0 || ctr.id >= (long)_GRBrow.size() || _GRBrow[ctr.id] < 0 )
+    throw GRBException( "MIPSLV_GUROBI - Error: Removing a constraint that is not in the model", 0 );
+  int row = _GRBrow[ctr.id];
+  _flush();
+  _check( _GRBlib->delconstrs( _GRBmodel, 1, &row ), "remove constraint" );
+  _check( _GRBlib->updatemodel( _GRBmodel ), "update" );
+  // The rows after the one removed move up by one
+  for( auto& r : _GRBrow ) if( r > row ) --r;
+  _GRBrow[ctr.id] = -1;
+  --_GRBnrow;
+  ctr.id = -1;
 }
 
 template <typename T>
@@ -779,7 +937,9 @@ inline typename MIPSLV_GUROBI<T>::t_MIPCtr &
 MIPSLV_GUROBI<T>::update_constraint
 ( typename MIPSLV_GUROBI<T>::t_MIPCtr & ctr, double const rhs )
 {
-  ctr.set( GRB_DoubleAttr_RHS, rhs );
+  if( ctr.id < 0 || ctr.id >= (long)_GRBrow.size() || _GRBrow[ctr.id] < 0 )
+    throw GRBException( "MIPSLV_GUROBI - Error: Updating a constraint that is not in the model", 0 );
+  _check( _GRBlib->setdblattrelement( _GRBmodel, "RHS", _GRBrow[ctr.id], rhs ), "RHS" );
   return ctr;
 }
 
@@ -789,16 +949,8 @@ MIPSLV_GUROBI<T>::add_constraint
 ( PolVar<T> const& pCtr, t_CTR const& tCtr, double const rhs,
   bool const appvar_ )
 {
-  // Set constraint
-  auto jtctr = _set_var( pCtr, appvar_ );
-  GRBLinExpr lhs( jtctr->second );
-  GRBConstr ctr;
-  switch( tCtr ){
-    case EQ: ctr = _GRBmodel->addConstr( lhs, GRB_EQUAL,         rhs ); break;
-    case LE: ctr = _GRBmodel->addConstr( lhs, GRB_LESS_EQUAL,    rhs ); break;
-    case GE: ctr = _GRBmodel->addConstr( lhs, GRB_GREATER_EQUAL, rhs ); break;
-  }
-  return ctr;
+  double const one = 1.;
+  return add_constraint( 1, &pCtr, &one, tCtr, rhs, appvar_ );
 }
 
 template <typename T>
@@ -807,29 +959,21 @@ MIPSLV_GUROBI<T>::add_constraint
 ( unsigned const nCtr, PolVar<T> const* pCtr, double const* cCtr,
   t_CTR const& tCtr, double const rhs, bool const appvar_ )
 {
-  // Set constraint
-  GRBLinExpr lhs;
   _cutvar.resize( nCtr );
   for( unsigned k=0; k<nCtr; k++ ){
     auto jtctr = _set_var( pCtr[k], appvar_ );
     _cutvar[k] = jtctr->second;
   }
-  lhs.addTerms( cCtr, _cutvar.data(), nCtr );
-  GRBConstr ctr;
+  char sense = grb::EQUAL;
   switch( tCtr ){
-    case EQ: ctr = _GRBmodel->addConstr( lhs, GRB_EQUAL,         rhs ); break;
-    case LE: ctr = _GRBmodel->addConstr( lhs, GRB_LESS_EQUAL,    rhs ); break;
-    case GE: ctr = _GRBmodel->addConstr( lhs, GRB_GREATER_EQUAL, rhs ); break;
+    case EQ: sense = grb::EQUAL;         break;
+    case LE: sense = grb::LESS_EQUAL;    break;
+    case GE: sense = grb::GREATER_EQUAL; break;
   }
-  return ctr;
-}
-
-template <typename T>
-inline typename MIPSLV_GUROBI<T>::t_MIPCtr
-MIPSLV_GUROBI<T>::dummy_constraint
-()
-{
-  GRBConstr ctr;
+  int const row = _new_lin( nCtr, _cutvar.data(), cCtr, sense, rhs );
+  t_MIPCtr ctr;
+  ctr.id = (long)_GRBrow.size();
+  _GRBrow.push_back( row );
   return ctr;
 }
 
@@ -839,11 +983,10 @@ MIPSLV_GUROBI<T>::_add_ctr
 ( PolCut<T> const* pCut, char GRB_Type )
 {
   if( pCut->nqvar() ){
-    GRBQuadExpr qlhs;
-    qlhs.addTerms( pCut->qcoef(), _cutqvar1.data(), _cutqvar2.data(), pCut->nqvar() );
-    if( pCut->nvar() )
-      qlhs.addTerms( pCut->coef(), _cutvar.data(), pCut->nvar() );
-    _GRBmodel->addQConstr( qlhs, GRB_Type, pCut->rhs() );
+    _merge( pCut->nvar(), _cutvar.data(), pCut->coef() );
+    _check( _GRBlib->addqconstr( _GRBmodel, (int)_linind.size(), _linind.data(), _linval.data(),
+              (int)pCut->nqvar(), _cutqvar1.data(), _cutqvar2.data(), const_cast<double*>( pCut->qcoef() ),
+              GRB_Type, pCut->rhs(), nullptr ), "add quadratic constraint" );
   }
   else{
     // A row whose coefficients are all small is multiplied by a power of two: GUROBI discards
@@ -857,43 +1000,54 @@ MIPSLV_GUROBI<T>::_add_ctr
       coef = _cutcoef.data();
       rhs *= scal;
     }
-    GRBLinExpr lhs;
-    lhs.addTerms( coef, _cutvar.data(), pCut->nvar() );
-    _GRBmodel->addConstr( lhs, GRB_Type, rhs );        
+    _new_lin( pCut->nvar(), _cutvar.data(), coef, GRB_Type, rhs );
   }
 }
 
 template <typename T>
 inline void
 MIPSLV_GUROBI<T>::_add_nl
-( GRBVar const& res, int const nnodes, int const* opcode, double const* data,
+( int const res, int const nnodes, int const* opcode, double const* data,
   int const* parent )
 {
-#if GRB_VERSION_MAJOR >= 14
-  // Nonlinear constraint f - res == 0: a MINUS root over the tree of f, its
-  // nodes shifted by one, and a variable node for res as second operand
-  std::vector<int>    op( nnodes+2 ), par( nnodes+2 );
-  std::vector<double> dat( nnodes+2 );
-  op[0] = GRB_OPCODE_MINUS;    dat[0] = -1.;                  par[0] = -1;
-  for( int i=0; i<nnodes; ++i ){
-    op[i+1]  = opcode[i];
-    dat[i+1] = data[i];
-    par[i+1] = parent[i] < 0? 0: parent[i]+1;
+  if( _GRBlib->major >= 14 && _GRBlib->addnlconstr ){
+    // Nonlinear constraint f - res == 0: a MINUS root over the tree of f, its
+    // nodes shifted by one, and a variable node for res as second operand
+    std::vector<int>    op( nnodes+2 ), par( nnodes+2 );
+    std::vector<double> dat( nnodes+2 );
+    op[0] = grb::OPCODE_MINUS;    dat[0] = -1.;                  par[0] = -1;
+    for( int i=0; i<nnodes; ++i ){
+      op[i+1]  = opcode[i];
+      dat[i+1] = data[i];
+      par[i+1] = parent[i] < 0? 0: parent[i]+1;
+    }
+    op[nnodes+1] = grb::OPCODE_VARIABLE; dat[nnodes+1] = (double)res; par[nnodes+1] = 0;
+    _check( _GRBlib->addnlconstr( _GRBmodel, nnodes+2, op.data(), dat.data(), par.data(), grb::EQUAL, 0., nullptr ),
+            "add nonlinear constraint" );
   }
-  op[nnodes+1] = GRB_OPCODE_VARIABLE; dat[nnodes+1] = (double)res.index(); par[nnodes+1] = 0;
-  _GRBmodel->addNLConstr( nnodes+2, op.data(), dat.data(), par.data(), GRB_EQUAL, 0., "" );
-#else
-  _GRBmodel->addGenConstrNL( res, nnodes, opcode, data, parent, "" );
-#endif
+  else{
+    _check( _GRBlib->addgenconstrNL( _GRBmodel, nullptr, res, nnodes, const_cast<int*>( opcode ),
+              const_cast<double*>( data ), const_cast<int*>( parent ) ), "add nonlinear constraint" );
+  }
 }
 
 template <typename T>
 inline void
 MIPSLV_GUROBI<T>::_add_nl
-( GRBVar const& res, int const opcode, GRBVar const& arg )
+( int const res, int const opcode, int const arg )
 {
-  int const    op[2]  = { opcode, GRB_OPCODE_VARIABLE };
-  double const dat[2] = { -1., (double)arg.index() };
+  if( opcode == grb::OPCODE_TANH && _GRBlib->major < 13 ){
+    // No tanh in the trees of Gurobi 12: tanh(x) = 2 logistic(2x) - 1, i.e.
+    // MINUS( MULTIPLY( 2, LOGISTIC( MULTIPLY( 2, x ) ) ), 1 )
+    int const    op[8]  = { grb::OPCODE_MINUS, grb::OPCODE_MULTIPLY, grb::OPCODE_CONSTANT, grb::OPCODE_LOGISTIC,
+                            grb::OPCODE_MULTIPLY, grb::OPCODE_CONSTANT, grb::OPCODE_VARIABLE, grb::OPCODE_CONSTANT };
+    double const dat[8] = { -1., -1., 2., -1., -1., 2., (double)arg, 1. };
+    int const    par[8] = { -1, 0, 1, 1, 3, 4, 4, 0 };
+    _add_nl( res, 8, op, dat, par );
+    return;
+  }
+  int const    op[2]  = { opcode, grb::OPCODE_VARIABLE };
+  double const dat[2] = { -1., (double)arg };
   int const    par[2] = { -1, 0 };
   _add_nl( res, 2, op, dat, par );
 }
@@ -928,44 +1082,48 @@ MIPSLV_GUROBI<T>::_add_cut
     _cutqvar2[k] = jtvar->second;
   }
 
+  // Function constraints (piecewise-linear approximations): optional in the library
+  auto fc = [&]( auto* f, char const* name ){
+    if( !f ) throw GRBException( std::string( "MIPSLV_GUROBI - Error: no function " ) + name + " in Gurobi "
+                                 + _GRBlib->release(), 0 );
+    return f;
+  };
+  (void)fc;
+
   // Add contraint to MIP model
   try{
     switch( pCut->type() ){
       case PolCut<T>::EQ:
-        _add_ctr( pCut, GRB_EQUAL );
+        _add_ctr( pCut, grb::EQUAL );
         break;
 
       case PolCut<T>::LE:
-        _add_ctr( pCut, GRB_LESS_EQUAL );
+        _add_ctr( pCut, grb::LESS_EQUAL );
         break;
 
       case PolCut<T>::GE:
-        _add_ctr( pCut, GRB_GREATER_EQUAL );
+        _add_ctr( pCut, grb::GREATER_EQUAL );
         break;
 
       case PolCut<T>::SOS1:
-        _GRBmodel->addSOS( _cutvar.data(), pCut->coef(), pCut->nvar(), GRB_SOS_TYPE1 );
+      case PolCut<T>::SOS2:{
         if( pCut->nqvar() )
-          throw std::runtime_error("MIPSLV_GUROBI - Error: Invalid SOS1 cut with quadratic terms");
+          throw std::runtime_error("MIPSLV_GUROBI - Error: Invalid SOS cut with quadratic terms");
+        int type = ( pCut->type() == PolCut<T>::SOS1? grb::SOS_TYPE1: grb::SOS_TYPE2 ), beg = 0;
+        _check( _GRBlib->addsos( _GRBmodel, 1, (int)pCut->nvar(), &type, &beg, _cutvar.data(),
+                                 const_cast<double*>( pCut->coef() ) ), "add SOS constraint" );
         break;
+      }
 
-      case PolCut<T>::SOS2:
-        _GRBmodel->addSOS( _cutvar.data(), pCut->coef(), pCut->nvar(), GRB_SOS_TYPE2 );
-        if( pCut->nqvar() )
-          throw std::runtime_error("MIPSLV_GUROBI - Error: Invalid SOS2 cut with quadratic terms");
-        break;
-        
       case PolCut<T>::NLIN:
-        //if( _cutvar.size() < 2 || _cutvar.size() > 3 )
-        //  throw std::runtime_error("MIPSLV_GUROBI - Error: Incorrect number of variables in nonlinear cut");
-
         switch( pCut->op()->type ){
 #if defined( MC__MIPSLV_USE_GENCONSTR12 )
           case FFOp::IPOW:{
             unsigned const ncoef = pCut->op()->varin[1]->num().n+1;
             std::vector<double> coef( ncoef, 0. ); coef[0] = 1.;
             options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrPoly( _cutvar[1], _cutvar[0], ncoef, coef.data(), "", options.pwl() );
+            _check( fc( _GRBlib->addgenconstrPoly, "GRBaddgenconstrPoly" )( _GRBmodel, nullptr, _cutvar[1], _cutvar[0],
+                      ncoef, coef.data(), options.pwl().c_str() ), "add function constraint" );
             break;
           }
 
@@ -973,7 +1131,8 @@ MIPSLV_GUROBI<T>::_add_cut
             double const& dExp = pCut->op()->varin[1]->num().val();
             if( dExp < 0 ) throw std::runtime_error("MIPSLV_GUROBI - Error: Nonlinear cut not yet implemented");
             options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrPow( _cutvar[1], _cutvar[0], dExp, "", options.pwl() );
+            _check( fc( _GRBlib->addgenconstrPow, "GRBaddgenconstrPow" )( _GRBmodel, nullptr, _cutvar[1], _cutvar[0],
+                      dExp, options.pwl().c_str() ), "add function constraint" );
             break;
           }
 
@@ -981,166 +1140,160 @@ MIPSLV_GUROBI<T>::_add_cut
             unsigned const ncoef = pCut->op()->varin[1]->num().n+1;
             std::vector<double>&& coef = chebcoef( ncoef-1 );
             options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrPoly( _cutvar[1], _cutvar[0], ncoef, coef.data(), "", options.pwl() );
+            _check( fc( _GRBlib->addgenconstrPoly, "GRBaddgenconstrPoly" )( _GRBmodel, nullptr, _cutvar[1], _cutvar[0],
+                      ncoef, coef.data(), options.pwl().c_str() ), "add function constraint" );
             break;
           }
 
           case FFOp::SQR:{
-            //_GRBmodel->addGenConstrPow( _cutvar[1], _cutvar[0], 2, "", options.pwl() );
             unsigned const ncoef = 3;
             std::vector<double> coef( ncoef, 0. ); coef[0] = 1.;
             options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrPoly( _cutvar[1], _cutvar[0], ncoef, coef.data(), "", options.pwl() );
+            _check( fc( _GRBlib->addgenconstrPoly, "GRBaddgenconstrPoly" )( _GRBmodel, nullptr, _cutvar[1], _cutvar[0],
+                      ncoef, coef.data(), options.pwl().c_str() ), "add function constraint" );
             break;}
 
           case FFOp::SQRT:{
             options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrPow( _cutvar[1], _cutvar[0], 0.5, "", options.pwl() );
+            _check( fc( _GRBlib->addgenconstrPow, "GRBaddgenconstrPow" )( _GRBmodel, nullptr, _cutvar[1], _cutvar[0],
+                      0.5, options.pwl().c_str() ), "add function constraint" );
             break;}
 
-          case FFOp::EXP:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrExp( _cutvar[1], _cutvar[0], "", options.pwl() );
+#define CANON__GRB_FC( OP, FN, X, Y ) \
+          case FFOp::OP: \
+            options.check_pwl( _bndvar[0], _bndvar[1] ); \
+            _check( fc( _GRBlib->FN, "GRB" #FN )( _GRBmodel, nullptr, _cutvar[X], _cutvar[Y], options.pwl().c_str() ), \
+                    "add function constraint" ); \
             break;
-
-          case FFOp::LOG:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrLog( _cutvar[1], _cutvar[0], "", options.pwl() );
-            break;
-
-          case FFOp::COS:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrCos( _cutvar[1], _cutvar[0], "", options.pwl() );
-            break;
-
-          case FFOp::SIN:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrSin( _cutvar[1], _cutvar[0], "", options.pwl() );
-            break;
-
-          case FFOp::TAN:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrTan( _cutvar[1], _cutvar[0], "", options.pwl() );
-            break;
-
-          case FFOp::ACOS:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrCos( _cutvar[0], _cutvar[1], "", options.pwl() );
-            break;
-
-          case FFOp::ASIN:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrSin( _cutvar[0], _cutvar[1], "", options.pwl() );
-            break;
-
-          case FFOp::ATAN:
-            options.check_pwl( _bndvar[0], _bndvar[1] );
-            _GRBmodel->addGenConstrTan( _cutvar[0], _cutvar[1], "", options.pwl() );
-            break;
+          CANON__GRB_FC( EXP,  addgenconstrExp, 1, 0 )
+          CANON__GRB_FC( LOG,  addgenconstrLog, 1, 0 )
+          CANON__GRB_FC( COS,  addgenconstrCos, 1, 0 )
+          CANON__GRB_FC( SIN,  addgenconstrSin, 1, 0 )
+          CANON__GRB_FC( TAN,  addgenconstrTan, 1, 0 )
+          CANON__GRB_FC( ACOS, addgenconstrCos, 0, 1 )
+          CANON__GRB_FC( ASIN, addgenconstrSin, 0, 1 )
+          CANON__GRB_FC( ATAN, addgenconstrTan, 0, 1 )
+#undef CANON__GRB_FC
 
           case FFOp::TANH:{
             T bndx = 2. * _bndvar[1];
-            GRBVar grbvarx = _GRBmodel->addVar( Op<T>::l(bndx), Op<T>::u(bndx), 0., GRB_CONTINUOUS );
-            _GRBmodel->addConstr( grbvarx, GRB_EQUAL, 2.*_cutvar[1] );
+            int const varx = _new_var( Op<T>::l(bndx), Op<T>::u(bndx), grb::CONTINUOUS );
+            { int const ind[2] = { varx, _cutvar[1] }; double const val[2] = { 1., -2. };
+              _new_lin( 2, ind, val, grb::EQUAL, 0. ); }
             T bndy = 0.5 * ( Op<T>::tanh( _bndvar[1] ) + 1. );
-            GRBVar grbvary = _GRBmodel->addVar( Op<T>::l(bndy), Op<T>::u(bndy), 0., GRB_CONTINUOUS );
-            //_GRBmodel->update();
+            int const vary = _new_var( Op<T>::l(bndy), Op<T>::u(bndy), grb::CONTINUOUS );
             options.check_pwl( bndx, bndy );
-            _GRBmodel->addGenConstrLogistic( grbvarx, grbvary, "", options.pwl() );
-            _GRBmodel->addConstr( _cutvar[0], GRB_EQUAL, 2.*grbvary-1. );
+            _check( fc( _GRBlib->addgenconstrLogistic, "GRBaddgenconstrLogistic" )( _GRBmodel, nullptr, varx, vary,
+                      options.pwl().c_str() ), "add function constraint" );
+            { int const ind[2] = { _cutvar[0], vary }; double const val[2] = { 1., -2. };
+              _new_lin( 2, ind, val, grb::EQUAL, -1. ); }
             break;
           }
 #else
           case FFOp::IPOW:
           case FFOp::DPOW:{
-            int const    opcode[3] = { GRB_OPCODE_POW, GRB_OPCODE_VARIABLE, GRB_OPCODE_CONSTANT };
-            double const data[3]   = { -1., (double)_cutvar[1].index(), pCut->op()->varin[1]->num().val() };
+            int const    opcode[3] = { grb::OPCODE_POW, grb::OPCODE_VARIABLE, grb::OPCODE_CONSTANT };
+            double const data[3]   = { -1., (double)_cutvar[1], pCut->op()->varin[1]->num().val() };
             int const    parent[3] = { -1, 0, 0 };
             _add_nl( _cutvar[0], 3, opcode, data, parent );
             break;
           }
 
-          case FFOp::CHEB:
+          case FFOp::CHEB:{
+            // y = T_n(x): quadratic constraints of the recurrence T_k = 2 x T_{k-1} - T_{k-2}
+            int const x = _cutvar[1], y = _cutvar[0];
+            // q: 2 x a - b - c = rhs (a, b, c variables, b or c absent if negative)
+            auto rec = [&]( int const a, int const b, int const c, double const rhs ){
+              std::vector<int> lind; std::vector<double> lval;
+              if( b >= 0 ){ lind.push_back( b ); lval.push_back( -1. ); }
+              if( c >= 0 ){ lind.push_back( c ); lval.push_back( -1. ); }
+              int qr = x, qc = a; double qv = 2.;
+              _check( _GRBlib->addqconstr( _GRBmodel, (int)lind.size(), lind.data(), lval.data(), 1, &qr, &qc, &qv,
+                                           grb::EQUAL, rhs, nullptr ), "add quadratic constraint" );
+            };
             switch( pCut->op()->varin[1]->num().n ){
-              case 0: 
-                _GRBmodel->addConstr( _cutvar[0], GRB_EQUAL, 1 );
+              case 0:{
+                double const one = 1.;
+                _new_lin( 1, &y, &one, grb::EQUAL, 1. );
                 break;
+              }
 
-              case 1:
-                _GRBmodel->addConstr( _cutvar[0], GRB_EQUAL, _cutvar[1] );
+              case 1:{
+                int const ind[2] = { y, x }; double const val[2] = { 1., -1. };
+                _new_lin( 2, ind, val, grb::EQUAL, 0. );
                 break;
+              }
 
               case 2:
-                _GRBmodel->addQConstr( 2*_cutvar[1]*_cutvar[1] - _cutvar[0] == 1 );
+                rec( x, y, -1, 1. );                // 2 x x - y = 1
                 break;
 
               default:{
                 // Recurrence T_k = 2 x T_{k-1} - T_{k-2}, from T_1 = x and T_2 = 2 x^2 - 1
                 T bndT2 = Op<T>::cheb(_bndvar[1],2);
-                GRBVar T2 = _GRBmodel->addVar( Op<T>::l(bndT2), Op<T>::u(bndT2), 0., GRB_CONTINUOUS );
-                _GRBmodel->addQConstr( 2*_cutvar[1]*_cutvar[1] - T2 == 1 );
+                int const T2 = _new_var( Op<T>::l(bndT2), Op<T>::u(bndT2), grb::CONTINUOUS );
+                rec( x, T2, -1, 1. );               // 2 x x - T2 = 1
 
-                GRBVar Tkm2 = _cutvar[1];  // T_{k-2}
-                GRBVar Tkm1 = T2;          // T_{k-1}
-                for( int k=3; k<pCut->op()->varin[1]->num().n; ++k ){
+                int Tkm2 = x;   // T_{k-2}
+                int Tkm1 = T2;  // T_{k-1}
+                for( int k=3; k<(int)pCut->op()->varin[1]->num().n; ++k ){
                   T bndTk = Op<T>::cheb(_bndvar[1],k);
-                  GRBVar Tk = _GRBmodel->addVar( Op<T>::l(bndTk), Op<T>::u(bndTk), 0., GRB_CONTINUOUS );
-                  _GRBmodel->addQConstr( 2*_cutvar[1]*Tkm1 - Tkm2 - Tk == 0 );
+                  int const Tk = _new_var( Op<T>::l(bndTk), Op<T>::u(bndTk), grb::CONTINUOUS );
+                  rec( Tkm1, Tkm2, Tk, 0. );        // 2 x T_{k-1} - T_{k-2} - T_k = 0
                   Tkm2 = Tkm1;
                   Tkm1 = Tk;
                 }
 
-                _GRBmodel->addQConstr( 2*_cutvar[1]*Tkm1 - Tkm2 - _cutvar[0] == 0 );
+                rec( Tkm1, Tkm2, y, 0. );           // 2 x T_{n-1} - T_{n-2} - y = 0
                 break;
               }
             }
             break;
+          }
 
           case FFOp::PROD:{
             int const nnodes = pCut->nvar();
-            std::vector<int>    opcode( nnodes, GRB_OPCODE_VARIABLE );
+            std::vector<int>    opcode( nnodes, grb::OPCODE_VARIABLE );
             std::vector<double> data( nnodes, -1. );
             std::vector<int>    parent( nnodes, 0 );
-            opcode[0] = GRB_OPCODE_MULTIPLY;
+            opcode[0] = grb::OPCODE_MULTIPLY;
             parent[0] = -1;
             for( int i=1; i<nnodes; ++i )
-              data[i] = (double)_cutvar[i].index();
+              data[i] = (double)_cutvar[i];
             _add_nl( _cutvar[0], nnodes, opcode.data(), data.data(), parent.data() );
             break;
           }
 
-          case FFOp::SQR:  _add_nl( _cutvar[0], GRB_OPCODE_SQUARE, _cutvar[1] ); break;
-          case FFOp::SQRT: _add_nl( _cutvar[0], GRB_OPCODE_SQRT,   _cutvar[1] ); break;
-          case FFOp::EXP:  _add_nl( _cutvar[0], GRB_OPCODE_EXP,    _cutvar[1] ); break;
-          case FFOp::LOG:  _add_nl( _cutvar[0], GRB_OPCODE_LOG,    _cutvar[1] ); break;
-          case FFOp::COS:  _add_nl( _cutvar[0], GRB_OPCODE_COS,    _cutvar[1] ); break;
-          case FFOp::SIN:  _add_nl( _cutvar[0], GRB_OPCODE_SIN,    _cutvar[1] ); break;
-          case FFOp::TAN:  _add_nl( _cutvar[0], GRB_OPCODE_TAN,    _cutvar[1] ); break;
-          case FFOp::TANH: _add_nl( _cutvar[0], GRB_OPCODE_TANH,   _cutvar[1] ); break;
+          case FFOp::SQR:  _add_nl( _cutvar[0], grb::OPCODE_SQUARE, _cutvar[1] ); break;
+          case FFOp::SQRT: _add_nl( _cutvar[0], grb::OPCODE_SQRT,   _cutvar[1] ); break;
+          case FFOp::EXP:  _add_nl( _cutvar[0], grb::OPCODE_EXP,    _cutvar[1] ); break;
+          case FFOp::LOG:  _add_nl( _cutvar[0], grb::OPCODE_LOG,    _cutvar[1] ); break;
+          case FFOp::COS:  _add_nl( _cutvar[0], grb::OPCODE_COS,    _cutvar[1] ); break;
+          case FFOp::SIN:  _add_nl( _cutvar[0], grb::OPCODE_SIN,    _cutvar[1] ); break;
+          case FFOp::TAN:  _add_nl( _cutvar[0], grb::OPCODE_TAN,    _cutvar[1] ); break;
+          case FFOp::TANH: _add_nl( _cutvar[0], grb::OPCODE_TANH,   _cutvar[1] ); break;
 
           // Gurobi has no inverse trigonometric opcodes. y = acos(x) is x = cos(y)
           // restricted to y in [0,pi], the range PolImg gives y, where cos is
           // invertible; likewise asin on [-pi/2,pi/2] and atan on (-pi/2,pi/2).
-          case FFOp::ACOS: _add_nl( _cutvar[1], GRB_OPCODE_COS,    _cutvar[0] ); break;
-          case FFOp::ASIN: _add_nl( _cutvar[1], GRB_OPCODE_SIN,    _cutvar[0] ); break;
-          case FFOp::ATAN: _add_nl( _cutvar[1], GRB_OPCODE_TAN,    _cutvar[0] ); break;
+          case FFOp::ACOS: _add_nl( _cutvar[1], grb::OPCODE_COS,    _cutvar[0] ); break;
+          case FFOp::ASIN: _add_nl( _cutvar[1], grb::OPCODE_SIN,    _cutvar[0] ); break;
+          case FFOp::ATAN: _add_nl( _cutvar[1], grb::OPCODE_TAN,    _cutvar[0] ); break;
 #endif
           case FFOp::FABS:
-            _GRBmodel->addGenConstrAbs( _cutvar[0], _cutvar[1] );
+            _check( _GRBlib->addgenconstrAbs( _GRBmodel, nullptr, _cutvar[0], _cutvar[1] ), "add general constraint" );
             break;
 
+          // r = min/max( x_1, ..., x_n [, constant] ): without a constant, +/-INF, the
+          // default of the C++ interface
           case FFOp::MINF:
-            if( pCut->nvar() > 2 )
-              _GRBmodel->addGenConstrMin( _cutvar[0], _cutvar.data()+1, pCut->nvar()-1 );
-            else
-              _GRBmodel->addGenConstrMin( _cutvar[0], _cutvar.data()+1, pCut->nvar()-1, pCut->rhs() );
+            _check( _GRBlib->addgenconstrMin( _GRBmodel, nullptr, _cutvar[0], (int)pCut->nvar()-1, _cutvar.data()+1,
+                      pCut->nvar() > 2? grb::INF: pCut->rhs() ), "add general constraint" );
             break;
 
           case FFOp::MAXF:
-            if( pCut->nvar() > 2 )
-              _GRBmodel->addGenConstrMax( _cutvar[0], _cutvar.data()+1, pCut->nvar()-1 );
-            else
-              _GRBmodel->addGenConstrMax( _cutvar[0], _cutvar.data()+1, pCut->nvar()-1, pCut->rhs() );
+            _check( _GRBlib->addgenconstrMax( _GRBmodel, nullptr, _cutvar[0], (int)pCut->nvar()-1, _cutvar.data()+1,
+                      pCut->nvar() > 2? -grb::INF: pCut->rhs() ), "add general constraint" );
             break;
 
           default:
@@ -1150,9 +1303,8 @@ MIPSLV_GUROBI<T>::_add_cut
   }
 
   catch( GRBException const& e ){
-    //if( options.DISPLEVEL )
-      std::cout << "GRBException - Error code: " << e.getErrorCode() << std::endl
-                << e.getMessage() << std::endl;
+    std::cout << "GRBException - Error code: " << e.getErrorCode() << std::endl
+              << e.getMessage() << std::endl;
     throw;
   }
 }
@@ -1162,38 +1314,40 @@ inline void
 MIPSLV_GUROBI<T>::_set_options
 ()
 {
-  // Gurobi options
-  _GRBmodel->getEnv().set( GRB_IntParam_LogToConsole,      options.LOGFILE!=""? 0: 1 );
-  _GRBmodel->getEnv().set( GRB_StringParam_LogFile,        options.LOGFILE );
-  _GRBmodel->getEnv().set( GRB_IntParam_OutputFlag,        options.DISPLEVEL>0? 1: 0 );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_TimeLimit,      options.TIMELIMIT>0? options.TIMELIMIT: 0. );
-  _GRBmodel->getEnv().set( GRB_IntParam_Method,            options.ALGO );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_OptimalityTol,  options.OPTIMTOL );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_FeasibilityTol, options.FEASTOL );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_IntFeasTol,     options.INTFEASTOL );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_MIPGap,         options.MIPRELGAP );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_MIPGapAbs,      options.MIPABSGAP );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_Heuristics,     options.HEURISTICS );
-  _GRBmodel->getEnv().set( GRB_IntParam_OBBT,              options.OBBT );
-  _GRBmodel->getEnv().set( GRB_IntParam_MIPFocus,          options.MIPFOCUS );
-  _GRBmodel->getEnv().set( GRB_IntParam_ConcurrentMIP,     options.CONCURRENTMIP );
-  _GRBmodel->getEnv().set( GRB_IntParam_IntegralityFocus,  options.INTEGRALITYFOCUS );
-  _GRBmodel->getEnv().set( GRB_IntParam_NumericFocus,      options.NUMERICFOCUS );
-  _GRBmodel->getEnv().set( GRB_IntParam_ScaleFlag,         options.SCALEFLAG );
-  _GRBmodel->getEnv().set( GRB_IntParam_Presolve,          options.PRESOLVE );
-  _GRBmodel->getEnv().set( GRB_IntParam_LPWarmStart,       options.LPWARMSTART );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_PreSOS1BigM,    options.PRESOS1BIGM );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_PreSOS2BigM,    options.PRESOS2BIGM );
-  //_GRBmodel->getEnv().set( GRB_IntParam_FuncNonlinear,     options.FUNCNONLINEAR );
-  _GRBmodel->getEnv().set( GRB_DoubleParam_FuncMaxVal,     options.FUNCMAXVAL );
-  _GRBmodel->getEnv().set( GRB_IntParam_DualReductions,    options.DUALRED );
-  _GRBmodel->getEnv().set( GRB_IntParam_InfUnbdInfo,       options.DUALRAY? 1: 0 );
-  _GRBmodel->getEnv().set( GRB_IntParam_NonConvex,         options.NONCONVEX );
-  _GRBmodel->getEnv().set( GRB_IntParam_Threads,           options.THREADS );
+  // Gurobi options, on the environment of the model
+  grb::env_t* env = _GRBlib->getenv( _GRBmodel );
+  auto seti = [&]( char const* p, int const v ){ _check( _GRBlib->setintparam( env, p, v ), p ); };
+  auto setd = [&]( char const* p, double const v ){ _check( _GRBlib->setdblparam( env, p, v ), p ); };
+  seti( "LogToConsole",     options.LOGFILE!=""? 0: 1 );
+  _check( _GRBlib->setstrparam( env, "LogFile", options.LOGFILE.c_str() ), "LogFile" );
+  seti( "OutputFlag",       options.DISPLEVEL>0? 1: 0 );
+  setd( "TimeLimit",        options.TIMELIMIT>0? options.TIMELIMIT: 0. );
+  seti( "Method",           options.ALGO );
+  setd( "OptimalityTol",    options.OPTIMTOL );
+  setd( "FeasibilityTol",   options.FEASTOL );
+  setd( "IntFeasTol",       options.INTFEASTOL );
+  setd( "MIPGap",           options.MIPRELGAP );
+  setd( "MIPGapAbs",        options.MIPABSGAP );
+  setd( "Heuristics",       options.HEURISTICS );
+  seti( "OBBT",             options.OBBT );
+  seti( "MIPFocus",         options.MIPFOCUS );
+  seti( "ConcurrentMIP",    options.CONCURRENTMIP );
+  seti( "IntegralityFocus", options.INTEGRALITYFOCUS );
+  seti( "NumericFocus",     options.NUMERICFOCUS );
+  seti( "ScaleFlag",        options.SCALEFLAG );
+  seti( "Presolve",         options.PRESOLVE );
+  seti( "LPWarmStart",      options.LPWARMSTART );
+  setd( "PreSOS1BigM",      options.PRESOS1BIGM );
+  setd( "PreSOS2BigM",      options.PRESOS2BIGM );
+  setd( "FuncMaxVal",       options.FUNCMAXVAL );
+  seti( "DualReductions",   options.DUALRED );
+  seti( "InfUnbdInfo",      options.DUALRAY? 1: 0 );
+  seti( "NonConvex",        options.NONCONVEX );
+  seti( "Threads",          (int)options.THREADS );
 
   // Gurobi hidden options
   if( !options.QCPEQFACTOR )
-    _GRBmodel->getEnv().set( "GURO_PAR_QCPEQFACTOR",       "0" );
+    _check( _GRBlib->setparam( env, "GURO_PAR_QCPEQFACTOR", "0" ), "GURO_PAR_QCPEQFACTOR" );
 }
 
 template <typename T>
@@ -1246,18 +1400,6 @@ const
   //std::cout << "MIPSLV_GUROBI::Options::pwl: " << oline.str() << std::endl;
   return oline.str();
 }
-/*
-template <typename T>
-inline void
-MIPSLV_GUROBI<T>::Options::check_pwl
-( GRBVar const& x, GRBVar const& y )
-const
-{
-  if( x.get(GRB_DoubleAttr_LB) < -FUNCMAXVAL || x.get(GRB_DoubleAttr_UB) > FUNCMAXVAL
-   || y.get(GRB_DoubleAttr_LB) < -FUNCMAXVAL || y.get(GRB_DoubleAttr_UB) > FUNCMAXVAL )
-    throw std::runtime_error("MIPSLV_GUROBI - Error: Parameter FuncMaxVal too small for piecewise-linear approximation of function constraints");
-}
-*/
 template <typename T>
 inline void
 MIPSLV_GUROBI<T>::Options::check_pwl
@@ -1269,6 +1411,7 @@ const
    || Op<T>::l(y) < -FUNCMAXVAL || Op<T>::u(y) > FUNCMAXVAL )
     throw std::runtime_error("MIPSLV_GUROBI - Error: Parameter FuncMaxVal too small for piecewise-linear approximation of function constraints");
 }
+
 
 } // end namespace mc
 

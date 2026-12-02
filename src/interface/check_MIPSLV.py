@@ -87,7 +87,7 @@ def solve_hs071( MIP, G ):
   MIP.solve()
 
 def test_unavailable( solver, usable ):
-  print( solver.name + ": not available in this build" )
+  print( MIPSLV.unavailable_reason( solver ) )
   G = image_lp()
   MIP = MIPSLV()
   configure( MIP, solver )
@@ -95,7 +95,10 @@ def test_unavailable( solver, usable ):
   check( refused( lambda: MIP.set_objective( G.PF[0], MIP.MAX ) ) and refused( lambda: MIP.solve() ), "set_objective and solve refused" )
   check( not MIP.has_model and MIP.status == MIPSLV.OTHER and MIP.solver == solver and refused( lambda: MIP.val_objective() ),
          "no model, status OTHER, no solution to read" )
-  check( not hasattr( MIP.options, solver.name ) and not hasattr( MIPSLV, "Options" + solver.name ), "no options." + solver.name )
+  # The options of a solver exist when it is compiled in, usable or not (GUROBI: its library is loaded at run time)
+  compiled = canon.build_info()["mip_solvers"][solver.name]
+  check( hasattr( MIP.options, solver.name ) == compiled and hasattr( MIPSLV, "Options" + solver.name ) == compiled,
+         ( "options." + solver.name + ": compiled in, not usable" ) if compiled else ( "no options." + solver.name ) )
   if not usable: return
   MIP.options.SOLVER = usable[0]
   MIP.set_cuts( G.IMG )

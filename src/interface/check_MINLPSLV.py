@@ -242,13 +242,16 @@ for nlp in nlp_off:
     check( optimum_doc( M ), "then solved with " + nlps[0].name + " on the same object: " + value( M ) )
 for mip in mip_off:
   if not nlps: break
-  print( "MIP solver " + mip.name + ": not available in this build" )
+  print( "MIP solver " + mip.name + ": not available" )
   M = model_doc()
   configure( M, nlps[0], mip )
   M.options.LINMETH = M.options.CVX
   M.setup()
   check( refused( lambda: M.solve(), True ) and len( M.solution.x ) == 0, "outer approximation refused at solve, no solution" )
-  check( not hasattr( M.options.MIPSLV, mip.name ), "no options.MIPSLV." + mip.name )
+  # The options of a solver exist when it is compiled in, usable or not (GUROBI: its library is loaded at run time)
+  compiled = canon.build_info()["mip_solvers"][mip.name]
+  check( hasattr( M.options.MIPSLV, mip.name ) == compiled,
+         ( "options.MIPSLV." + mip.name + ": compiled in, not usable" ) if compiled else ( "no options.MIPSLV." + mip.name ) )
   if mips:
     M.options.MIPSLV.SOLVER = mips[0]
     M.solve()

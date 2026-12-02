@@ -426,7 +426,7 @@ static void test_refused( std::vector<NLPS> const& nlps, std::vector<MIPS> const
   for( int s = MIP::GUROBI; s <= MIP::HIGHS; s++ ){
     MIPS const mip = (MIPS)s;
     if( MIP::available( mip ) || nlps.empty() ) continue;
-    std::cout << "MIP solver " << MIP::name( mip ) << ": not available in this build\n";
+    std::cout << "MIP solver " << MIP::name( mip ) << ": not available\n";
     mc::FFGraph DAG;
     MINLP M;
     model_doc( M, DAG );

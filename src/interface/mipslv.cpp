@@ -198,7 +198,7 @@ pyMIPSLVOptions
  .def_property( "SOLVER",
    []( OPT const& self ){ return (MIPSLV::SOLVER_TYPE)(int)self.SOLVER; },
    []( OPT& self, MIPSLV::SOLVER_TYPE const slv ){ self.SOLVER = (typename MIP::SOLVER_TYPE)(int)slv; },
-   "MIP solver (GUROBI, CPLEX, HIGHS), in effect at the next reset or set_cuts [Default: first available in this build]" )
+   "MIP solver (GUROBI, CPLEX, HIGHS), in effect at the next reset or set_cuts [Default: first available]" )
  .def_readwrite( "CONTRELAX",  &OPT::CONTRELAX,  "Relaxation of binary/integer variables as continuous variables, for the variables added after it is set [Default: False=no relaxation; Other options: True=enable continuous relaxation]" )
  .def_readwrite( "FEASTOL",    &OPT::FEASTOL,    "Tolerance for constraint feasibility in LP solve [Default: 1e-6]" )
  .def_readwrite( "INTFEASTOL", &OPT::INTFEASTOL, "Tolerance for integral feasibility [Default: 1e-5]" )
@@ -291,7 +291,13 @@ pyMIPSLV
    "available",
    []( MIPSLV::SOLVER_TYPE const& slv ){ return MIPSLV::available( slv ); },
    py::arg("solver"),
-   "whether a solver is available in this build"
+   "whether a solver can be used: compiled in and, for GUROBI, whose library is found at run time and finds a licence (tried once)"
+ )
+ .def_static(
+   "unavailable_reason",
+   []( MIPSLV::SOLVER_TYPE const& slv ){ return MIPSLV::unavailable_reason( slv ); },
+   py::arg("solver"),
+   "why a solver cannot be used: not compiled in, or -- GUROBI -- no library found (the places looked at), or no licence"
  )
  .def_static(
    "available_solvers",
@@ -299,7 +305,7 @@ pyMIPSLV
          for( int s = MIPSLV::GUROBI; s <= MIPSLV::HIGHS; ++s )
            if( MIPSLV::available( (MIPSLV::SOLVER_TYPE)s ) ) v.push_back( (MIPSLV::SOLVER_TYPE)s );
          return v; },
-   "solvers available in this build"
+   "solvers that can be used (see available)"
  )
  .def_property_readonly(
    "solver",

@@ -583,9 +583,13 @@ int main( int argc, char** argv )
   std::cout << "\n=== OPTIONS" << std::endl;
   {
     OPT O;
-    MINLGO_CHECK( O.STRATEGY == OPT::NCVX && O.MAXITER == 1 && O.REFORM == 2 && O.MINLPBND.POLIMG.ALLOW_QUAD
-        && !O.MINLPBND.POLIMG.ALLOW_NLIN.empty() && !O.MINLPPRE.POLIMG.ALLOW_QUAD,
-           "defaults: strategy NCVX, one iteration, quadratization, quadratic and nonlinear terms retained in the relaxations but not in presolve" );
+    MINLGO_CHECK( O.STRATEGY == OPT::FSBB && O.MAXITER == 0 && O.REFORM == 0 && !O.MINLPBND.POLIMG.ALLOW_QUAD
+        && GO().options.STRATEGY == OPT::FSBB,
+           "defaults: strategy FSBB, no node limit, no reformulation, linear relaxations" );
+    OPT N( OPT::NCVX );
+    MINLGO_CHECK( N.STRATEGY == OPT::NCVX && N.MAXITER == 1 && N.REFORM == 2 && N.MINLPBND.POLIMG.ALLOW_QUAD
+        && !N.MINLPBND.POLIMG.ALLOW_NLIN.empty() && !N.MINLPPRE.POLIMG.ALLOW_QUAD,
+           "NCVX: one iteration, quadratization, quadratic and nonlinear terms retained in the relaxations but not in presolve" );
     MINLGO_CHECK( O.MINLPBND.MIPSLV.SAFEBND == MIP::SAFELP && O.MINLPPRE.MIPSLV.SAFEBND == MIP::SAFELP && O.MINLPSLV.MIPSLV.SAFEBND == MIP::NOSAFE,
            "defaults: safe bounds SAFELP in the bounders, none in the local solver" );
     MINLGO_CHECK( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 && O.MINLPBND.BKPTDELTA == 0. && O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS
@@ -653,7 +657,7 @@ int main( int argc, char** argv )
     OPT O; std::ostringstream err;
     bool const ok = O.read( optfile( "check_MINLGO_old.opt", old ), err );
     auto const& B = O.MINLPBND; auto const& P = O.MINLPPRE; auto const& L = O.MINLPSLV;
-    MINLGO_CHECK( ok && O.STRATEGY == OPT::NCVX && O.PRESOLVE == 2 && O.PRETIMELIMIT == 33. && O.REFORM == 4 && O.CVATOL == 1e-6 && O.CVRTOL == 1e-7
+    MINLGO_CHECK( ok && O.STRATEGY == OPT::FSBB && O.PRESOLVE == 2 && O.PRETIMELIMIT == 33. && O.REFORM == 4 && O.CVATOL == 1e-6 && O.CVRTOL == 1e-7
         && O.FEASTOL == 2e-5 && O.REDCUTS == -2 && !O.CORRINC && !O.INIINC && O.CUTINC && O.BKPTINC && O.MAXITER == 15 && O.TIMELIMIT == 99.
         && O.DISPLEVEL == 2 && O.logfile().empty() && O.GAMSEXPORT.empty(),
            "earlier option file: general keys" << ( ok? "": " -- " + err.str() ) );

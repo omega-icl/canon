@@ -39,9 +39,9 @@ LIB_MIP      = -L$(PATH_CPLEX)/cplex/lib/x86-64_linux/static_pic -lilocplex \
 INC_MIP      = -I$(PATH_CPLEX)/cplex/include -I$(PATH_CPLEX)/concert/include
 FLAG_MIP     = -DCANON__USE_CPLEX -m64 -fPIC -fexceptions -DIL_STD -Wno-ignored-attributes
 
-PATH_GUROBI = $(GUROBI_HOME)
-LIB_MIP     += -L$(PATH_GUROBI)/lib -lgurobi_c++ -lgurobi140 -pthread
-INC_MIP     += -I$(PATH_GUROBI)/include
+# Gurobi: nothing to compile or link against, its library is loaded at run time (grbapi.hpp) -- from
+# CANON_GUROBI_LIBRARY, GUROBI_HOME, gurobipy or the library search path
+LIB_MIP     += -ldl -pthread
 FLAG_MIP    += -DCANON__USE_GUROBI
 
 PATH_HIGHS = $(HIGHS_HOME)

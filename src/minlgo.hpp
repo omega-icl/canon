@@ -67,33 +67,34 @@ The options can be modified through the public member mc::MINLGO::options. The r
 #  QUADRATIC   |         0              1
 #  POLYNOMIAL  |         4              2
 #  GENERAL     |         0              0
-#
-# GENERATING EXPRESSION TREES...
 
-#  ITERATION     INCUMBENT    BEST BOUND    TIME
-        0 r*  1.701402e+01  1.701402e+01      0s
+# PERFORMING LOCAL SEARCH
 
-#  TERMINATION AFTER 0 ITERATIONS: 0.008918 SEC
+#  TERMINATION AFTER 0 ITERATION: 0.165 SEC
 #  INCUMBENT VALUE:  1.701402e+01
-#  INCUMBENT POINT:  1.000000e+00  4.743001e+00  3.821149e+00  1.379408e+00
+#  INCUMBENT POINT:  1.000000e+00  4.743000e+00  3.821150e+00  1.379408e+00
 
-#  ITERATION      INCUMBENT    BEST BOUND    TIME
-        0  P*  1.701402e+01 -1.000000e+30      0s
-        1   *  1.701402e+01  1.701401e+01      0s
+# PERFORMING DOMAIN CONTRACTION
 
-#  TERMINATION AFTER 0 REFINEMENTS: 0.044984 SEC
+# PERFORMING GLOBAL SEARCH
+
+#   INDEX    STACK     PRIMAL          DUAL      PARENT        LBD           UBD           ACTION  WALLTIME
+        1        1  1.701402e+01 -1.000000e+30        0  1.544442e+01  1.701402e+01       BRANCH1     0.01s
+
+#  NORMAL TERMINATION: 0.048 SEC
 #  INCUMBENT VALUE:  1.701402e+01
-#  INCUMBENT POINT:  1.000000e+00  4.743001e+00  3.821149e+00  1.379408e+00
-#  OPTIMALITY GAP:   2.60e-06 (ABS)
-                     1.53e-07 (REL)
+#  INCUMBENT POINT:  1.000000e+00  4.743000e+00  3.821150e+00  1.379408e+00
+#  INCUMBENT FOUND AT NODE: 0
+#  TOTAL NUMBER OF NODES:   9
+#  MAXIMUM NODES IN STACK:  5
 
 
 # WALL-CLOCK TIMES
 # SETUP:              0.00 SEC
-# PREPROCESSOR:       0.01 SEC
-# LOCAL SOLVER:       0.01 SEC
+# PREPROCESSOR:       0.17 SEC
+# LOCAL SOLVER:       0.03 SEC
 # MIP SOLVER:         0.02 SEC
-# TOTAL:              0.04 SEC
+# TOTAL:              0.22 SEC
 \endverbatim
 
 \section sec_MINLGO_strategy Which global search strategies are available?
@@ -107,9 +108,9 @@ The strategy is selected with mc::MINLGO::Options::STRATEGY. The default values 
 
 <TABLE border="1">
 <TR><TH><b>Strategy</b> <TH><b>Description</b>
-<TR><TD><tt>NCVX</tt> (default) <TD>Reformulation of the polynomial subexpressions as quadratic forms, then a single relaxation that retains the quadratic, nonlinear and disjunctive terms and is solved to global optimality by the MIP solver. Only GUROBI solves such relaxations: mc::MINLGO::optimize throws mc::MINLGO::Exceptions::SOLVER with another MIP solver, before anything is solved
+<TR><TD><tt>NCVX</tt> <TD>Reformulation of the polynomial subexpressions as quadratic forms, then a single relaxation that retains the quadratic, nonlinear and disjunctive terms and is solved to global optimality by the MIP solver. Only GUROBI solves such relaxations: mc::MINLGO::optimize throws mc::MINLGO::Exceptions::SOLVER with another MIP solver, before anything is solved
 <TR><TD><tt>PWREF</tt> <TD>Hierarchy of piecewise-linear relaxations, refined with breakpoints and interleaved with local searches and bound tightening, for at most mc::MINLGO::Options::MAXITER iterations
-<TR><TD><tt>FSBB</tt> <TD>Spatial branch-and-bound in the full space of the variables, with mc::SBBSLV, on mc::MINLGO::Options::SBBTHREADS threads
+<TR><TD><tt>FSBB</tt> (default) <TD>Spatial branch-and-bound in the full space of the variables, with mc::SBBSLV, on mc::MINLGO::Options::SBBTHREADS threads
 <TR><TD><tt>RSBB</tt> <TD>Spatial branch-and-bound after elimination of variables through invertible equality constraints, branching on the remaining variables only
 </TABLE>
 
@@ -269,7 +270,7 @@ public:
 
     //! @brief Constructor, with the default options of global search strategy <a>STRATEGY</a>
     Options
-      ( int const STRATEGY = NCVX );
+      ( int const STRATEGY = FSBB );
 
     //! @brief Copy constructor
     Options

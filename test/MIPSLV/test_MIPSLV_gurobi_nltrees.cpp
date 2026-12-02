@@ -66,11 +66,11 @@ int main()
     if( nlout.count( PF[k].id() ) ){ ++nnlin; continue; }
     std::cout << "  " << name[k] << " is not the output of a nonlinear cut" << std::endl;
   }
-  std::cout << "Gurobi " << GRB_VERSION_MAJOR << "." << GRB_VERSION_MINOR << ": "
-            << nnlin << " of " << F.size() << " functions are nonlinear cuts" << std::endl;
+  std::cout << nnlin << " of " << F.size() << " functions are nonlinear cuts" << std::endl;
 
   int nfail = 0;
   try{
+    std::cout << "Gurobi " << mc::grb::library().release() << " (" << mc::grb::library().path << ")" << std::endl;
     MIP Model;
     Model.options.DISPLEVEL = 0;
     Model.set_cuts( &Env );
@@ -92,7 +92,7 @@ int main()
                 << "  DAG " << f[k] << std::endl;
     }
   }
-  catch( GRBException const& e ){
+  catch( mc::GRBException const& e ){
     std::cerr << "GRBException - Error code: " << e.getErrorCode() << std::endl
               << e.getMessage() << std::endl;
     return 1;

@@ -63,7 +63,7 @@ Each is a three-state option `CANON_WITH_<NAME>`:
 
 | option | found from | what it enables | licence |
 |---|---|---|---|
-| `CANON_WITH_GUROBI` | `GUROBI_HOME` (holding `include/`, `lib/`) | `mc::MIPSLV_GUROBI` (`CANON__USE_GUROBI`): MILP, MIQCP incl. nonconvex | commercial |
+| `CANON_WITH_GUROBI` | nothing at build time: the library is loaded at run time (below) | `mc::MIPSLV_GUROBI` (`CANON__USE_GUROBI`): MILP, MIQCP incl. nonconvex, nonlinear constraints | commercial |
 | `CANON_WITH_CPLEX` | `CPLEX_HOME` (the Studio directory, holding `cplex/`, `concert/`), `CPLEX_STUDIO_DIR<release>` | `mc::MIPSLV_CPLEX` (`CANON__USE_CPLEX`): MILP, convex MIQCP | commercial |
 | `CANON_WITH_HIGHS` | `HIGHS_HOME`, or HiGHS's CMake package on `CMAKE_PREFIX_PATH` | `mc::MIPSLV_HIGHS` (`CANON__USE_HIGHS`): MILP | MIT |
 | `CANON_WITH_IPOPT` | `IPOPT_HOME` (holding `include/coin-or/`, `lib/`), or `ipopt.pc` through pkg-config | `mc::NLPSLV_IPOPT` (`CANON__USE_IPOPT`) | EPL-2.0 |
@@ -78,7 +78,7 @@ The configuration prints what it took, with the release and the library found, a
 
 ```
 -- CANON 5.0.0 -- solvers and model readers (-DCANON_WITH_<NAME>=AUTO|ON|OFF)
---   MIP solvers    GUROBI ON   14.0.0  /opt/gurobi1400/linux64/lib/libgurobi140.so
+--   MIP solvers    GUROBI ON   loaded at run time; GUROBI_HOME holds /opt/gurobi1400/linux64/lib/libgurobi140.so
 --                  CPLEX  OFF  not found: set CPLEX_HOME to the CPLEX Studio directory holding cplex/ and concert/
 --                  HIGHS  ON   1.16.0  /opt/highs/lib/cmake/highs
 --   NLP solvers    IPOPT  ON   3.14.20  /opt/ipopt/lib/libipopt.so
@@ -88,8 +88,9 @@ The configuration prints what it took, with the release and the library found, a
 Notes:
 
 * **At least one MIP solver and one NLP solver** (Ipopt, SNOPT or SLSQP) are required; `-DCANON_REQUIRE_SOLVERS=OFF`
-  lifts that.  mc::MIPSLV and mc::NLPSLV select among the solvers compiled in at run time; `canon.build_info()`,
-  `MIPSLV.available` and `NLPSLV.available` report them.
+  lifts that.  Gurobi, compiled in unless disabled, counts as a MIP solver, but needs its library and a licence at
+  run time: give a build HiGHS too.  mc::MIPSLV and mc::NLPSLV select among the solvers compiled in at run time;
+  `canon.build_info()` reports those compiled in, `MIPSLV.available` and `NLPSLV.available` those that can be used.
 * **Ipopt**: version 3.13 or later (headers under `coin-or/`).  A shared `libipopt` carries its own dependencies.  For
   a static one, pkg-config supplies them when `ipopt.pc` is installed; otherwise list them in
   `-DIPOPT_EXTRA_LIBRARIES="coinmumps;coinhsl;metis;lapack;blas;gfortran"`.
@@ -101,7 +102,15 @@ Notes:
 * **SLSQP** is built from `extern/slsqp` (five Fortran files, a few seconds) unless `SLSQP_HOME` holds a library with
   the C binding; `-DCANON_SLSQP_VENDORED=ON` takes the sources regardless.  With gfortran they are compiled with
   `-frecursive`, which the use of SLSQP on several threads needs.
-* **Gurobi**: the solver library is named after the release (`gurobi140`); it is read from `gurobi_c.h`.
+* **Gurobi** is called through its C API, loaded when the first model is built (`src/grbapi.hpp`): no Gurobi header
+  or library is needed to build CANON, `CANON_WITH_GUROBI` is on unless set `OFF`, and a build works with whichever
+  Gurobi, 12 or later, it finds when it runs.  The library is looked for, in this order: the file or directory in the
+  environment variable `CANON_GUROBI_LIBRARY`; the installation in `GUROBI_HOME` (`lib/`, or `bin/` on Windows); the
+  Python package gurobipy, whose wheels carry the library (the module `canon` gives its location when imported); the
+  names `libgurobi140.so`, ... (`.dylib`, `gurobi140.dll`) on the library search path.  `MIPSLV.available(GUROBI)`
+  is true when a library is found and starts an environment, i.e. finds a licence -- the licence that comes with
+  gurobipy from pip is refused outside gurobipy itself, so Gurobi then needs a licence of its own (academic, WLS,
+  licence server).  `MIPSLV.unavailable_reason(GUROBI)` tells why it is not available.
 * **HiGHS built with GPU support** (`CUPDLP_GPU`): its CMake package names the targets `CUDA::cudart`, `CUDA::cublas`
   and `CUDA::cusparse` without looking for the CUDA toolkit that defines them, and CMake stops on it when generating.
   CANON then links the shared `libhighs` itself, with the include directories of the package, and leaves the CUDA

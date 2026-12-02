@@ -34,6 +34,7 @@ static constexpr char const* kVersion = CANON_VERSION;
 static constexpr char const* kVersion = "5.0.0";
 #endif
 #if defined(CANON__USE_GUROBI) || defined(MC__USE_GUROBI)
+#include "grbapi.hpp"
 static constexpr bool kGUROBI = true;
 #else
 static constexpr bool kGUROBI = false;
@@ -153,6 +154,18 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
   }
 #endif
 
+#if defined(CANON__USE_GUROBI) || defined(MC__USE_GUROBI)
+  // Gurobi is loaded at run time (grbapi.hpp), when the first model is built: the Python package gurobipy, whose
+  // wheels carry the library, is one of the places looked at -- its directory found without importing it
+  try{
+    py::object spec = py::module_::import( "importlib.util" ).attr( "find_spec" )( "gurobipy" );
+    if( !spec.is_none() && !spec.attr( "submodule_search_locations" ).is_none() )
+      for( auto const& d : spec.attr( "submodule_search_locations" ) )
+        mc::grb::add_search_path( py::str( d ).cast<std::string>() );
+  }
+  catch( py::error_already_set& ){}
+#endif
+
   mc_base( m );
   mc_reader( m );     // after mc_base: ModelReader derives from BASE
   mc_mipslv( m );
@@ -185,14 +198,17 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
     rd["GAMS"]    = kGAMS;
     rd["MP"]      = kMP;
     rd["AMPL"]    = kAMPL;
-    bool const commercial = kGUROBI || kCPLEX || kSNOPT || kHSL;
+    bool const commercial = kCPLEX || kSNOPT || kHSL;   // Gurobi is not linked: it is loaded at run time
     py::dict d;
     d["version"]      = kVersion;
     d["license"]      = "EPL-2.0";
-    d["license_note"] = commercial
+    std::string note = commercial
       ? "CANON is distributed under the Eclipse Public License 2.0; this binary also links commercial or licensed "
-        "solver libraries (Gurobi, CPLEX, SNOPT or HSL), which are subject to their own licences"
+        "solver libraries (CPLEX, SNOPT or HSL), which are subject to their own licences"
       : "links no GPL and no commercial component: this binary is distributed under the Eclipse Public License 2.0";
+    if( kGUROBI )
+      note += "; Gurobi, if used, is loaded at run time from the user's own installation, under its own licence";
+    d["license_note"] = note;
     d["mip_solvers"]  = mip;
     d["nlp_solvers"]  = nlp;
     d["readers"]      = rd;
@@ -208,6 +224,20 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
       break;
     }
     d["pymcpp"] = pv;
+#if defined(CANON__USE_GUROBI) || defined(MC__USE_GUROBI)
+    {
+      // The Gurobi library loaded at run time: found, and usable (an environment starts: a licence is found)
+      py::dict g;
+      std::string why;
+      bool const loaded = mc::grb::loadable( &why );
+      g["library"] = loaded? py::object( py::str( mc::grb::library().path ) ): py::object( py::none() );
+      g["release"] = loaded? py::object( py::str( mc::grb::library().release() ) ): py::object( py::none() );
+      bool const usable = loaded && mc::grb::usable( &why );
+      g["usable"]  = usable;
+      g["message"] = usable? std::string(): why;
+      d["gurobi"]  = g;
+    }
+#endif
 #if defined(CANON_MCPP_VERSION)
     d["mcpp_compiled"] = CANON_MCPP_VERSION;      // the MC++ headers this module was compiled against
 #endif
@@ -224,6 +254,9 @@ version of the pymcpp module loaded alongside), and ``mcpp_compiled`` and ``cron
 releases whose headers this module was compiled against) in a CMake build.
 
 A solver compiled in may still be unusable at run time, e.g. without a licence: ``MIPSLV.available`` and
-``NLPSLV.available`` report the same solvers as this function.
+``NLPSLV.available`` tell which can be used. Gurobi is not linked but loaded at run time, from CANON_GUROBI_LIBRARY,
+GUROBI_HOME, the package gurobipy or the library search path: ``gurobi`` tells the ``library`` and ``release``
+found, whether it is ``usable`` (it starts an environment, i.e. finds a licence) and, if not, the ``message`` why --
+asking starts an environment once.
 )doc" );
 }

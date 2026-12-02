@@ -354,9 +354,13 @@ def main():
 
   print( "\n=== OPTIONS" )
   O = OPT()
-  check( O.STRATEGY == OPT.NCVX and O.MAXITER == 1 and O.REFORM == 2 and O.MINLPBND.POLIMG.ALLOW_QUAD and not O.MINLPPRE.POLIMG.ALLOW_QUAD
-         and O.MINLPBND.MIPSLV.SAFEBND == MIPSLV.SAFELP,
-         "defaults: strategy NCVX, one iteration, quadratization, quadratic terms retained in the relaxations but not in presolve, safe bounds" )
+  check( O.STRATEGY == OPT.FSBB and O.MAXITER == 0 and O.REFORM == 0 and not O.MINLPBND.POLIMG.ALLOW_QUAD
+         and O.MINLPBND.MIPSLV.SAFEBND == MIPSLV.SAFELP and MINLGO().options.STRATEGY == OPT.FSBB,
+         "defaults: strategy FSBB, no node limit, no reformulation, linear relaxations, safe bounds" )
+  N = OPT( OPT.NCVX )
+  check( N.STRATEGY == OPT.NCVX and N.MAXITER == 1 and N.REFORM == 2 and N.MINLPBND.POLIMG.ALLOW_QUAD and not N.MINLPPRE.POLIMG.ALLOW_QUAD
+         and N.MINLPBND.MIPSLV.SAFEBND == MIPSLV.SAFELP,
+         "NCVX: one iteration, quadratization, quadratic terms retained in the relaxations but not in presolve, safe bounds" )
   check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
          "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
   check( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 and O.MINLPBND.BKPTDELTA == 0. and O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS
@@ -390,7 +394,7 @@ def main():
   name = optfile( "CVRTOL = 1e-7\nMAXITER = 15\nREDCUTS = -2\n[MINLPBND]\nPREOBBTMAX = 4\nOBBTMAX = 6\nMIPRELGAP = 4e-5\nPREMIPPRESOLVE = 2\n"
                   "RETAINNLIN = 0\nCPMAX = 5\n[MINLPSLV]\nMSLOC = 5\nNLPFEASTOL = 1e-8\nMIPABSGAP = 1e-4\n" )
   O = OPT(); O.read( name ); os.remove( name )
-  check( O.STRATEGY == OPT.NCVX and O.CVRTOL == 1e-7 and O.MAXITER == 15 and O.MINLPPRE.OBBTMAX == 4 and O.MINLPBND.OBBTMAX == 6
+  check( O.STRATEGY == OPT.FSBB and O.CVRTOL == 1e-7 and O.MAXITER == 15 and O.MINLPPRE.OBBTMAX == 4 and O.MINLPBND.OBBTMAX == 6
          and O.MINLPBND.MIPSLV.MIPRELGAP == 4e-5 and len( O.MINLPBND.POLIMG.ALLOW_NLIN ) == 0 and O.MINLPBND.CPMAX == 5 and O.MINLPPRE.CPMAX == 5
          and O.MINLPBND.SRED.ORDER == 2 and not O.MINLPBND.SRED.NODIV
          and O.MINLPSLV.MSLOC == 5 and O.MINLPSLV.NLPSLV.FEASTOL == 1e-8 and O.MINLPSLV.MIPSLV.MIPABSGAP == 1e-4,

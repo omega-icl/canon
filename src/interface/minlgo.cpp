@@ -98,7 +98,7 @@ pyMINLGOOptions
        py::arg("STRATEGY"), "options with the defaults of global search strategy STRATEGY" )
  .def( py::init<MINLGO::Options const&>() )
  .def( "reset", []( MINLGO::Options& self, MINLGO::Options::STRATEGY_TYPE const s ){ self.reset( s ); },
-       py::arg_v("STRATEGY", MINLGO::Options::NCVX, "MINLGO.Options.STRATEGY_TYPE.NCVX"),
+       py::arg_v("STRATEGY", MINLGO::Options::FSBB, "MINLGO.Options.STRATEGY_TYPE.FSBB"),
        "reset all options to the defaults of global search strategy STRATEGY: the defaults of the other options depend on the strategy, so reset first, then modify" )
  .def( "set_mip_solver", []( MINLGO::Options& self, MIPSLV::SOLVER_TYPE const slv ){ self.set_mip_solver( slv ); },
        py::arg("SOLVER"),
@@ -122,7 +122,7 @@ pyMINLGOOptions
  .def_property( "STRATEGY",
        []( MINLGO::Options const& self ){ return (MINLGO::Options::STRATEGY_TYPE)self.STRATEGY; },
        []( MINLGO::Options& self, MINLGO::Options::STRATEGY_TYPE const s ){ self.STRATEGY = s; },
-       "Global search strategy (STRATEGY_TYPE) [Default: NCVX]. Setting it leaves the other options as they are: use reset to take the defaults of a strategy" )
+       "Global search strategy (STRATEGY_TYPE) [Default: FSBB]. Setting it leaves the other options as they are: use reset to take the defaults of a strategy" )
  .def_readwrite( "GAMSEXPORT",   &MINLGO::Options::GAMSEXPORT,   "GAMS file (.gms) where the model is exported after preprocessing, see MINLGO.export [Default: none]" )
  .def_readwrite( "PRESOLVE",     &MINLGO::Options::PRESOLVE,     "Level of preprocessing - 0: bound propagation only; 1: local search and bound tightening; 2: also a relaxation and a second local search [Default: 1]" )
  .def_readwrite( "REFORM",       &MINLGO::Options::REFORM,       "Level of reformulation - 0: none; 1: lifting of polynomial subexpressions preserving factorization; 2: same as 1 plus quadratization; 3: same as 1 without preserving factorization; 4: same as 3 plus quadratization [Default: 2 for NCVX and PWREF, 0 for FSBB and RSBB]" )

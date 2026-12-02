@@ -13,7 +13,17 @@ gaps.
   HiGHS (`MIPSLV_HIGHS`, new), selected at run time with `options.SOLVER` among those compiled in
   (`CANON__USE_GUROBI`, `CANON__USE_CPLEX`, `CANON__USE_HIGHS`).  Options in two layers: the fields common to all
   solvers, copied to the solver selected; the complete options of each solver, as `options.GUROBI`, `.CPLEX`,
-  `.HIGHS`.  A solver that is not compiled in is refused with `Exceptions::UNAVAILABLE` before anything is solved.
+  `.HIGHS`.  A solver that cannot be used is refused with `Exceptions::UNAVAILABLE`, with the reason
+  (`unavailable_reason`), before anything is solved.
+* **Gurobi loaded at run time** (`mipslv_gurobi.hpp`, `grbapi.hpp`): `MIPSLV_GUROBI` is written on the C API of
+  Gurobi (it was on the C++ API, linked at build time), whose library -- Gurobi 12 or later -- is loaded when the
+  first model is built: from `CANON_GUROBI_LIBRARY`, `GUROBI_HOME`, the Python package gurobipy (whose wheels carry
+  the library) or the library search path.  Nothing of Gurobi is needed to build CANON, `CANON_WITH_GUROBI` is on
+  unless set off, and one build works with Gurobi 12, 13 and 14: the nonlinear constraints are passed with the calls
+  of the release loaded (`GRBaddgenconstrNL` in 12 and 13, `GRBaddnlconstr` from 14; `tanh` as a logistic function in
+  12).  `MIPSLV::available(GUROBI)` is true when the library is found and starts an environment, i.e. finds a
+  licence; the licence that comes with gurobipy from pip is refused outside gurobipy itself.  Errors of the library
+  are `mc::GRBException` (message and error code, as the C++ API's `GRBException`).
 * **Safe bounds** (`MIPSLV::Options::SAFEBND`): `SAFELP` recomputes the bound of an LP from the row duals in interval
   arithmetic and certifies an infeasible LP by a Farkas ray (status `INFORUNBND` where it cannot); the bound of a MIP
   or QCP is backed off (`SAFEBKOFF`).  `SAFEALL` returns proven bounds only.  Default: `NOSAFE` in `MIPSLV`, `SAFELP`
@@ -57,7 +67,8 @@ gaps.
   `options.set_mip_solver(...)` sets the MIP solver everywhere.  Four strategies (`Options::STRATEGY_TYPE`, formerly
   `METHOD`): `NCVX` (single relaxation solved to global optimality, Gurobi only), `PWREF` (piecewise-linear
   relaxations refined with breakpoints), `FSBB` (spatial branch-and-bound in the full space, with `mc::SBBSLV`) and
-  `RSBB` (new: in the reduced space, after elimination of variables).  New accessors `get_incumbent_value()`,
+  `RSBB` (new: in the reduced space, after elimination of variables).  The default strategy is `FSBB`, which any MIP
+  solver serves.  New accessors `get_incumbent_value()`,
   `get_best_bound()`, `variable_bounds()`.
 * **Command-line solver `canon`** (`minlgo.cpp`): strategy and solvers from the option file or the command line
   (`--STRATEGY FSBB --MIPSOLVER HIGHS`), every key of the option file as `--KEY VALUE`; new keys `STRATEGY`,
@@ -112,6 +123,10 @@ gaps.
   lifts; the lift could drop a constraint; an empty integer domain was not detected in constraint propagation; SCQ
   used the basis of SQUAD; DRLQ could attach the quadratic forms to the wrong functions; the refined cuts never
   reached the MIP (`nref > 0`).
+* **Default strategy of `MINLGO`: `FSBB`** (it was `NCVX`, which needs Gurobi): a solver constructed without a
+  strategy, `Options()`, `options.reset()` without an argument in Python, and an option file without the key
+  `STRATEGY` -- one of 4.1 included, read by the command-line solver -- now run a spatial branch-and-bound.
+  `options.reset(NCVX)`, or `STRATEGY = NCVX` in the file, restores the former behaviour.
 * **`MINLGO::optimize` with FSBB** returns a `MINLGO::STATUS` (it returned the status of `SBBSLV`) and recovers the
   incumbent and the bound of the search; a presolve that proves the incumbent optimal reports `SUCCESSFUL` (it
   reported `INFEASIBLE`).
@@ -129,6 +144,9 @@ gaps.
 ### Known gaps
 
 * Strategy `NCVX` of `MINLGO`, and `SQuad`, need Gurobi; with HiGHS or CPLEX alone, use `PWREF`, `FSBB` or `RSBB`.
+* Gurobi through the library of gurobipy with a licence of the user's own (academic, WLS, licence server): to be
+  confirmed -- the licence that comes with gurobipy from pip is refused outside gurobipy.  Gurobi 12 is supported but
+  not tested at run time (only its expression tree for `tanh`); 13 and 14 are.
 * `NLPSLV_TORCH` handles bound constraints only.
 * The interval libraries PROFIL and FILIB++ and `CANON_WITH_HSL` are not tested; the build is tested under Linux with
   GCC only.

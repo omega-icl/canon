@@ -100,7 +100,7 @@ int main()
   }
 
 #if defined(CANON__USE_GUROBI)
-  catch( GRBException const& e ){
+  catch( mc::GRBException const& e ){
     std::cerr << "GRBException - Error code: " << e.getErrorCode() << std::endl
               << e.getMessage() << std::endl;
     return 1;

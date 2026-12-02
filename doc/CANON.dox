@@ -792,6 +792,7 @@ INPUT                  = CANON.txt \
                          ../src/mipslv_gurobi.hpp \
                          ../src/mipslv_cplex.hpp \
                          ../src/mipslv_highs.hpp \
+                         ../src/grbapi.hpp \
                          ../src/nlpslv.hpp \
                          ../src/nlpslv_ipopt.hpp \
                          ../src/nlpslv_snopt.hpp \

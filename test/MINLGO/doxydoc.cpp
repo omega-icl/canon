@@ -47,8 +47,17 @@ int main()
   // after the options are reset to those of a strategy: the defaults are the first compiled in
   std::cout << MINLP;
 
-  // With default options (strategy NCVX): quadratisation and MIQCQP solution, which needs GUROBI
-  if( MINLP.options.MINLPBND.MIPSLV.SOLVER == mc::MINLGO<I>::MIP::GUROBI ){
+  // With default options (strategy FSBB): spatial branch-and-bound, with any MIP solver -- the run shown in the
+  // documentation of mc::MINLGO
+  MINLP.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
+  MINLP.setup();
+  MINLP.presolve();
+  MINLP.optimize();
+  MINLP.stats.display();
+
+  // Strategy NCVX: quadratisation and MIQCQP solution, which needs GUROBI
+  MINLP.options.reset( OPT::NCVX );
+  if( MINLP.options.MINLPBND.MIPSLV.SOLVER == mc::MINLGO<>::MIP::GUROBI ){
     //MINLP.options.GAMSEXPORT                  = "doxydoc.gms";
     MINLP.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
     MINLP.setup();
@@ -65,7 +74,7 @@ int main()
   MINLP.optimize();
   MINLP.stats.display();
 
-  // Strategy FSBB: spatial branch-and-bound
+  // Strategy FSBB again, with more rounds of optimization-based bound tightening
   MINLP.options.reset( OPT::FSBB );
   MINLP.options.MINLPBND.OBBTMAX            = 5;
   MINLP.setup();

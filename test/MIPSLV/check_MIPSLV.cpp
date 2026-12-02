@@ -185,7 +185,7 @@ static void solve_hs071( MODEL& Model, IMAGE& G ){
 ////////////////////////////////////////////////////////////////////////
 static void test_unavailable( SLV slv, std::vector<SLV> const& usable )
 {
-  std::cout << MIP::name( slv ) << ": not available in this build\n";
+  std::cout << MIP::name( slv ) << ": not available\n";
   IMAGE G; image_lp( G );
   MIP M;
   configure( M, slv );

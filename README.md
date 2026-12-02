@@ -36,7 +36,7 @@ can itself become an external operation of a DAG.
 * **Global optimisation** (`MINLGO`): four strategies on the same preprocessing and options -- `NCVX`, a single
   relaxation retaining the quadratic, nonlinear and disjunctive terms, solved to global optimality by Gurobi;
   `PWREF`, a hierarchy of piecewise-linear relaxations refined with breakpoints; `FSBB` and `RSBB`, spatial
-  branch-and-bound in the full space, or in the reduced space after elimination of variables.
+  branch-and-bound in the full space (the default), or in the reduced space after elimination of variables.
 * **Constraint propagation and feasibility analysis** (`MINLCP`): the set of points satisfying the constraints of a
   mixed-integer model, enclosed by branch-and-prune into boxes proven inner, boxes proven infeasible and discarded,
   and undecided boxes refined to a tolerance -- e.g. every solution of a system of nonlinear equations.
@@ -64,7 +64,8 @@ a model built in code; they are listed in [doc/ENVIRONMENT.md](doc/ENVIRONMENT.m
 
 CANON depends on MC++ (v5) and the header `ffblock.hpp` of CRONOS, Boost, BLAS/LAPACK, Armadillo, Eigen and
 SuiteSparse BTF; on at least one MIP solver (Gurobi, CPLEX or HiGHS) and one NLP solver (Ipopt, SNOPT or SLSQP); and on
-Python with pybind11 for the `canon` module.  Refer to [INSTALL.md](INSTALL.md) for the installation guide and to
+Python with pybind11 for the `canon` module.  Gurobi is needed at run time only: CANON loads the library of a Gurobi
+installation, or that of the Python package gurobipy, with the user's licence.  Refer to [INSTALL.md](INSTALL.md) for the installation guide and to
 [BUILD_CMAKE.md](BUILD_CMAKE.md) for the complete list of build options.
 
 ```
@@ -102,6 +103,6 @@ extern/slsqp         SLSQP, built with CANON when no SLSQP library is given
 
 CANON is published under the Eclipse Public License 2.0, with the GNU General Public License, version 2 or later, as
 a Secondary License (see [LICENSE](LICENSE)).  The solvers, model readers and libraries CANON can be built with keep
-their own licences, listed in [BUILD_CMAKE.md](BUILD_CMAKE.md#solvers-and-model-readers): some are commercial (Gurobi,
-CPLEX, SNOPT, the AMPL and GAMS systems) or licensed (the HSL routines), and a binary that links one is subject to its
-terms too.
+their own licences, listed in [BUILD_CMAKE.md](BUILD_CMAKE.md#solvers-and-model-readers): some are commercial (CPLEX,
+SNOPT, the AMPL and GAMS systems) or licensed (the HSL routines), and a binary that links one is subject to its terms
+too.  Gurobi is not linked: CANON loads the user's own Gurobi library at run time, which is used under its licence.
