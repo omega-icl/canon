@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Self-checking driver for mc::SBBSLV: global optimization of small box-constrained problems with
 // interval bounds and point evaluations -- no MIP or NLP solver. Minimization and maximization,
 // constraint, integer variable, infeasible problem, initial incumbent, one and several threads,

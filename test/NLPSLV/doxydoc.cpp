@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 #ifdef CANON__USE_SNOPT
   #include "nlpslv_snopt.hpp"
 #elif  CANON__USE_IPOPT

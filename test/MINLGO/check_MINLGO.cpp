@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Checks of mc::MINLGO: global search on small models with known optima, for each strategy:
 //  - status SUCCESSFUL, incumbent feasible in the model, incumbent value and best bound on either
 //    side of the global optimum f*, gap within the convergence tolerances

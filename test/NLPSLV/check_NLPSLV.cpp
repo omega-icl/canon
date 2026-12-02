@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 ////////////////////////////////////////////////////////////////////////
 // check_NLPSLV.cpp
 //
@@ -566,6 +571,11 @@ static void test_comparison( std::string const& name, bool const camel, std::vec
     for( auto const& g : grad ){
       configure( P, slv );
       P.options.GRADMETH = g.gm;
+      // SNOPT computes its own finite differences ("Derivative option" 0), whose error is of the order of the
+      // square root of the function precision: an optimality tolerance of 1e-8 is more than they can certify, and
+      // SNOPT stops with a FAILURE status (current point cannot be improved) at the optimum to 1e-5.  1e-6 is
+      // SNOPT's own default
+      if( slv == NLP::SNOPT && g.gm == OPT::FD ) P.options.OPTIMTOL = 1e-6;
       P.setup();
       double const t0 = mc::userclock();
       P.solve( x0 );

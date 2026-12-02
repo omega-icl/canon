@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Tests for mc::NLPSLV_IPOPT: the documented example, HS071 with every gradient
 // method and both Hessian strategies, exact-Hessian cases (a variable absent from
 // every function, variables in reverse order with a parameter, a lazy objective on

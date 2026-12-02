@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Checks of mc::MINLPREF and mc::MINLPBND: validity of the reformulations, relaxations and bound
 // reductions against known global optima x* (from local solves), for each relaxation method and
 // reformulation, and for copies:

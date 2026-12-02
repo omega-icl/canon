@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Checks of mc::SRed, the search for reduction constraints: polynomial constraints implied by
 // the equality constraints of a model -- products of an equality constraint by a variable or a
 // monomial -- that involve few new monomials, and through which monomials are linearized.

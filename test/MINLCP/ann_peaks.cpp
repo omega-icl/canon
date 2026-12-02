@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Example of mc::MINLCP: the region where a neural-network surrogate of MATLAB's peaks function is
 // within 60% of its maximum -- three disconnected parts, around the three peaks.
 //  1. An ANN with 2 inputs, 3 hidden layers of 40 tanh neurons and a linear output is trained on

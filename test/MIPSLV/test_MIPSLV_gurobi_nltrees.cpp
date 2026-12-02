@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Checks every nonlinear cut MIPSLV_GUROBI passes to Gurobi, against the real
 // solver: the DAG inputs are fixed at a point, so each nonlinear constraint
 // y = f(x) determines its output, and Gurobi's value of y must match the DAG's

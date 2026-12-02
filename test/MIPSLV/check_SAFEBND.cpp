@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Checks of the safe bounds of mc::MIPSLV (mc::MIPSLV::Options::SAFEBND) on random
 // linear programs with coefficients over six orders of magnitude, against the optimum of the
 // same model solved at the tightest tolerances:

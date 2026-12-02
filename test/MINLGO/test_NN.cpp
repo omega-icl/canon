@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Global optimisation of a neural network saved with torch.save (format in README.md): a dense
 // network (ANNmodel, e.g. ackley2d_ANN-TW-h16x16.pt) or a piecewise-linear Kolmogorov-Arnold
 // network (KANmodel, e.g. ackley2d_KAN-TITO-h5-g8x8.pt), over the box of its inputs.

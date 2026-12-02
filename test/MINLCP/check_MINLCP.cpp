@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 // Self-checking driver for mc::MINLCP: enclosure of the feasible set of small models by
 // branch-and-prune search. Each set is checked by sampling: every sampled point that satisfies the
 // constraints must be in an inner, open or unresolved box, and every sampled point of an inner box

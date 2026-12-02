@@ -1,3 +1,8 @@
+// Copyright (C) Benoit Chachuat, Imperial College London.
+// All Rights Reserved.
+// This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+
 std::vector<std::vector<std::vector<double>>> const MLPCOEF =
 {
   { { -0.43989301744322823, -0.04713215090820973, -0.6300472008208153  },
