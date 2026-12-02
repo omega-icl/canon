@@ -12,7 +12,9 @@
 // - CANON__WITH_AMPL: reading .mod files too, by calling the AMPL executable to write the .nl file;
 //   implies CANON__WITH_MP. Its value is the executable, e.g. -DCANON__WITH_AMPL=\"/opt/ampl/ampl\",
 //   or the directory that holds it (-DCANON__WITH_AMPL=\"/opt/ampl\"), as with CANON__WITH_GAMS;
-//   without a value (-DCANON__WITH_AMPL), the executable ampl found in the PATH. At run time, the
+//   without a value (-DCANON__WITH_AMPL), the ampl of a directory added with
+//   mc::extcall::add_search_path( "ampl", dir ) -- e.g. by the Python module canon, that of the
+//   package ampl_module_base of amplpy --, or else the one found in the PATH. At run time, the
 //   environment variable AMPL_EXE, where set, takes the place of that value.
 //
 // AMPL writes the .nl file of a .mod file without its presolve, so that the model read is the
@@ -105,11 +107,10 @@ public:
 #if defined(CANON__WITH_AMPL)
   //! @brief AMPL executable that reads .mod files: AMPL_EXE from the environment where set,
   //!        otherwise the value of CANON__WITH_AMPL (an executable, or a directory holding ampl),
+  //!        otherwise the ampl of a directory added with mc::extcall::add_search_path("ampl", dir),
   //!        otherwise ampl from the PATH
   static std::string ampl_executable() {
-    if (char const* env = std::getenv("AMPL_EXE"); env && *env)
-      return extcall::executable(env, "ampl");
-    return extcall::executable(extcall::flag_value(CANON__WITH_AMPL), "ampl");
+    return extcall::locate(std::getenv("AMPL_EXE"), "AMPL_EXE", extcall::flag_value(CANON__WITH_AMPL), "ampl", "CANON__WITH_AMPL").exe;
   }
 #endif
 
@@ -194,7 +195,7 @@ inline bool AMPLIO::read(std::string const& modelfile,
     // An executable given with its path must exist; one without is looked for in the PATH
     if (extcall::missing(exe)) {
       std::cerr << "AMPLIO(MP): AMPL executable " << exe << " not found (set by "
-                << (std::getenv("AMPL_EXE") && *std::getenv("AMPL_EXE") ? "AMPL_EXE" : "CANON__WITH_AMPL")
+                << extcall::locate(std::getenv("AMPL_EXE"), "AMPL_EXE", extcall::flag_value(CANON__WITH_AMPL), "ampl", "CANON__WITH_AMPL").from
                 << ")" << std::endl;
       return false;
     }

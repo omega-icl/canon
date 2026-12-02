@@ -72,7 +72,7 @@ Each is a three-state option `CANON_WITH_<NAME>`:
 | `CANON_WITH_TORCH` (default `OFF`) | `TORCH_PYTHON_PREFIX`, `LIBTORCH_HOME`, or the torch of the Python environment | `mc::NLPSLV_TORCH` and the Torch readers of MC++ (`MC__USE_TORCH`) | BSD |
 | `CANON_WITH_MP` | `AMPLMP_HOME` | `.nl` files through the AMPL MP library (`CANON__WITH_MP`) | open source |
 | `CANON_WITH_AMPL` | needs `CANON_WITH_MP`; `AMPL_HOME` or the `PATH` for the executable | `.mod` files through the AMPL executable, at run time (`CANON__WITH_AMPL`) | AMPL is commercial |
-| `CANON_WITH_GAMS` | `GAMS_HOME` (the GAMS system directory), or the `gams` of the `PATH` | `.gms` files through the GAMS executable, at run time, and the GAMS C API (`CANON__WITH_GAMS`) | GAMS is commercial |
+| `CANON_WITH_GAMS` | `GAMS_HOME` (the GAMS system directory), or the `gams` of the `PATH`; otherwise the API files of `extern/gams-api` | `.gms` files through the GAMS executable, at run time, and the GAMS C API (`CANON__WITH_GAMS`) | GAMS is commercial; the API files MIT |
 
 The configuration prints what it took, with the release and the library found, and why a component is left out:
 
@@ -133,10 +133,13 @@ Notes:
   `ENABLE_TORCH=ON` -- with `MC__USE_TORCH` the neural-network classes of MC++ hold Torch members, so the two modules
   must agree on it.  The configuration warns when the `pymcpp` it finds does not match.
 * **AMPL and GAMS executables** are needed at run time only.  The one found at configuration time is compiled in
-  (`CANON_AMPL_EXECUTABLE`, `CANON_GAMS_SYSDIR`; empty: the one of the `PATH` at run time), and the environment
-  variables `AMPL_EXE` and `GAMS_EXE` override it at run time.  The GAMS reader also compiles four C files of the GAMS
-  distribution (`gmomcc.c`, `gevmcc.c`, `optcc.c`, `palmcc.c`, from `CANON_GAMS_API_DIR`, by default
-  `<GAMS_HOME>/apifiles/C/api`).
+  (`CANON_AMPL_EXECUTABLE`, `CANON_GAMS_SYSDIR`); empty, the one of the Python package that carries it
+  (`ampl_module_base` of amplpy, `gamspy_base` of GAMSPy, looked for when the module `canon` is imported), else the one
+  of the `PATH`, at run time.  The environment variables `AMPL_EXE` and `GAMS_EXE` override them at run time.  The GAMS
+  reader also compiles four C files of the GAMS distribution (`gmomcc.c`, `gevmcc.c`, `optcc.c`, `palmcc.c`, MIT
+  licence), from `CANON_GAMS_API_DIR`: by default `<GAMS_HOME>/apifiles/C/api`, or the copy in `extern/gams-api`
+  (GAMS 54.5) when no GAMS installation is found, so that the reader is compiled without one; the GAMS libraries are
+  loaded at run time from the directory of the `gams` executable.
 
 ## Other options
 
@@ -181,6 +184,28 @@ CANON.dox` gives the same pages in `doc/html`.  `make check` runs Doxygen too, a
   MC++ and CRONOS releases compiled against.
 * Installed into `${CMAKE_INSTALL_PREFIX}/lib` by default; for wheel builds with scikit-build-core, pass
   `-DCANON_INSTALL_DIR=.` and install only the `python_modules` component.
+
+### Wheels
+
+`pyproject.toml` builds the wheel of the distribution `canon-mcpp` with scikit-build-core, with the options of the
+published wheels (`[tool.scikit-build.cmake.define]`: HiGHS, Ipopt, SLSQP, AMPL MP, the readers of GAMS and AMPL
+files, Gurobi and CPLEX loaded at run time; SNOPT, HSL and Torch off).  `.github/workflows/wheels.yml` builds them with
+cibuildwheel on Linux, macOS and Windows, the native dependencies from `tools/ci/build_deps.sh`, the MC++ and CRONOS
+sources at `MCPP_REF` and `CRONOS_REF`; it runs the Python checks against each installed wheel
+(`tools/ci/run_checks.py --expect-wheel`) and checks its bundled libraries against `THIRD_PARTY_NOTICES.txt`
+(`tools/ci/check_notices.py`).  A wheel can be built locally the same way:
+
+```
+tools/ci/build_deps.sh none $HOME/deps            # SuiteSparse BTF, HiGHS, MUMPS and Ipopt, AMPL MP
+MCPP_ROOT=<MC++ tree> CRONOS_ROOT=<CRONOS tree> HIGHS_HOME=$HOME/deps IPOPT_HOME=$HOME/deps \
+  AMPLMP_HOME=$HOME/deps SUITESPARSE_ROOT=$HOME/deps pip wheel --no-deps -w dist .
+auditwheel repair -w wheelhouse dist/canon_mcpp-*.whl   # Linux: bundles the shared libraries
+python tools/ci/check_notices.py THIRD_PARTY_NOTICES.txt wheelhouse
+```
+
+The build needs the `pymcpp` release pinned in `pyproject.toml` (the stub imports it); with a `pymcpp` built from
+source, build in an environment that has it, scikit-build-core, `pybind11==3.0.4` and `pybind11-stubgen`, with
+`pip wheel --no-build-isolation`.
 
 ## Checks: `make check`
 
@@ -241,8 +266,9 @@ timeout of `CANON_SLOW_TEST_TIMEOUT` (1800 s); the others time out after `CANON_
 The model readers have tests of their own, labelled `reader` (`ctest --test-dir build -L reader`):
 
 - `reader.<model>.<format>`: `test/Reader/test_reader` reads each model of `test/Reader` in each format the build
-  reads -- `.nl` with `CANON_WITH_MP`, `.gms` with `CANON_WITH_GAMS`, `.mod` with `CANON_WITH_AMPL` when an AMPL
-  executable was found at configuration (`CANON_AMPL_EXECUTABLE`) -- each in a directory of its own under
+  reads -- `.nl` with `CANON_WITH_MP`, `.gms` with `CANON_WITH_GAMS` when a GAMS system was found at configuration
+  (`CANON_GAMS_SYSDIR`), `.mod` with `CANON_WITH_AMPL` when an AMPL executable was found at configuration
+  (`CANON_AMPL_EXECUTABLE`) -- each in a directory of its own under
   `build/test/Reader`; the `.mod` files are read from copies there.
 - `check_reread`: one reader object reads two `.nl` files in turn; the constraints of the second model must not
   refer to the DAG of the first.

@@ -834,15 +834,17 @@ else()
     set(CANON_WHERE_AMPL "${CANON_AMPL_EXECUTABLE}")
   else()
     list(APPEND CANON_SOLVER_DEFINITIONS CANON__WITH_AMPL)
-    set(CANON_WHERE_AMPL "ampl from the PATH, or AMPL_EXE, at run time")
+    set(CANON_WHERE_AMPL "ampl of AMPL_EXE, ampl_module_base or the PATH, at run time")
   endif()
 endif()
 
 # .gms files: read by the GAMS executable at RUN time (solver CONVERT), then through the GAMS C API -- the four
-# files gmomcc.c, gevmcc.c, optcc.c and palmcc.c of the GAMS distribution (apifiles/C/api), compiled into CANON, which
-# load the GAMS libraries at run time.  CANON_GAMS_API_DIR is the directory holding them (default: under GAMS_HOME,
-# or under the directory of the gams found in the PATH); CANON_GAMS_SYSDIR the GAMS system directory compiled in
-# (default: the same; empty: gams from the PATH at run time).  GAMS_EXE overrides it at run time.
+# files gmomcc.c, gevmcc.c, optcc.c and palmcc.c of the GAMS distribution (apifiles/C/api, MIT licence), compiled
+# into CANON, which load the GAMS libraries at run time from the directory of the gams executable.
+# CANON_GAMS_API_DIR is the directory holding them (default: under GAMS_HOME, or under the directory of the gams
+# found in the PATH, or else the copy in extern/gams-api: the reader is then compiled without a GAMS installation);
+# CANON_GAMS_SYSDIR the GAMS system directory compiled in (default: that of the GAMS installation found; empty: the
+# gams of the Python package gamspy_base, or of the PATH, at run time).  GAMS_EXE overrides it at run time.
 set(CANON_HAVE_GAMS OFF)
 set(CANON_VERSION_GAMS "")
 set(CANON_WHERE_GAMS "")
@@ -861,12 +863,14 @@ else()
       get_filename_component(_gams_home "${_canon_gams}" DIRECTORY)
     endif()
   endif()
-  if(NOT DEFINED CANON_GAMS_API_DIR)
+  if(NOT CANON_GAMS_API_DIR)   # unset, or left empty by an earlier configuration that found none
     set(_api "")
-    if(_gams_home)
+    if(_gams_home AND EXISTS "${_gams_home}/apifiles/C/api/gmomcc.c")
       set(_api "${_gams_home}/apifiles/C/api")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/gams-api/gmomcc.c")
+      set(_api "${CMAKE_CURRENT_SOURCE_DIR}/extern/gams-api")   # vendored (MIT): no GAMS installation needed
     endif()
-    set(CANON_GAMS_API_DIR "${_api}" CACHE PATH "Directory holding the GAMS C API files (gmomcc.c, gmomcc.h, ...)")
+    set(CANON_GAMS_API_DIR "${_api}" CACHE PATH "Directory holding the GAMS C API files (gmomcc.c, gmomcc.h, ...)" FORCE)
   endif()
   if(NOT DEFINED CANON_GAMS_SYSDIR)
     set(CANON_GAMS_SYSDIR "${_gams_home}" CACHE STRING
@@ -895,7 +899,7 @@ else()
       set(CANON_WHERE_GAMS "${CANON_GAMS_SYSDIR} (API files: ${CANON_GAMS_API_DIR})")
     else()
       list(APPEND CANON_SOLVER_DEFINITIONS CANON__WITH_GAMS)
-      set(CANON_WHERE_GAMS "gams from the PATH, or GAMS_EXE, at run time (API files: ${CANON_GAMS_API_DIR})")
+      set(CANON_WHERE_GAMS "gams of GAMS_EXE, gamspy_base or the PATH, at run time (API files: ${CANON_GAMS_API_DIR})")
     endif()
   endif()
 endif()
@@ -1499,9 +1503,9 @@ if(ENABLE_EXAMPLES)
   endif()
 
   # The model readers (label reader).  test/Reader/test_reader reads each model of test/Reader in each format the
-  # build reads: .nl (CANON_WITH_MP), .gms (CANON_WITH_GAMS) and .mod (CANON_WITH_AMPL, with an AMPL executable
-  # found at configuration); tests reader.<model>.<format>, each in a directory of its own (the GAMS reader writes
-  # its files where it runs).  A .mod file is read from a copy in that directory, since the reader replaces the .nl
+  # build reads: .nl (CANON_WITH_MP), .gms (CANON_WITH_GAMS, with a GAMS system found at configuration) and .mod
+  # (CANON_WITH_AMPL, with an AMPL executable found at configuration); tests reader.<model>.<format>, each in a
+  # directory of its own.  A .mod file is read from a copy in that directory, since the reader replaces the .nl
   # file of the same name next to it.
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/Reader/test_reader.cpp" AND (CANON_HAVE_MP OR CANON_HAVE_GAMS))
     canon_add_driver(test_reader Reader test_reader)
@@ -1511,7 +1515,7 @@ if(ENABLE_EXAMPLES)
     if(CANON_HAVE_MP)
       list(APPEND _formats nl)
     endif()
-    if(CANON_HAVE_GAMS)
+    if(CANON_HAVE_GAMS AND CANON_GAMS_SYSDIR)
       list(APPEND _formats gms)
     endif()
     if(CANON_HAVE_AMPL AND CANON_AMPL_EXECUTABLE)

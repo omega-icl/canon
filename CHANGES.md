@@ -93,6 +93,13 @@ gaps.
   the former reader on the AMPL solver library is withdrawn); `.mod` files through the AMPL executable, at run time
   (`CANON__WITH_AMPL`, `AMPL_EXE`), its presolve off unless `options.PRESOLVE`; GAMS `.gms` files through GAMS
   (`gamsio.hpp`, `CANON__WITH_GAMS`, `GAMS_EXE`).  A reader object can read several models in turn.
+* **Executables of GAMS and AMPL found at run time**: after `GAMS_EXE` / `AMPL_EXE` and the value compiled in, in the
+  Python packages that carry them -- `gamspy_base` (GAMSPy) and `ampl_module_base` (amplpy), which the module `canon`
+  looks for when imported -- and then in the `PATH`; `canon.build_info()["gams"]` and `["ampl"]` tell which.  The GAMS
+  libraries are loaded from the directory of the `gams` executable.  The GAMS C API files (MIT licence) are in
+  `extern/gams-api`, taken when no GAMS installation is found: the reader of GAMS files is compiled without one.
+* The reader of GAMS files no longer leaves `gams.gms` and `dict.txt` where it runs: recent GAMS releases read the
+  options of CONVERT from `convert.opt` (not `convertd.opt`), and the files go to the scratch directory.
 
 ### Python: the module canon
 
@@ -120,6 +127,13 @@ gaps.
 * **Licence**: EPL-2.0 with GPL-2.0-or-later as a Secondary License (`LICENSE`, `LICENSES/`), stated with an SPDX line
   in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `doc/CANON.dox` documents
   every header.
+* **Python wheels** (`pyproject.toml`, `tools/ci/build_deps.sh`, `.github/workflows/wheels.yml`, `README_PYPI.md`,
+  `THIRD_PARTY_NOTICES.txt`): the distribution `canon-mcpp` (module `canon`), with HiGHS, Ipopt with MUMPS, SLSQP
+  (not yet on Windows) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL
+  files.  Each wheel is checked by the Python check scripts against the installed module
+  (`tools/ci/run_checks.py`), with the Community Edition of CPLEX and the GAMS system of GAMSPy, and its bundled
+  libraries against the notices (`tools/ci/check_notices.py`).  `INSTALL.md` describes the installation from PyPI,
+  Gurobi on Google Colab, and the packages that bring Gurobi, CPLEX, GAMS and AMPL.
 * Removed: the version-4 drivers that used CRONOS 4 or MC++ 4 (`test/DOSEQSLV`, `test/CAMbD`), the exports of the
   version-4 notebooks, the ASL headers of the former `.nl` reader.
 

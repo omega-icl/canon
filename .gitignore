@@ -23,7 +23,8 @@ build_*/
 doc/html/
 
 # Make setup: objects, libraries, the executable, the links made by "make install",
-# and the GAMS API files that the makefiles copy from the GAMS installation
+# and the GAMS API files that the makefiles copy from the GAMS installation (into src/: those of extern/gams-api are
+# part of the repository)
 *.o
 *.a
 *.so
@@ -32,10 +33,15 @@ doc/html/
 /include/
 /lib/
 /bin/
-gmomcc.c
-gevmcc.c
-optcc.c
-palmcc.c
+/src/gmomcc.c
+/src/gevmcc.c
+/src/optcc.c
+/src/palmcc.c
+
+# Python packaging: wheels and sdists (pip wheel ., python -m build, cibuildwheel)
+/dist/
+/wheelhouse/
+*.egg-info/
 
 # Python and Jupyter
 __pycache__/

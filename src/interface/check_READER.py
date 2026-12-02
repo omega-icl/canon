@@ -3,6 +3,8 @@
 #  - objective and constraints evaluated on the DAG, in floating-point and interval arithmetic, and differentiated
 #  - a file that cannot be read, a model replaced by a second read, a model copied into a solver
 #  - an AMPL .mod file, with a stand-in for the AMPL executable (AMPL_EXE)
+#  - a GAMS .gms file, where a gams executable is found (GAMS_EXE, the GAMS system compiled in, the Python package
+#    gamspy_base, or the PATH): the same model as the .nl file, and nothing left where the reader runs
 #
 # Usage: python3 check_READER.py
 # Exit code 77 (nothing to test) in a build without the AMPL MP reader of .nl files.
@@ -269,6 +271,52 @@ with tempfile.TemporaryDirectory() as tmp:
   del R
   import gc; gc.collect()
   check( near( DAG.eval( F, X, xpt )[0], fref ), "DAG still valid after the reader went out of scope" )
+
+# The same model in a GAMS file, read through the gams executable that canon.build_info()["gams"] names
+GMS = """Variables  x1,x2,x3,x4,x5,x6,objvar;
+Positive Variables  x1,x2,x3,x4;
+Equations  e1,e2,e3,e4,e5,e6;
+e1..    x4 + objvar =E= 0;
+e2.. 0.09755988*x1*x5 + x1 =E= 1;
+e3.. 0.0965842812*x2*x6 + x2 - x1 =E= 0;
+e4.. 0.0391908*x3*x5 + x3 + x1 =E= 1;
+e5.. 0.03527172*x4*x6 + x4 - x1 + x2 - x3 =E= 0;
+e6.. x5**0.5 + x6**0.5 =L= 4;
+x1.up = 1; x2.up = 1; x3.up = 1; x4.up = 1;
+x5.lo = 1E-5; x5.up = 16; x6.lo = 1E-5; x6.up = 16;
+Model m / all /;
+Solve m using NLP minimizing objvar;
+"""
+gams = canon.build_info().get( "gams" )
+if readers["GAMS"] and gams and gams["found"]:
+  print( "GAMS:", gams["executable"], "from", gams["from"] )
+  with tempfile.TemporaryDirectory() as tmp:
+    gms = os.path.join( tmp, "ex7 2 2.gms" )          # a space in the path
+    open( gms, "w" ).write( GMS )
+    cwd = os.getcwd()
+    os.chdir( tmp )
+    try:
+      RG = READER()
+      ok = RG.read( gms )
+    finally:
+      os.chdir( cwd )
+    check( ok is True, ".gms file read through " + gams["executable"] )
+    check( sorted( os.listdir( tmp ) ) == [ "ex7 2 2.gms" ], "nothing left where the reader ran: " + " ".join( sorted( os.listdir( tmp ) ) ) )
+    if ok:
+      XG = RG.var_decision
+      osense, FG, _ = RG.var_objective
+      ctype, GG, _, _ = RG.var_constraint
+      xg = { str( x ): v for x, v in zip( XG, xpt + [ -xpt[3] ] ) }   # objvar, if kept, at its value -x4
+      vals = [ xg.get( str( x ), 0. ) for x in XG ]
+      fref, gref = model( xpt )
+      fG = RG.dag().eval( FG, XG, vals )[0] if FG else None
+      check( osense == [MIN] and fG is not None and near( fG, fref, 1e-9 ),
+             "objective of the GAMS model at the point of the .nl checks: %s (%g)" % ( fG, fref ) )
+      gG = sorted( abs( g ) for g in RG.dag().eval( GG, XG, vals ) )
+      check( all( any( near( abs( a ), b, 1e-9 ) for b in gG ) for a in gref ),
+             "constraints of the GAMS model at that point: those of the .nl file, up to the sign" )
+else:
+  print( "GAMS: no reader in this build, or no gams executable found -- .gms file not read" )
 
 # Options of the AMPL reader
 check( canon.AMPLIO.options.PRESOLVE is False, "AMPLIO.options.PRESOLVE is off by default" )

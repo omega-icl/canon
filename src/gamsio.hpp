@@ -8,9 +8,12 @@
 
 // Build flag: CANON__WITH_GAMS, whose value is the GAMS system directory, as in
 // -DCANON__WITH_GAMS=\"/opt/gams54.5_linux_x64_64_sfx\", or the gams executable itself; without a
-// value (-DCANON__WITH_GAMS), the gams executable found in the PATH. At run time, the environment
-// variable GAMS_EXE, where set, takes the place of that value. The calls to gams go through
-// extcall.hpp, which works with /bin/sh (Linux, macOS) and cmd.exe (MS-Windows)
+// value (-DCANON__WITH_GAMS), the gams executable of a directory added with
+// mc::extcall::add_search_path( "gams", dir ) -- e.g. by the Python module canon, that of the package
+// gamspy_base --, or else the one found in the PATH. At run time, the environment variable GAMS_EXE,
+// where set, takes the place of that value. The GAMS libraries are loaded from the directory of the
+// gams executable. The calls to gams go through extcall.hpp, which works with /bin/sh (Linux, macOS)
+// and cmd.exe (MS-Windows)
 #if defined (CANON__WITH_GAMS)
 #include <cassert>
 #include <chrono>
@@ -108,15 +111,12 @@ public:
     ( std::string const& filename, bool const init=false, int const verb=0 );
 
   //! @brief GAMS executable: GAMS_EXE from the environment where set, otherwise the value of
-  //!        CANON__WITH_GAMS (the GAMS system directory, or the executable), otherwise gams from
+  //!        CANON__WITH_GAMS (the GAMS system directory, or the executable), otherwise the gams of a
+  //!        directory added with mc::extcall::add_search_path( "gams", dir ), otherwise gams from
   //!        the PATH
   static std::string gams_executable
     ()
-    {
-      if( char const* env = std::getenv( "GAMS_EXE" ); env && *env )
-        return extcall::executable( env, "gams" );
-      return extcall::executable( extcall::flag_value( CANON__WITH_GAMS ), "gams" );
-    }
+    { return _gams_located().exe; }
 
   //! @brief GAMS API
   bool read
@@ -138,6 +138,11 @@ private:
   FFGraph* _dag;
 
 #if defined (CANON__WITH_GAMS)
+  //! @brief GAMS executable, and where it was found
+  static extcall::Located _gams_located
+    ()
+    { return extcall::locate( std::getenv( "GAMS_EXE" ), "GAMS_EXE", extcall::flag_value( CANON__WITH_GAMS ), "gams", "CANON__WITH_GAMS" ); }
+
   //! @brief New scratch directory for a call to GAMS, in the temporary directory (or the current
   //!        directory if there is none); empty path if it cannot be created
   static std::filesystem::path _scratch_dir
@@ -194,12 +199,22 @@ GAMSIO::read
   _gmo = nullptr;
   _gev = nullptr;
 
-  std::string const exe = gams_executable();
+  extcall::Located const located = _gams_located();
+  std::string const& exe = located.exe;
   if( extcall::missing( exe ) ){
-    std::cerr << "ERROR: GAMS executable " << exe << " not found (set by "
-              << ( std::getenv( "GAMS_EXE" ) && *std::getenv( "GAMS_EXE" )? "GAMS_EXE": "CANON__WITH_GAMS" )
-              << ")" << std::endl;
+    std::cerr << "ERROR: GAMS executable " << exe << " not found (set by " << located.from << ")" << std::endl;
     return false;
+  }
+  // GAMS system directory, whose libraries the GAMS C API loads: that of the executable (symbolic
+  // links resolved); empty if it is not found, the libraries being then looked for by the loader
+  std::string sysdir;
+  {
+    std::error_code ec;
+    fs::path const p = extcall::which( exe );
+    if( !p.empty() ){
+      fs::path const c = fs::canonical( p, ec );
+      sysdir = ( ec? p: c ).parent_path().string();
+    }
   }
   if( verb ) std::cout << "Invoking " << exe << " to read model from " << filename << std::endl;
 
@@ -214,14 +229,21 @@ GAMSIO::read
  
   auto const load = [&]() -> bool
   {
-    // create empty convertd options file
-    std::ofstream convertdopt( tmp / "convertd.opt", std::ios::trunc );
-    if( !convertdopt.is_open() ){
-      std::cerr << "ERROR: Failed to create convertd options file in " << tmp.string() << std::endl;
-      return false;
+    // options files of the solver CONVERT: convert.opt (recent GAMS, whose CONVERT writes the model
+    // as gams.gms and a dictionary dict.txt by default -- written in the scratch directory, not where
+    // the reader runs), and convertd.opt (earlier GAMS)
+    {
+      std::ofstream convertopt( tmp / "convert.opt", std::ios::trunc );
+      std::ofstream convertdopt( tmp / "convertd.opt", std::ios::trunc );
+      if( !convertopt.is_open() || !convertdopt.is_open() ){
+        std::cerr << "ERROR: Failed to create the options files of CONVERT in " << tmp.string() << std::endl;
+        return false;
+      }
+      convertopt << "ConeReform 1\n"
+                 << "Gams \"" << ( tmp / "gams.gms" ).string() << "\"\n"
+                 << "Dict \"" << ( tmp / "dict.txt" ).string() << "\"\n";
+      convertdopt << "ConeReform  1\nTerminate\n";
     }
-    convertdopt << "ConeReform  1\nTerminate\n";
-    convertdopt.close();
  
     // call GAMS with convert solver to get compiled model instance in the scratch directory;
     // the executable, model and scratch paths are quoted (spaces in them)
@@ -248,8 +270,10 @@ GAMSIO::read
  
     // initialize GEV & GMO libraries and create _gev & _gmo
     char buffer[CANON__GAMS_SSSIZE];
-    if( !gevCreate( &_gev, buffer, sizeof(buffer) )
-     || !gmoCreate( &_gmo, buffer, sizeof(buffer) ) ){
+    if( sysdir.empty()?
+          ( !gevCreate( &_gev, buffer, sizeof(buffer) ) || !gmoCreate( &_gmo, buffer, sizeof(buffer) ) ):
+          ( !gevCreateD( &_gev, sysdir.c_str(), buffer, sizeof(buffer) )
+         || !gmoCreateD( &_gmo, sysdir.c_str(), buffer, sizeof(buffer) ) ) ){
       std::cerr << buffer << std::endl;
       return false;
     }

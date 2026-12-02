@@ -20,9 +20,55 @@ provide the model representation, the automatic differentiation and the relaxati
 A Python module, `canon`, exposes all of this on top of PyMC++, MC++'s Python library (module `pymcpp`); the
 command-line solver `canon` runs `MINLGO` on a model file.
 
-There are two ways to build CANON: with **CMake** (sections 1 to 5, described in full in `BUILD_CMAKE.md`), which
-finds the solvers by itself and runs the checks; and with the **Make setup** of `src/makefile` (last section), which
-still works.
+For Python, the module is installed from PyPI (next section).  There are two ways to build CANON from source: with
+**CMake** (sections 1 to 5, described in full in `BUILD_CMAKE.md`), which finds the solvers by itself and runs the
+checks; and with the **Make setup** of `src/makefile` (last section), which still works.
+
+## Installing from PyPI (Python)
+
+```
+pip install canon-mcpp            # imports as canon; installs pymcpp of the same release line
+```
+
+The wheels (Linux x86_64, macOS arm64, Windows x86_64; CPython 3.10 and later) carry HiGHS, Ipopt with MUMPS, SLSQP
+(not yet on Windows) and the AMPL MP library: nothing else is needed to solve a model built in code.  They are built
+with every other component that does not need to be linked, and use it when it is found at run time:
+
+| component | how to add it | licence | found from (first match) |
+|---|---|---|---|
+| Gurobi 12 or later | `pip install gurobipy`, or a Gurobi installation | the user's own (academic, WLS, server); the licence of gurobipy from pip is refused outside gurobipy | `CANON_GUROBI_LIBRARY`, `GUROBI_HOME`, the package gurobipy, the library search path |
+| CPLEX 20.1 or later | `pip install cplex` (Community Edition, 1000 variables and constraints), or a CPLEX Optimization Studio | the Community Edition needs none; the Studio its own | `CANON_CPLEX_LIBRARY`, `CPLEX_HOME`, `CPLEX_STUDIO_DIR<release>`, the package cplex, the library search path |
+| GAMS (`.gms` files) | `pip install gamspy` (its package gamspy_base holds a GAMS system), or a GAMS installation | the GAMS demo licence limits the model size; a free GAMSPy licence (`gamspy install license <code>`) lifts it | `GAMS_EXE`, the package gamspy_base, the `PATH` |
+| AMPL (`.mod` files) | `pip install amplpy` then `python -m amplpy.modules install base`, or an AMPL installation | AMPL Community Edition (free; Colab has a default one) | `AMPL_EXE`, the package ampl_module_base, the `PATH` |
+
+The packages are looked for when `canon` is imported, and whether Gurobi and CPLEX can be used is decided the first time
+it is asked: install them before `import canon`, or restart the Python session.  The default MIP solver is the first
+that can be used among Gurobi, CPLEX and HiGHS, the Community Edition of CPLEX coming after HiGHS.  What was found:
+
+```python
+import canon
+info = canon.build_info()
+print(info["gurobi"], info["cplex"])     # library, release, usable, message (and community, for CPLEX)
+print(info["gams"], info["ampl"])        # executable, where it was found, found
+print(canon.MIPSLV.unavailable_reason(canon.MIPSLV.GUROBI))
+```
+
+**Gurobi on Google Colab.**  A named-user academic licence cannot be used on Colab, a Web License Service (WLS)
+licence can.  Keep its three values in the notebook's secrets (WLSACCESSID, WLSSECRET, LICENSEID) and write them to a
+licence file before `import canon`:
+
+```python
+import os, pathlib
+from google.colab import userdata
+lic = pathlib.Path("/content/gurobi.lic")
+lic.write_text("WLSACCESSID={}\nWLSSECRET={}\nLICENSEID={}\n".format(
+    userdata.get("WLSACCESSID"), userdata.get("WLSSECRET"), userdata.get("LICENSEID")))
+os.environ["GRB_LICENSE_FILE"] = str(lic)
+import canon
+```
+
+**Not in the wheels**: SNOPT, HSL (Ipopt loads an HSL library at run time where `CANON_HSLLIB` or the option `HSLLIB`
+names one) and LibTorch -- a source build adds them.
 
 ## Requirements
 

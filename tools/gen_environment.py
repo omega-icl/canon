@@ -48,6 +48,10 @@ REGISTRY = {
                          '(`cplex/bin/<platform>/`) is the second place `mc::MIPSLV_CPLEX` looks, after '
                          '`CANON_CPLEX_LIBRARY`, and before the directories `CPLEX_STUDIO_DIR<release>` set by the installer '
                          'of CPLEX.  Also shown by the CMake configuration, for information only.' ),
+  'PATH': ( 'run', 'The search path of executables: where the readers look for `gams` and `ampl` last, after `GAMS_EXE` '
+                   'and `AMPL_EXE`, the value compiled in and the Python packages that carry them (gamspy_base, '
+                   'ampl_module_base); the directory of the `gams` found there is the GAMS system whose libraries are '
+                   'loaded.' ),
   'CANON_HSLLIB': ( 'run', 'The library of HSL routines that Ipopt loads at run time (its option `hsllib`, Ipopt 3.14 or '
                            'later), where `options.IPOPT.HSLLIB` is empty; unset, Ipopt\'s default (`libhsl.so`, '
                            '`libhsl.dylib`, `libhsl.dll`).  It decides whether MA57 and MA27 are available, hence the linear '

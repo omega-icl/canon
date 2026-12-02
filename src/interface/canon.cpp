@@ -7,6 +7,7 @@
 
 #include <string>
 #include <pybind11/pybind11.h>
+#include "extcall.hpp"
 
 namespace py = pybind11;
 
@@ -180,6 +181,25 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
   catch( py::error_already_set& ){}
 #endif
 
+  // The executables of the readers of GAMS and AMPL files are looked for, after GAMS_EXE and AMPL_EXE and the value
+  // compiled in, in the Python packages that carry them -- gamspy_base (the GAMS system of GAMSPy) and
+  // ampl_module_base (the AMPL of amplpy) -- before the PATH; their directories found without importing them
+  auto const hint = []( char const* pkg, char const* exe ){
+    try{
+      py::object spec = py::module_::import( "importlib.util" ).attr( "find_spec" )( pkg );
+      if( !spec.is_none() && !spec.attr( "submodule_search_locations" ).is_none() )
+        for( auto const& d : spec.attr( "submodule_search_locations" ) )
+          mc::extcall::add_search_path( exe, py::str( d ).cast<std::string>() );
+    }
+    catch( py::error_already_set& ){}
+  };
+#if defined(CANON__WITH_GAMS)
+  hint( "gamspy_base", "gams" );
+#endif
+#if defined(CANON__WITH_AMPL)
+  hint( "ampl_module_base", "ampl" );
+#endif
+
   mc_base( m );
   mc_reader( m );     // after mc_base: ModelReader derives from BASE
   mc_mipslv( m );
@@ -276,6 +296,20 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
 #if defined(CANON_CRONOS_VERSION)
     d["cronos_compiled"] = CANON_CRONOS_VERSION;  // the CRONOS headers (ffblock.hpp) this module was compiled against
 #endif
+    // The executables of the readers: the one a read would call, where it was found, and whether it exists
+    auto const exe = []( mc::extcall::Located const& l ){
+      py::dict e;
+      e["executable"] = l.exe;
+      e["from"]       = l.from;
+      e["found"]      = !mc::extcall::which( l.exe ).empty();
+      return e;
+    };
+#if defined(CANON__WITH_GAMS)
+    d["gams"] = exe( mc::extcall::locate( std::getenv( "GAMS_EXE" ), "GAMS_EXE", mc::extcall::flag_value( CANON__WITH_GAMS ), "gams", "CANON__WITH_GAMS" ) );
+#endif
+#if defined(CANON__WITH_AMPL)
+    d["ampl"] = exe( mc::extcall::locate( std::getenv( "AMPL_EXE" ), "AMPL_EXE", mc::extcall::flag_value( CANON__WITH_AMPL ), "ampl", "CANON__WITH_AMPL" ) );
+#endif
     return d;
   }, R"doc(
 Describe this build of CANON: ``version``, ``license`` and ``license_note``; ``mip_solvers`` (GUROBI, CPLEX, HIGHS),
@@ -292,5 +326,9 @@ found, whether it is ``usable`` (it starts an environment, i.e. finds a licence)
 asking starts an environment once. CPLEX is loaded at run time likewise, from CANON_CPLEX_LIBRARY, CPLEX_HOME,
 CPLEX_STUDIO_DIR<release>, the package cplex or the library search path: ``cplex`` tells the same, and whether the
 library is the ``community`` edition, limited to 1000 variables and 1000 constraints, as in the package cplex.
+
+The readers of GAMS and AMPL files call the executables gams and ampl at run time: ``gams`` and ``ampl`` tell the
+``executable`` a read would call, ``from`` where (GAMS_EXE or AMPL_EXE, the value compiled in, the Python package
+gamspy_base or ampl_module_base, or the PATH), and whether it is ``found``.
 )doc" );
 }
