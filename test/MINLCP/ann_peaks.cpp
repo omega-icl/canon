@@ -15,7 +15,7 @@
 //  4. The inner, outer and undetermined boxes are written to ann_peaks_{inner,outer,open}.out, one
 //     box per line (xL xU yL yU), for gnuplot: gnuplot -p ann_peaks.gnu
 //
-// Needs a MIP solver, a local NLP solver and Torch (CANON__USE_TORCH, or MC__USE_TORCH).
+// Needs a MIP solver and a local NLP solver; not LibTorch (NLPSLV_TORCH runs the port of extern/torch).
 
 #include <cmath>
 #include <fstream>

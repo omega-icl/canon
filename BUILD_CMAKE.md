@@ -69,7 +69,7 @@ Each is a three-state option `CANON_WITH_<NAME>`:
 | `CANON_WITH_IPOPT` | `IPOPT_HOME` (holding `include/coin-or/`, `lib/`), or `ipopt.pc` through pkg-config | `mc::NLPSLV_IPOPT` (`CANON__USE_IPOPT`) | EPL-2.0 |
 | `CANON_WITH_SNOPT` | `SNOPT_HOME` | `mc::NLPSLV_SNOPT` (`CANON__USE_SNOPT`) | commercial |
 | `CANON_WITH_SLSQP` | the library of `SLSQP_HOME` if given (it must hold the C binding `slsqp_c.F90`), otherwise built from `extern/slsqp` with a Fortran compiler | `mc::NLPSLV_SLSQP` (`CANON__USE_SLSQP`) | BSD |
-| `CANON_WITH_TORCH` (default `OFF`) | `TORCH_PYTHON_PREFIX`, `LIBTORCH_HOME`, or the torch of the Python environment | `mc::NLPSLV_TORCH` and the Torch readers of MC++ (`MC__USE_TORCH`) | BSD |
+| `CANON_WITH_TORCH` (default `OFF`) | `TORCH_PYTHON_PREFIX`, `LIBTORCH_HOME`, or the torch of the Python environment | LibTorch for the check `check_TORCH_OPTIM` and the drivers of `CANON_DRIVERS`, with `MC__USE_TORCH`; the `canon` module and `canon::headers` never link it, and `mc::NLPSLV_TORCH` does not need it (`extern/torch`) | BSD |
 | `CANON_WITH_MP` | `AMPLMP_HOME` | `.nl` files through the AMPL MP library (`CANON__WITH_MP`) | open source |
 | `CANON_WITH_AMPL` | needs `CANON_WITH_MP`; `AMPL_HOME` or the `PATH` for the executable | `.mod` files through the AMPL executable, at run time (`CANON__WITH_AMPL`) | AMPL is commercial |
 | `CANON_WITH_GAMS` | `GAMS_HOME` (the GAMS system directory), or the `gams` of the `PATH`; otherwise the API files of `extern/gams-api` | `.gms` files through the GAMS executable, at run time, and the GAMS C API (`CANON__WITH_GAMS`) | GAMS is commercial; the API files MIT |
@@ -129,9 +129,12 @@ Notes:
   with GPU support needs the CUDA toolkit visible to CMake (`CUDAToolkit_ROOT`).
 * **SLSQP, SNOPT, HSL**: a static Fortran library needs the Fortran runtime, found from the `gfortran` of the `PATH`
   (`-DCANON_FORTRAN_RUNTIME=...` overrides it).
-* **Torch** is not on `AUTO`: it lengthens the build a lot, and it must be on exactly when `pymcpp` is built with
-  `ENABLE_TORCH=ON` -- with `MC__USE_TORCH` the neural-network classes of MC++ hold Torch members, so the two modules
-  must agree on it.  The configuration warns when the `pymcpp` it finds does not match.
+* **Torch** (LibTorch) is not on `AUTO`, and the `canon` module never links it: `mc::NLPSLV_TORCH` runs the
+  optimizers of PyTorch ported in `extern/torch`, and the module includes none of the headers of MC++ that depend on
+  Torch (`ann.hpp`, `annfit.hpp`, `netio.hpp`) -- the neural-network operations of a `pymcpp` graph run in `pymcpp`.
+  So `canon` works with a `pymcpp` built with or without `ENABLE_TORCH`, as `cronos` does.  `CANON_WITH_TORCH=ON`
+  links LibTorch, with `MC__USE_TORCH`, to `check_TORCH_OPTIM` (which compares the port with LibTorch) and to the
+  drivers of `CANON_DRIVERS` only.
 * **AMPL and GAMS executables** are needed at run time only.  The one found at configuration time is compiled in
   (`CANON_AMPL_EXECUTABLE`, `CANON_GAMS_SYSDIR`); empty, the one of the Python package that carries it
   (`ampl_module_base` of amplpy, `gamspy_base` of GAMSPy, looked for when the module `canon` is imported), else the one
@@ -189,7 +192,7 @@ CANON.dox` gives the same pages in `doc/html`.  `make check` runs Doxygen too, a
 
 `pyproject.toml` builds the wheel of the distribution `canon-mcpp` with scikit-build-core, with the options of the
 published wheels (`[tool.scikit-build.cmake.define]`: HiGHS, Ipopt, SLSQP, AMPL MP, the readers of GAMS and AMPL
-files, Gurobi and CPLEX loaded at run time; SNOPT, HSL and Torch off).  `.github/workflows/wheels.yml` builds them with
+files, Gurobi and CPLEX loaded at run time; SNOPT, HSL and LibTorch off -- `NLPSLV_TORCH` is in, from `extern/torch`).  `.github/workflows/wheels.yml` builds them with
 cibuildwheel on Linux, macOS and Windows, the native dependencies from `tools/ci/build_deps.sh`, the MC++ and CRONOS
 sources at `MCPP_REF` and `CRONOS_REF`; it runs the Python checks against each installed wheel
 (`tools/ci/run_checks.py --expect-wheel`) and checks its bundled libraries against `THIRD_PARTY_NOTICES.txt`
@@ -285,7 +288,8 @@ The model readers have tests of their own, labelled `reader` (`ctest --test-dir 
 
 The other drivers of `test/` are examples, most of which need a particular solver, GAMS or Torch: they are built on
 request with `-DCANON_DRIVERS="<DIR>/<name>;..."` (target `<DIR>_<name>`, executable `build/test/<DIR>/<name>`), and
-are not registered with CTest.
+are not registered with CTest.  With `CANON_WITH_TORCH=ON` they are linked with LibTorch and `MC__USE_TORCH` (the
+Torch parts of MC++, e.g. the evaluation of a network by Torch; `test/NLPSLV/test6` requires it).
 
 ## Using CANON from another CMake project
 

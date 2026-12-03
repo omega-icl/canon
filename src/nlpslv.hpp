@@ -17,13 +17,14 @@ interfaced in CANON, chosen at run time through the option mc::NLPSLV::Options::
 | mc::NLPSLV::SNOPT | mc::NLPSLV_SNOPT   | general constraints                     | CANON__USE_SNOPT      |
 | mc::NLPSLV::IPOPT | mc::NLPSLV_IPOPT   | general constraints                     | CANON__USE_IPOPT      |
 | mc::NLPSLV::SLSQP | mc::NLPSLV_SLSQP   | general constraints                     | CANON__USE_SLSQP      |
-| mc::NLPSLV::TORCH | mc::NLPSLV_TORCH   | unconstrained and bound-constrained     | CANON__USE_TORCH      |
+| mc::NLPSLV::TORCH | mc::NLPSLV_TORCH   | unconstrained and bound-constrained     | (always)              |
 
 The multistart solve needs CANON__USE_SOBOL (Boost.Random), and is refused otherwise
 (mc::NLPSLV::Exceptions::UNSUPPORTED).
 
 Only the solvers whose build flag is defined are compiled in, which mc::NLPSLV::available
-reports. Selecting another solver is refused cleanly: mc::NLPSLV::setup throws
+reports; TORCH, which runs the optimizers of PyTorch ported to CANON (\c extern/torch), needs no
+library and is always compiled in. Selecting another solver is refused cleanly: mc::NLPSLV::setup throws
 mc::NLPSLV::Exceptions::UNAVAILABLE without solving anything. The class itself is not a
 template, so that it can be exposed as such to Python.
 
@@ -85,9 +86,6 @@ mc::NLPSLV::Exceptions, with the solver's message.
 #if defined(MC__USE_SLSQP) && !defined(CANON__USE_SLSQP)
   #define CANON__USE_SLSQP
 #endif
-#if defined(MC__USE_TORCH) && !defined(CANON__USE_TORCH)
-  #define CANON__USE_TORCH
-#endif
 #if defined(MC__USE_SOBOL) && !defined(CANON__USE_SOBOL)
   #define CANON__USE_SOBOL
 #endif
@@ -104,9 +102,7 @@ mc::NLPSLV::Exceptions, with the solver's message.
   #include "coin-or/IpTNLP.hpp"
   #include "coin-or/IpIpoptApplication.hpp"
 #endif
-#ifdef CANON__USE_TORCH
-  #include <torch/torch.h>
-#endif
+#include "torch_optim.hpp"        // the optimizers of PyTorch, ported (extern/torch): mc::NLPSLV_TORCH
 #ifdef CANON__USE_SOBOL
   #include <boost/random/sobol.hpp>
   #include <boost/random/uniform_01.hpp>
@@ -129,9 +125,7 @@ mc::NLPSLV::Exceptions, with the solver's message.
 #ifdef CANON__USE_SLSQP
   #include "nlpslv_slsqp.hpp"
 #endif
-#ifdef CANON__USE_TORCH
   #include "nlpslv_torch.hpp"
-#endif
 
 namespace mc
 {
@@ -270,9 +264,7 @@ public:
 #ifdef CANON__USE_SLSQP
         case SLSQP: return true;
 #endif
-#ifdef CANON__USE_TORCH
         case TORCH: return true;
-#endif
         default:    return false;
       }
     }
@@ -335,9 +327,7 @@ public:
 #ifdef CANON__USE_SLSQP
         SLSQP.reset();
 #endif
-#ifdef CANON__USE_TORCH
         TORCH.reset();
-#endif
       }
 
     //! @brief Selected solver [Default: first compiled-in among SNOPT, IPOPT, SLSQP, TORCH]
@@ -390,10 +380,8 @@ public:
     //! @brief SLSQP-specific options (the common options above override the same fields)
     NLPSLV_SLSQP::Options SLSQP;
 #endif
-#ifdef CANON__USE_TORCH
     //! @brief TORCH-specific options (the common options above override the same fields)
     NLPSLV_TORCH::Options TORCH;
-#endif
 
     //! @brief Whether all the options are the same
     bool operator==
@@ -420,9 +408,7 @@ public:
 #ifdef CANON__USE_SLSQP
           _nodisp( o.SLSQP );
 #endif
-#ifdef CANON__USE_TORCH
           _nodisp( o.TORCH );
-#endif
           return o;
         };
         return norm( *this ) == norm( other );
@@ -640,9 +626,7 @@ private:
 #ifdef CANON__USE_SLSQP
   std::unique_ptr<NLPSLV_SLSQP> _slsqp;
 #endif
-#ifdef CANON__USE_TORCH
   std::unique_ptr<NLPSLV_TORCH> _torch;
-#endif
 
   //! @brief Throw UNAVAILABLE if solver slv is not compiled in
   static void _check_available
@@ -744,7 +728,6 @@ private:
   static double _cost_correction
     ( S& s, double const* x, double const* ux, double const* uf, double const* p )
     { return s.cost_correction( x, ux, uf, p ); }
-#ifdef CANON__USE_TORCH
   [[noreturn]] static void _torch_unsupported
     ( std::string const& method )
     { throw Exceptions( Exceptions::UNSUPPORTED, "TORCH: " + method + " (no multipliers from first-order methods)" ); }
@@ -760,7 +743,6 @@ private:
   static double _cost_correction
     ( NLPSLV_TORCH&, double const*, double const*, double const*, double const* )
     { _torch_unsupported( "cost_correction" ); }
-#endif
 };
 
 ////////////////////////////////////////////////////////////////////////
@@ -789,11 +771,9 @@ NLPSLV::_apply
       try{ return f( *_slsqp ); }
       catch( NLPSLV_SLSQP::Exceptions& e ){ _rethrow( e, SLSQP ); }
 #endif
-#ifdef CANON__USE_TORCH
     case TORCH:
       try{ return f( *_torch ); }
       catch( NLPSLV_TORCH::Exceptions& e ){ _rethrow( e, TORCH ); }
-#endif
     default:
       throw Exceptions( Exceptions::INTERN );
   }
@@ -824,9 +804,7 @@ NLPSLV::_set_options
 #ifdef CANON__USE_SLSQP
     case SLSQP: _slsqp->options = options.SLSQP; _copy_common( _slsqp->options ); break;
 #endif
-#ifdef CANON__USE_TORCH
     case TORCH: _torch->options = options.TORCH; _copy_common( _torch->options ); break;
-#endif
     default: break;
   }
 }
@@ -849,9 +827,7 @@ NLPSLV::setup
 #ifdef CANON__USE_SLSQP
   _slsqp.reset();
 #endif
-#ifdef CANON__USE_TORCH
   _torch.reset();
-#endif
   switch( options.SOLVER ){
 #ifdef CANON__USE_SNOPT
     case SNOPT: _snopt = std::make_unique<NLPSLV_SNOPT>(); break;
@@ -862,9 +838,7 @@ NLPSLV::setup
 #ifdef CANON__USE_SLSQP
     case SLSQP: _slsqp = std::make_unique<NLPSLV_SLSQP>(); break;
 #endif
-#ifdef CANON__USE_TORCH
     case TORCH: _torch = std::make_unique<NLPSLV_TORCH>(); break;
-#endif
     default: throw Exceptions( Exceptions::INTERN );
   }
   _active   = options.SOLVER;
@@ -902,9 +876,7 @@ NLPSLV::deep_copy_from
 #ifdef CANON__USE_SLSQP
   _slsqp.reset();
 #endif
-#ifdef CANON__USE_TORCH
   _torch.reset();
-#endif
 
   bool ok = false;
   switch( src._active ){
@@ -917,9 +889,7 @@ NLPSLV::deep_copy_from
 #ifdef CANON__USE_SLSQP
     case SLSQP: _slsqp = std::make_unique<NLPSLV_SLSQP>(); ok = _slsqp->deep_copy_from( *src._slsqp, dag ); break;
 #endif
-#ifdef CANON__USE_TORCH
     case TORCH: _torch = std::make_unique<NLPSLV_TORCH>(); ok = _torch->deep_copy_from( *src._torch, dag ); break;
-#endif
     default: return false;
   }
   if( !ok ) return false;

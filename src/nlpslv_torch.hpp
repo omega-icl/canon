@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
 /*!
-\page page_NLPSLV_TORCH Local (Continuous) Nonlinear Optimization using LibTorch with MC++
+\page page_NLPSLV_TORCH Local (Continuous) Nonlinear Optimization using the Optimizers of PyTorch with MC++
 \author Based on mc::NLPSLV_TORCH by Benoit Chachuat
 \version 5
 \date 2026
@@ -14,17 +14,22 @@ Consider an unconstrained or bound-constrained nonlinear optimization problem:
 \mathcal{P}:\quad & \min_{x_1,\ldots,x_n}\ f(x_1,\ldots,x_n)\\
 & \qquad x_i^L\leq x_i\leq x_i^U,\ \ i=1,\ldots,n\,.
 \f}
-The class mc::NLPSLV_TORCH solves such problems using the
-<A href="https://pytorch.org/cppdocs/">LibTorch C++ API</A>. Six optimizers are supported:
+The class mc::NLPSLV_TORCH solves such problems using the optimizers of the C++ frontend of
+<A href="https://pytorch.org/cppdocs/">PyTorch</A> (\c torch::optim), ported to CANON in \c extern/torch
+(\c torch_optim.hpp, BSD-3-Clause): it needs no LibTorch, and is available in every build. Six optimizers are
+supported:
 
-| Enum     | LibTorch class             | Family           | Calling convention |
-|----------|---------------------------|------------------|--------------------|
-| SGD      | torch::optim::SGD          | Gradient descent | step-wise          |
-| ADAM     | torch::optim::Adam         | Adaptive moments | step-wise          |
-| ADAMW    | torch::optim::AdamW        | Adaptive moments | step-wise          |
-| ADAGRAD  | torch::optim::Adagrad      | Adaptive diagonal| step-wise          |
-| RMSPROP  | torch::optim::RMSprop      | Adaptive diagonal| step-wise          |
-| LBFGS    | torch::optim::LBFGS        | Quasi-Newton     | closure-based      |
+| Enum     | PyTorch class              | Port (mc::torch_optim) | Family           | Calling convention |
+|----------|----------------------------|------------------------|------------------|--------------------|
+| SGD      | torch::optim::SGD          | SGD                    | Gradient descent | step-wise          |
+| ADAM     | torch::optim::Adam         | Adam                   | Adaptive moments | step-wise          |
+| ADAMW    | torch::optim::AdamW        | Adam (decoupled)       | Adaptive moments | step-wise          |
+| ADAGRAD  | torch::optim::Adagrad      | Adagrad                | Adaptive diagonal| step-wise          |
+| RMSPROP  | torch::optim::RMSprop      | RMSprop                | Adaptive diagonal| step-wise          |
+| LBFGS    | torch::optim::LBFGS        | LBFGS                  | Quasi-Newton     | closure-based      |
+
+On the CPU in double precision, the iterates of the port agree with those of LibTorch to rounding
+(\c test/NLPSLV/check_TORCH_OPTIM.cpp, built when LibTorch is found).
 
 Objective and gradient values are computed using the MC++ DAG machinery, following the same
 approach as mc::NLPSLV_IPOPT: objective and gradient expressions are treated uniformly without
@@ -86,7 +91,7 @@ mc::NLPSLV_TORCH::Exceptions::CONSTRAINED if such constraints are present.
 #include <sstream>
 #include <iomanip>
 
-#include <torch/torch.h>
+#include "torch_optim.hpp"
 
 #include "mctime.hpp"
 #include "ffdep.hpp"
@@ -110,7 +115,7 @@ class NLPSLV_TORCH;
 ////////////////////////////////////////////////////////////////////////
 //! mc::WORKER_TORCH
 //! Per-thread worker that owns a local DAG copy and drives the
-//! selected LibTorch optimizer for a single NLP solve call.
+//! selected optimizer (mc::torch_optim) for a single NLP solve call.
 ////////////////////////////////////////////////////////////////////////
 struct WORKER_TORCH
 {
@@ -210,13 +215,6 @@ struct WORKER_TORCH
   FFSubgraph          op_df;   //!< subgraph for gradient evaluation (FSYM/BSYM)
 
   //--------------------------------------------------------------------
-  // Pre-allocated bound and parameter tensors (populated in update();
-  // reused across every call to solve() to avoid per-call allocation).
-  //--------------------------------------------------------------------
-  torch::Tensor       lb_t;    //!< lower bound tensor (kDouble, length nX)
-  torch::Tensor       ub_t;    //!< upper bound tensor (kDouble, length nX)
-
-  //--------------------------------------------------------------------
   // Scratch buffers for DAG evaluation
   //--------------------------------------------------------------------
   std::vector<double>            dwk;
@@ -241,7 +239,7 @@ struct WORKER_TORCH
   void initialize
     ( int nX, double const* Xini );
 
-  //! @brief Run the selected LibTorch optimizer
+  //! @brief Run the selected optimizer
   void solve
     ( int& stat, int ObjDir, int ObjRow );
 
@@ -278,36 +276,28 @@ struct WORKER_TORCH
     ( int nX, double const* x_ptr,
       std::vector<double> const& grad, double sign ) const;
 
-  //! @brief Copy grad*sign into x_t.grad() (inside NoGradGuard)
-  static void _inject_grad
-    ( torch::Tensor& x_t,
-      std::vector<double> const& grad, double sign );
-
-  //! @brief Project x_t.data() onto [lb, ub] in-place (inside NoGradGuard)
-  static void _project
-    ( torch::Tensor& x_t,
-      torch::Tensor const& lb, torch::Tensor const& ub );
+  //! @brief Project x onto [Xlow, Xupp] in place
+  void _project
+    ( std::vector<double>& x ) const;
 
   //! @brief Common step-wise loop: SGD / Adam / AdamW / Adagrad / RMSprop
   void _solve_stepwise
     ( int& stat, int ObjDir, int ObjRow,
-      torch::optim::Optimizer& optim,
-      torch::Tensor& x_t,
-      torch::Tensor const& lb_t, torch::Tensor const& ub_t );
+      torch_optim::Stepwise& optim,
+      std::vector<double>& x );
 
   //! @brief Closure-based loop: L-BFGS
   void _solve_lbfgs
     ( int& stat, int ObjDir, int ObjRow,
-      torch::optim::LBFGS& optim,
-      torch::Tensor& x_t,
-      torch::Tensor const& lb_t, torch::Tensor const& ub_t );
+      torch_optim::LBFGS& optim,
+      std::vector<double>& x );
 };
 
 
 ////////////////////////////////////////////////////////////////////////
 //! mc::NLPSLV_TORCH
 //! C++ class for solving unconstrained / bound-constrained NLP
-//! problems using LibTorch optimizers and MC++ DAG-based gradients.
+//! problems using the optimizers of PyTorch (mc::torch_optim) and MC++ DAG-based gradients.
 //! Follows the same function/gradient evaluation approach as
 //! mc::NLPSLV_IPOPT: no separation of linear and nonlinear parts.
 ////////////////////////////////////////////////////////////////////////
@@ -371,12 +361,12 @@ public:
 
     //! @brief Optimizer choice
     enum SOLVER_TYPE{
-      SGD=0,    //!< torch::optim::SGD  — gradient descent, optional Nesterov momentum
-      ADAM,     //!< torch::optim::Adam — adaptive moments, optional AMSGrad
-      ADAMW,    //!< torch::optim::AdamW — Adam + decoupled weight decay
-      ADAGRAD,  //!< torch::optim::Adagrad — accumulates squared gradients
-      RMSPROP,  //!< torch::optim::RMSprop — running mean of squared gradients
-      LBFGS     //!< torch::optim::LBFGS — limited-memory quasi-Newton [default]
+      SGD=0,    //!< SGD of torch::optim — gradient descent, optional Nesterov momentum
+      ADAM,     //!< Adam of torch::optim — adaptive moments, optional AMSGrad
+      ADAMW,    //!< AdamW of torch::optim — Adam + decoupled weight decay
+      ADAGRAD,  //!< Adagrad of torch::optim — accumulates squared gradients
+      RMSPROP,  //!< RMSprop of torch::optim — running mean of squared gradients
+      LBFGS     //!< LBFGS of torch::optim — limited-memory quasi-Newton [default]
     };
 
     //! @brief Gradient computation strategy (same as NLPSLV_IPOPT)
@@ -409,11 +399,11 @@ public:
     bool              CENTERED;     //!< Centred RMSprop (default: false)
     // L-BFGS
     int               LBFGS_HIST;    //!< History size — number of curvature pairs stored (default: 10)
-    int               LBFGS_MAXEVAL; //!< Maximum number of closure (f+grad) evaluations per outer
-                                     //!< step, used as LBFGSOptions::max_eval for the line-search
-                                     //!< budget. Each outer step performs exactly one LBFGS direction
-                                     //!< update; the outer loop (MAXITER steps) controls total
-                                     //!< iterations. (default: 25)
+    int               LBFGS_MAXEVAL; //!< LBFGSOptions::max_eval: the evaluations (f+grad) after which an
+                                     //!< LBFGS step stops iterating. Each outer step performs exactly one
+                                     //!< LBFGS iteration, so it has no effect: the strong-Wolfe line search
+                                     //!< makes up to 25 evaluations whatever max_eval, as in PyTorch; the
+                                     //!< outer loop (MAXITER steps) controls total iterations. (default: 25)
     std::string       LBFGS_LSRCH;   //!< Line search: "strong_wolfe" (default) or "" (no line search)
     // Common
     double            OPTIMTOL;     //!< Projected-gradient norm tolerance (default: 1e-6)
@@ -580,28 +570,12 @@ private:
 // =====================================================================
 
 inline void
-WORKER_TORCH::_inject_grad
-( torch::Tensor& x_t, std::vector<double> const& grad, double sign )
-{
-  // Write grad*sign directly into x_t.grad() without allocating a temporary
-  // tensor. This eliminates one heap allocation per gradient injection call,
-  // which matters most for the multistart case where many solves are chained.
-  torch::NoGradGuard ng;
-  const int n = (int)grad.size();
-  if( !x_t.grad().defined() )
-    x_t.mutable_grad() = torch::zeros( {(long)n},
-                           torch::TensorOptions().dtype(torch::kDouble) );
-  auto acc = x_t.grad().accessor<double,1>();
-  for( int i=0; i<n; ++i )
-    acc[i] = grad[i] * sign;
-}
-
-inline void
 WORKER_TORCH::_project
-( torch::Tensor& x_t, torch::Tensor const& lb, torch::Tensor const& ub )
+( std::vector<double>& x ) const
 {
-  torch::NoGradGuard ng;
-  x_t.data().clamp_(lb, ub);
+  // as Tensor::clamp_(lb, ub): min(max(x, lb), ub)
+  for( std::size_t i=0; i<x.size(); ++i )
+    x[i] = std::min( std::max( x[i], Xlow[i] ), Xupp[i] );
 }
 
 inline void
@@ -810,8 +784,8 @@ WORKER_TORCH::_eval_gradient( int nX, int ObjRow, double const* x_ptr )
 inline void
 WORKER_TORCH::_solve_stepwise
 ( int& stat, int ObjDir, int ObjRow,
-  torch::optim::Optimizer& optim,
-  torch::Tensor& x_t, torch::Tensor const& lb_t, torch::Tensor const& ub_t )
+  torch_optim::Stepwise& optim,
+  std::vector<double>& x )
 {
   const int nX = (int)Xvar.size();
   const double sg = (ObjDir==1) ? -1. : 1.;
@@ -821,7 +795,7 @@ WORKER_TORCH::_solve_stepwise
   for( int iter=0; iter<maxiter; ++iter ){
     if( userclock()>tMAX ){ stat=3; break; }
 
-    double const* xp = x_t.data_ptr<double>();
+    double const* xp = x.data();
     if( !_eval_objective(nX,ObjRow,xp) ){ stat=2; return; }
 
     auto grad = _eval_gradient(nX,ObjRow,xp);
@@ -835,13 +809,12 @@ WORKER_TORCH::_solve_stepwise
     }
     if( pgn < optimtol ){ stat=0; break; }
 
-    _inject_grad(x_t, grad, sg);
-    optim.step();
-    _project(x_t, lb_t, ub_t);
-    optim.zero_grad();
+    for( auto& gi : grad ) gi *= sg;
+    optim.step(x, grad);
+    _project(x);
   }
 
-  Xval.assign(x_t.data_ptr<double>(), x_t.data_ptr<double>()+nX);
+  Xval = x;
   _eval_objective(nX, ObjRow, Xval.data());
 }
 
@@ -856,20 +829,17 @@ WORKER_TORCH::_solve_stepwise
 //  solvers).
 //
 //  Loop order within each outer step:
-//    1. optim.step(closure)  — LBFGS direction + line search
+//    1. optim.step(x,closure) — LBFGS direction + line search
 //    2. _project             — enforce variable bounds
 //    3. _eval_objective      — update Fobj at the projected point
 //    4. _eval_gradient       — gradient at the projected point
 //    5. pgnorm check         — convergence test at the feasible point
-//
-//  The closure return tensor (fval_t) is pre-allocated outside the loop
-//  to avoid a heap allocation on every line-search function evaluation.
 // =====================================================================
 inline void
 WORKER_TORCH::_solve_lbfgs
 ( int& stat, int ObjDir, int ObjRow,
-  torch::optim::LBFGS& optim,
-  torch::Tensor& x_t, torch::Tensor const& lb_t, torch::Tensor const& ub_t )
+  torch_optim::LBFGS& optim,
+  std::vector<double>& x )
 {
   const int nX = (int)Xvar.size();
   const double sg = (ObjDir==1) ? -1. : 1.;
@@ -877,54 +847,44 @@ WORKER_TORCH::_solve_lbfgs
   Fobj = std::numeric_limits<double>::quiet_NaN();
   bool failed = false;
 
-  // Pre-allocate the scalar tensor returned by the closure.  fill_() is
-  // used to update its value in-place on every closure call, avoiding a
-  // torch::tensor(...) allocation for each line-search trial point.
-  torch::Tensor fval_t = torch::zeros( {},
-                           torch::TensorOptions().dtype(torch::kDouble) );
-
   // The closure returns the objective and gradient of f(P(x)), with P the projection
   // onto the bounds: the line search follows the projected path and never evaluates
   // f outside the bounds, and the L-BFGS curvature pairs are those of the function
   // being minimised.  The gradient of f(P(x)) vanishes in the components where x is
   // outside its bounds, or on a bound with the descent direction pointing outwards.
+  // On a failed evaluation, the closure returns NaN with a zero gradient (as an undefined gradient of LibTorch).
   std::vector<double> xproj( nX );
-  auto closure = [&]() -> torch::Tensor
+  auto closure = [&]( std::vector<double> const& xt, std::vector<double>& g ) -> double
   {
-    optim.zero_grad();
-    double const* xt = x_t.data_ptr<double>();
     for( int i=0; i<nX; ++i ) xproj[i] = std::min( std::max( xt[i], Xlow[i] ), Xupp[i] );
+    g.assign( nX, 0. );
     if( !_eval_objective(nX,ObjRow,xproj.data()) ){
       failed = true;
-      fval_t.fill_( std::numeric_limits<double>::quiet_NaN() );
-      return fval_t;
+      return std::numeric_limits<double>::quiet_NaN();
     }
     auto grad = _eval_gradient(nX,ObjRow,xproj.data());
     if( grad.empty() ){
       failed = true;
-      fval_t.fill_( std::numeric_limits<double>::quiet_NaN() );
-      return fval_t;
+      return std::numeric_limits<double>::quiet_NaN();
     }
     for( int i=0; i<nX; ++i ){
       double const gi = grad[i] * sg;
       if( ( xt[i] <= Xlow[i] && gi > 0. ) || ( xt[i] >= Xupp[i] && gi < 0. )
-       || xt[i] < Xlow[i] || xt[i] > Xupp[i] ) grad[i] = 0.;
+       || xt[i] < Xlow[i] || xt[i] > Xupp[i] ) continue;
+      g[i] = gi;
     }
-    _inject_grad(x_t, grad, sg);
-    fval_t.fill_( Fobj * sg );
-    return fval_t;
+    return Fobj * sg;
   };
 
   for( int iter=0; iter<maxiter; ++iter ){
     if( userclock()>tMAX ){ stat=3; break; }
 
     // 1. LBFGS direction update + line search
-    optim.step(closure);
+    optim.step(x, closure);
     if( failed ){ stat=2; break; }
 
-    // 2. Projected point -- x_t itself is left to L-BFGS, which minimises f(P(x))
-    double const* xt = x_t.data_ptr<double>();
-    for( int i=0; i<nX; ++i ) xproj[i] = std::min( std::max( xt[i], Xlow[i] ), Xupp[i] );
+    // 2. Projected point -- x itself is left to L-BFGS, which minimises f(P(x))
+    for( int i=0; i<nX; ++i ) xproj[i] = std::min( std::max( x[i], Xlow[i] ), Xupp[i] );
     double const* xp = xproj.data();
 
     // 3. Re-evaluate objective at the projected (feasible) point
@@ -944,8 +904,8 @@ WORKER_TORCH::_solve_lbfgs
     if( pgn < optimtol ){ stat=0; break; }
   }
 
-  _project(x_t, lb_t, ub_t);
-  Xval.assign(x_t.data_ptr<double>(), x_t.data_ptr<double>()+nX);
+  _project(x);
+  Xval = x;
   _eval_objective(nX, ObjRow, Xval.data());
 }
 
@@ -964,12 +924,6 @@ WORKER_TORCH::update
     throw NLPSLV_TORCH::Exceptions(NLPSLV_TORCH::Exceptions::PARAM);
   if( P0 ) Pval.assign(P0, P0+nP_);
 
-  // Pre-allocate bound tensors once here; solve() reuses them every call.
-  lb_t = torch::from_blob( Xlow.data(), {(long)nX},
-           torch::TensorOptions().dtype(torch::kDouble) ).clone();
-  ub_t = torch::from_blob( Xupp.data(), {(long)nX},
-           torch::TensorOptions().dtype(torch::kDouble) ).clone();
-
   // Invalidate subgraph caches — they are rebuilt lazily on first eval
   op_f.clear();
   op_df.clear();
@@ -987,69 +941,54 @@ WORKER_TORCH::solve( int& stat, int ObjDir, int ObjRow )
 {
   const int nX = (int)Xvar.size();
 
-  // Clone the current iterate into a fresh requires_grad tensor.
-  // lb_t and ub_t were pre-allocated in update() and are reused here.
-  torch::Tensor x_t = torch::from_blob(
-    Xval.data(), {(long)nX},
-    torch::TensorOptions().dtype(torch::kDouble)
-  ).clone();
   // Start from the projection of the initial point onto the bounds: the iterates,
   // the projected-gradient test and the feasibility check all assume x in bounds
-  x_t.clamp_(lb_t, ub_t);
-  x_t.requires_grad_(true);
+  std::vector<double> x( Xval.begin(), Xval.end() );
+  _project(x);
 
   // Feasibility problem (no objective, or FEASPB): with bounds only, the projected
   // start point is feasible; the objective is evaluated there when there is one
   if( ObjRow < 0 || feaspb ){
-    Xval.assign(x_t.data_ptr<double>(), x_t.data_ptr<double>()+nX);
+    Xval = x;
     Fobj = std::numeric_limits<double>::quiet_NaN();
     stat = ( ObjRow < 0 || _eval_objective(nX, ObjRow, Xval.data()) )? 0: 2;
     return;
   }
 
-  if( gradcheck ) _gradcheck( nX, ObjRow, x_t.data_ptr<double>() );
-
-  std::vector<torch::Tensor> params{x_t};
+  if( gradcheck ) _gradcheck( nX, ObjRow, x.data() );
 
   switch( solver_type ){
 
     case NLPSLV_TORCH::Options::SGD:{
-      auto o = torch::optim::SGDOptions(lr)
-        .momentum(momentum).weight_decay(weight_decay).nesterov(nesterov);
-      torch::optim::SGD optim(params,o);
-      _solve_stepwise(stat,ObjDir,ObjRow,optim,x_t,lb_t,ub_t);
+      torch_optim::SGDOptions o(lr);
+      o.momentum = momentum; o.weight_decay = weight_decay; o.nesterov = nesterov;
+      torch_optim::SGD optim(o);
+      _solve_stepwise(stat,ObjDir,ObjRow,optim,x);
       break; }
 
-    case NLPSLV_TORCH::Options::ADAM:{
-      auto o = torch::optim::AdamOptions(lr)
-        .betas(std::make_tuple(beta1,beta2)).eps(eps_adam)
-        .weight_decay(weight_decay).amsgrad(amsgrad);
-      torch::optim::Adam optim(params,o);
-      _solve_stepwise(stat,ObjDir,ObjRow,optim,x_t,lb_t,ub_t);
-      break; }
-
+    case NLPSLV_TORCH::Options::ADAM:
     case NLPSLV_TORCH::Options::ADAMW:{
-      auto o = torch::optim::AdamWOptions(lr)
-        .betas(std::make_tuple(beta1,beta2)).eps(eps_adam)
-        .weight_decay(weight_decay).amsgrad(amsgrad);
-      torch::optim::AdamW optim(params,o);
-      _solve_stepwise(stat,ObjDir,ObjRow,optim,x_t,lb_t,ub_t);
+      torch_optim::AdamOptions o(lr);
+      o.betas = std::make_tuple(beta1,beta2); o.eps = eps_adam;
+      o.weight_decay = weight_decay; o.amsgrad = amsgrad;
+      torch_optim::Adam optim(o, solver_type==NLPSLV_TORCH::Options::ADAMW);   // AdamW: decoupled weight decay
+      _solve_stepwise(stat,ObjDir,ObjRow,optim,x);
       break; }
 
     case NLPSLV_TORCH::Options::ADAGRAD:{
-      auto o = torch::optim::AdagradOptions(lr)
-        .lr_decay(lr_decay).weight_decay(weight_decay)
-        .initial_accumulator_value(init_accum).eps(eps_adam);
-      torch::optim::Adagrad optim(params,o);
-      _solve_stepwise(stat,ObjDir,ObjRow,optim,x_t,lb_t,ub_t);
+      torch_optim::AdagradOptions o(lr);
+      o.lr_decay = lr_decay; o.weight_decay = weight_decay;
+      o.initial_accumulator_value = init_accum; o.eps = eps_adam;
+      torch_optim::Adagrad optim(o);
+      _solve_stepwise(stat,ObjDir,ObjRow,optim,x);
       break; }
 
     case NLPSLV_TORCH::Options::RMSPROP:{
-      auto o = torch::optim::RMSpropOptions(lr)
-        .alpha(alpha_rms).eps(eps_rms).weight_decay(weight_decay)
-        .momentum(momentum).centered(centered);
-      torch::optim::RMSprop optim(params,o);
-      _solve_stepwise(stat,ObjDir,ObjRow,optim,x_t,lb_t,ub_t);
+      torch_optim::RMSpropOptions o(lr);
+      o.alpha = alpha_rms; o.eps = eps_rms; o.weight_decay = weight_decay;
+      o.momentum = momentum; o.centered = centered;
+      torch_optim::RMSprop optim(o);
+      _solve_stepwise(stat,ObjDir,ObjRow,optim,x);
       break; }
 
     case NLPSLV_TORCH::Options::LBFGS:{
@@ -1057,9 +996,8 @@ WORKER_TORCH::solve( int& stat, int ObjDir, int ObjRow )
       // Our outer loop (maxiter steps) is therefore the sole iteration counter,
       // consistent with how SGD/Adam use MAXITER.
       //
-      // max_eval=lbfgs_maxeval: caps the number of closure (f+grad) evaluations
-      // that the strong-Wolfe line search may make per outer step (LBFGSOptions::
-      // max_eval, not max_iter).
+      // max_eval=lbfgs_maxeval: checked between LBFGS iterations only, so without
+      // effect here; the strong-Wolfe line search makes up to 25 evaluations.
       //
       // tolerance_grad=0 / tolerance_change=0: disable PyTorch's internal early-
       // exit criteria so that our _pgnorm check is the sole convergence test.
@@ -1067,15 +1005,16 @@ WORKER_TORCH::solve( int& stat, int ObjDir, int ObjRow )
       // objective change between inner steps is < 1e-9 (easily true when f is
       // already near 0), making all 200 outer iterations do nothing and returning
       // stat=1 even when the solution is optimal.
-      auto o = torch::optim::LBFGSOptions(lr)
-        .max_iter(1)
-        .max_eval(lbfgs_maxeval)
-        .tolerance_grad(0.)
-        .tolerance_change(0.)
-        .history_size(lbfgs_hist)
-        .line_search_fn(lbfgs_lsrch);
-      torch::optim::LBFGS optim(params,o);
-      _solve_lbfgs(stat,ObjDir,ObjRow,optim,x_t,lb_t,ub_t);
+      //
+      // line_search_fn: "strong_wolfe", or none (fixed steps of length LR) when
+      // LBFGS_LSRCH is empty.
+      torch_optim::LBFGSOptions o(lr);
+      o.max_iter = 1; o.max_eval = lbfgs_maxeval;
+      o.tolerance_grad = 0.; o.tolerance_change = 0.;
+      o.history_size = lbfgs_hist;
+      if( !lbfgs_lsrch.empty() ) o.line_search_fn = lbfgs_lsrch;
+      torch_optim::LBFGS optim(o);
+      _solve_lbfgs(stat,ObjDir,ObjRow,optim,x);
       break; }
 
     default:

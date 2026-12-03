@@ -66,11 +66,7 @@ static constexpr bool kSLSQP = true;
 #else
 static constexpr bool kSLSQP = false;
 #endif
-#if defined(CANON__USE_TORCH) || defined(MC__USE_TORCH)
-static constexpr bool kTORCH = true;
-#else
-static constexpr bool kTORCH = false;
-#endif
+static constexpr bool kTORCH = true;      // the optimizers of PyTorch, ported (extern/torch): in every build
 #if defined(CANON__WITH_GAMS) || defined(MC__WITH_GAMS)
 static constexpr bool kGAMS = true;
 #else

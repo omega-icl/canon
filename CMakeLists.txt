@@ -62,9 +62,11 @@ canon_option(HIGHS AUTO "MIP solver HiGHS (MIT) -- mc::MIPSLV_HIGHS, CANON__USE_
 canon_option(IPOPT AUTO "NLP solver Ipopt (EPL-2.0) -- mc::NLPSLV_IPOPT, CANON__USE_IPOPT")
 canon_option(SNOPT AUTO "NLP solver SNOPT (commercial) -- mc::NLPSLV_SNOPT, CANON__USE_SNOPT")
 canon_option(SLSQP AUTO "NLP solver SLSQP (BSD), from SLSQP_HOME or built from extern/slsqp -- mc::NLPSLV_SLSQP, CANON__USE_SLSQP")
-# Torch is OFF unless asked for: it lengthens the build a lot, and it must be on exactly when pymcpp is built with
-# ENABLE_TORCH (the neural-network classes of MC++ change layout with it)
-canon_option(TORCH OFF "Torch: NLP solver mc::NLPSLV_TORCH and the Torch model readers of MC++ -- MC__USE_TORCH")
+# mc::NLPSLV_TORCH runs the optimizers of PyTorch ported in extern/torch, and is always built.  CANON_WITH_TORCH is
+# about LibTorch, for the test check_TORCH_OPTIM and the drivers of CANON_DRIVERS only (with MC__USE_TORCH, for the
+# Torch parts of MC++): neither the canon module nor canon::headers link it, so canon works with a pymcpp built with or
+# without Torch.  OFF unless asked for.
+canon_option(TORCH OFF "LibTorch, for check_TORCH_OPTIM and the drivers of CANON_DRIVERS (MC__USE_TORCH) -- not the canon module")
 # Model readers
 canon_option(MP AUTO "Reader of .nl files through the AMPL MP library -- CANON__WITH_MP")
 canon_option(AMPL AUTO "Reader of .mod files through the AMPL executable, at run time (needs CANON_WITH_MP) -- CANON__WITH_AMPL")
@@ -791,11 +793,32 @@ else()
     set(CANON_NOTE_SLSQP "${_slsqp_why}")
   endif()
 endif()
-# MC__USE_TORCH: the Torch parts of MC++ (netio.hpp, ann.hpp), and with it CANON__USE_TORCH (nlpslv.hpp)
-canon_find_solver(TORCH TORCHCPU TORCHCPU::torch "MC__USE_TORCH;CANON__USE_TORCH"
-                  "set TORCH_PYTHON_PREFIX or LIBTORCH_HOME, or install torch in the Python environment")
-if(CANON_HAVE_TORCH)
-  set(CANON_WHERE_TORCH "${TORCHCPU_LIBRARY}")
+# LibTorch: NOT in CANON_SOLVER_TARGETS / CANON_SOLVER_DEFINITIONS, so neither canon::headers nor the canon module link
+# it -- the module includes none of the headers of MC++ that depend on Torch (ann.hpp, annfit.hpp, netio.hpp), and
+# mc::NLPSLV_TORCH runs the port of extern/torch.  The target canon_torch (LibTorch and MC__USE_TORCH) is linked by
+# check_TORCH_OPTIM and the drivers of CANON_DRIVERS (section 12).
+set(CANON_HAVE_TORCH OFF)
+set(CANON_VERSION_TORCH "")
+set(CANON_WHERE_TORCH "")
+set(CANON_NOTE_TORCH "")
+if(CANON_REQ_TORCH STREQUAL "OFF")
+  set(CANON_NOTE_TORCH "disabled (CANON_WITH_TORCH=OFF)")
+else()
+  find_package(TORCHCPU QUIET)
+  if(TORCHCPU_FOUND)
+    set(CANON_HAVE_TORCH ON)
+    set(CANON_VERSION_TORCH "${TORCHCPU_VERSION}")
+    set(CANON_WHERE_TORCH "${TORCHCPU_LIBRARY}")
+    add_library(canon_torch INTERFACE)
+    target_link_libraries(canon_torch INTERFACE TORCHCPU::torch)
+    target_compile_definitions(canon_torch INTERFACE MC__USE_TORCH)
+  else()
+    set(_why "set TORCH_PYTHON_PREFIX or LIBTORCH_HOME, or install torch in the Python environment")
+    if(TORCHCPU_REASON)
+      set(_why "${TORCHCPU_REASON}")
+    endif()
+    canon_component_off(TORCH "TORCHCPU" "${_why}")
+  endif()
 endif()
 
 # -- Model readers
@@ -919,6 +942,7 @@ add_library(canon::headers ALIAS canon_headers)
 target_include_directories(
   canon_headers
   INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/extern/torch>
             $<INSTALL_INTERFACE:include>
             ${MCPP_INCLUDE_DIRS}
             ${CRONOS_INCLUDE_DIRS}
@@ -990,11 +1014,12 @@ foreach(_s GUROBI CPLEX HIGHS)
   endif()
 endforeach()
 set(CANON_NLP_SOLVERS "")
-foreach(_s SNOPT IPOPT SLSQP TORCH)
+foreach(_s SNOPT IPOPT SLSQP)
   if(CANON_HAVE_${_s})
     list(APPEND CANON_NLP_SOLVERS ${_s})
   endif()
 endforeach()
+list(APPEND CANON_NLP_SOLVERS TORCH)             # extern/torch: always
 set(_canon_nlp_constrained ${CANON_NLP_SOLVERS})
 list(REMOVE_ITEM _canon_nlp_constrained TORCH)   # bound constraints only
 if(CANON_REQUIRE_SOLVERS)
@@ -1056,15 +1081,11 @@ if(ENABLE_PYTHON)
     target_compile_definitions(canon PRIVATE CANON_CRONOS_VERSION="${_canon_cronos_version}")
   endif()
 
-  # Keep the vendored pybind11 include directory ahead of any other (Torch bundles a copy)
+  # Keep the vendored pybind11 include directory ahead of any other
   if(CANON_VENDORED_PYBIND11)
     target_include_directories(canon BEFORE PRIVATE "${CANON_VENDORED_PYBIND11}")
   endif()
   target_link_libraries(canon PRIVATE canon_headers)
-  if(CANON_HAVE_TORCH)
-    set_property(TARGET canon APPEND PROPERTY BUILD_RPATH "${TORCHCPU_LIBRARY_DIR}")
-    set_property(TARGET canon APPEND PROPERTY INSTALL_RPATH "${TORCHCPU_LIBRARY_DIR}")
-  endif()
 
   # Type stub: auto-generated at build time, as for pymcpp and cronos.  pybind11-stubgen IMPORTS the freshly-built
   # module, which imports pymcpp (FFVar, FFGraph, ... are pymcpp's types), so both pybind11-stubgen and pymcpp must be
@@ -1101,30 +1122,6 @@ if(ENABLE_PYTHON)
         "    pip install pybind11-stubgen\n"
         "    and set -DPYMCPP_DIR=<directory holding the pymcpp module> if pymcpp is not on the Python path.\n"
         "Pass -DCANON_STUBS=OFF to silence this warning.")
-    endif()
-  endif()
-
-  # Torch must be on in canon exactly when it is on in pymcpp: with MC__USE_TORCH the neural-network classes of MC++
-  # (ann.hpp, annfit.hpp) hold Torch members, so an object made by one module would be read with another layout
-  # by the other.  pymcpp does not say how it was built; whether its binary names the torch_cpu library does.
-  execute_process(
-    COMMAND ${CMAKE_COMMAND} -E env "PYTHONPATH=${PYMCPP_DIR}${_probe_pathsep}$ENV{PYTHONPATH}"
-            "${Python3_EXECUTABLE}" -c
-            "import importlib.util as u; s = u.find_spec('pymcpp'); print(int(b'torch_cpu' in open(s.origin, 'rb').read()) if s and s.origin else -1)"
-    RESULT_VARIABLE _canon_probe_rc
-    OUTPUT_VARIABLE _canon_pymcpp_torch
-    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(_canon_probe_rc EQUAL 0 AND _canon_pymcpp_torch MATCHES "^[01]$")
-    if(_canon_pymcpp_torch AND NOT CANON_HAVE_TORCH)
-      message(WARNING
-        "The pymcpp module found is built WITH Torch, and canon is being built without (CANON_WITH_TORCH=${CANON_WITH_TORCH}): "
-        "the neural-network objects of MC++ (ANN, FFANN, ...) have another layout in the two modules and must not be "
-        "passed from one to the other.  Pass -DCANON_WITH_TORCH=ON, or build pymcpp with ENABLE_TORCH=OFF.")
-    elseif(NOT _canon_pymcpp_torch AND CANON_HAVE_TORCH)
-      message(WARNING
-        "The pymcpp module found is built WITHOUT Torch, and canon is being built with it (CANON_WITH_TORCH=${CANON_WITH_TORCH}): "
-        "the neural-network objects of MC++ (ANN, FFANN, ...) have another layout in the two modules and must not be "
-        "passed from one to the other.  Build pymcpp with ENABLE_TORCH=ON, or pass -DCANON_WITH_TORCH=OFF.")
     endif()
   endif()
 
@@ -1353,6 +1350,16 @@ install(
   FILES ${CANON_HEADERS_FULL}
   DESTINATION include
   COMPONENT headers)
+# The optimizers of PyTorch ported for mc::NLPSLV_TORCH, with their licence (BSD-3-Clause)
+install(
+  FILES extern/torch/torch_optim.hpp
+  DESTINATION include
+  COMPONENT headers)
+install(
+  FILES extern/torch/LICENSE
+  DESTINATION include
+  RENAME torch_optim.LICENSE
+  COMPONENT headers)
 
 if(ENABLE_PYTHON)
   install(
@@ -1424,6 +1431,12 @@ set(CANON_TEST_TIMEOUT 300 CACHE STRING "CTest timeout (s) for a driver")
 set(CANON_SLOW_TEST_TIMEOUT 1800 CACHE STRING "CTest timeout (s) for a 'slow' driver")
 set(CANON_DRIVERS "" CACHE STRING "More drivers of test/ to build, as <directory>/<name> (;-list)")
 
+# canon_link_torch(<target>): LibTorch and MC__USE_TORCH (CANON_WITH_TORCH), for a driver only
+function(canon_link_torch target)
+  target_link_libraries(${target} PRIVATE canon_torch)
+  set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "${TORCHCPU_LIBRARY_DIR}")
+endfunction()
+
 # canon_add_driver(<target> <directory> <name>): executable <name> from test/<directory>/<name>.cpp
 function(canon_add_driver target dir name)
   set(_src "${CMAKE_CURRENT_SOURCE_DIR}/test/${dir}/${name}.cpp")
@@ -1445,6 +1458,9 @@ foreach(_drv IN LISTS CANON_DRIVERS)
   set(_dir "${CMAKE_MATCH_1}")
   string(REGEX REPLACE "\\.cpp$" "" _name "${CMAKE_MATCH_2}")
   canon_add_driver("${_dir}_${_name}" "${_dir}" "${_name}")
+  if(CANON_HAVE_TORCH)                            # the Torch parts of MC++, for the drivers that use them
+    canon_link_torch("${_dir}_${_name}")
+  endif()
 endforeach()
 
 if(ENABLE_EXAMPLES)
@@ -1484,6 +1500,10 @@ if(ENABLE_EXAMPLES)
   canon_add_check(MIPSLV check_SAFEBND MIP)
   canon_add_check(NLPSLV check_NLPSLV)        # every NLP solver compiled in
   canon_add_check(NLPSLV check_FFNLPSLV)
+  canon_add_check(NLPSLV check_TORCH_OPTIM)   # extern/torch against LibTorch (skipped without CANON_WITH_TORCH)
+  if(CANON_HAVE_TORCH AND TARGET check_TORCH_OPTIM)
+    canon_link_torch(check_TORCH_OPTIM)
+  endif()
   canon_add_check(MINLPSLV check_MINLPSLV)    # every pair of NLP and MIP solvers compiled in
   canon_add_check(POLYSYMB check_SQUAD)
   canon_add_check(POLYSYMB check_SELIM MIP)
@@ -1682,7 +1702,7 @@ canon_summary_line("" HIGHS)
 canon_summary_line("NLP solvers" IPOPT)
 canon_summary_line("" SNOPT)
 canon_summary_line("" SLSQP)
-canon_summary_line("" TORCH)
+message(STATUS "                 TORCH  ON   the optimizers of PyTorch, ported (extern/torch)")
 canon_summary_line("Model readers" MP)
 canon_summary_line("" AMPL)
 canon_summary_line("" GAMS)
@@ -1692,6 +1712,10 @@ else()
   set(_blocks "SuiteSparse BTF")
 endif()
 message(STATUS "  Other          Sobol=${CANON_WITH_SOBOL}  blocks=${_blocks}  intervals=${MC_INTERVAL_LIBRARY}")
+canon_summary_line("LibTorch" TORCH)
+if(CANON_HAVE_TORCH)
+  message(STATUS "                 (for check_TORCH_OPTIM and CANON_DRIVERS only: the canon module does not link it)")
+endif()
 message(STATUS "Installation Prefix (CMAKE_INSTALL_PREFIX): ${CMAKE_INSTALL_PREFIX}")
 message(STATUS "Headers will be installed to: ${CMAKE_INSTALL_PREFIX}/include")
 if(ENABLE_PYTHON)

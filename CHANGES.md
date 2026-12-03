@@ -39,10 +39,17 @@ gaps.
   or QCP is backed off (`SAFEBKOFF`).  `SAFEALL` returns proven bounds only.  Default: `NOSAFE` in `MIPSLV`, `SAFELP`
   in `MINLPBND`.
 * **`mc::NLPSLV`** (`nlpslv.hpp`, new): one interface to Ipopt (`NLPSLV_IPOPT`), SNOPT (`NLPSLV_SNOPT`), SLSQP
-  (`NLPSLV_SLSQP`, new, from `extern/slsqp`) and LibTorch (`NLPSLV_TORCH`, new, bound constraints only), selected at
-  run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over interval bounds; an
+  (`NLPSLV_SLSQP`, new, from `extern/slsqp`) and the optimizers of PyTorch (`NLPSLV_TORCH`, new, bound constraints
+  only), selected at run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over interval bounds; an
   initial point stored with the model (`set_varini`).  Ipopt's linear solver is chosen at run time among MA57, MA27
   and MUMPS (`LINMETH = AUTO`), the HSL library loaded from `options.IPOPT.HSLLIB` or `CANON_HSLLIB`.
+* **`NLPSLV_TORCH` without LibTorch** (`extern/torch/torch_optim.hpp`): the six optimizers it uses (SGD, Adam, AdamW,
+  Adagrad, RMSprop, L-BFGS with or without the strong-Wolfe line search) are ported from the C++ frontend of PyTorch
+  2.15.0 (BSD-3-Clause), on one vector of doubles, so that `NLPSLV_TORCH` is always compiled in, the wheels
+  included.  Their iterates agree with LibTorch's to rounding (`test/NLPSLV/check_TORCH_OPTIM.cpp`, run when
+  `CANON_WITH_TORCH=ON`).  The `canon` module no longer links LibTorch, whatever `CANON_WITH_TORCH`, which now
+  serves `check_TORCH_OPTIM` and the C++ drivers only: `canon` works with a `pymcpp` built with or without Torch.
+  `TORCH.LBFGS_LSRCH = ""` (no line search) works, where LibTorch refused it.
 
 ### Local optimisation and sensitivity: MINLPSLV, NLPSENS, FFNLPSLV
 
@@ -129,7 +136,7 @@ gaps.
   every header.
 * **Python wheels** (`pyproject.toml`, `tools/ci/build_deps.sh`, `.github/workflows/wheels.yml`, `README_PYPI.md`,
   `THIRD_PARTY_NOTICES.txt`): the distribution `canon-mcpp` (module `canon`), with HiGHS, Ipopt with MUMPS, SLSQP
-  (not yet on Windows) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL
+  (not yet on Windows), the optimizers of PyTorch (`extern/torch`) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL
   files.  Each wheel is checked by the Python check scripts against the installed module
   (`tools/ci/run_checks.py`), with the Community Edition of CPLEX and the GAMS system of GAMSPy, and its bundled
   libraries against the notices (`tools/ci/check_notices.py`).  `INSTALL.md` describes the installation from PyPI,

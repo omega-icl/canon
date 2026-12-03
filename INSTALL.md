@@ -8,7 +8,7 @@ built on [MC++](https://github.com/omega-icl/mcpp), whose directed acyclic graph
 provide the model representation, the automatic differentiation and the relaxations.
 
 * **`MIPSLV`** and **`NLPSLV`** select a MIP solver (Gurobi, CPLEX, HiGHS) and a local NLP solver (Ipopt, SNOPT,
-  SLSQP, LibTorch) at run time, among those compiled in.
+  SLSQP, the optimizers of PyTorch) at run time, among those compiled in.
 * **`MINLPSLV`** finds local solutions of MINLPs, by outer approximation or branch-and-bound.
 * **`NLPSENS`** and **`FFNLPSLV`** give the sensitivities of a local solution, and embed it in an MC++ DAG.
 * **`MINLPREF`** and **`MINLPBND`** reformulate a model (with `SQUAD`, `SELIM`, `SRED`) and bound its global solution
@@ -68,7 +68,8 @@ import canon
 ```
 
 **Not in the wheels**: SNOPT, HSL (Ipopt loads an HSL library at run time where `CANON_HSLLIB` or the option `HSLLIB`
-names one) and LibTorch -- a source build adds them.
+names one) -- a source build adds them.  `NLPSLV_TORCH` does not need LibTorch: CANON carries the optimizers of
+PyTorch it uses (`extern/torch`).
 
 ## Requirements
 
@@ -86,7 +87,7 @@ names one) and LibTorch -- a source build adds them.
 | an NLP solver | Ipopt (>= 3.13), SNOPT or SLSQP | at least one; SLSQP is built from `extern/slsqp` with a Fortran compiler |
 | AMPL MP | optional | `.nl` files; with the AMPL executable, `.mod` files |
 | GAMS | optional | `.gms` files |
-| LibTorch | optional (`CANON_WITH_TORCH=ON`) | `NLPSLV_TORCH`, and the Torch readers of MC++ |
+| LibTorch | optional (`CANON_WITH_TORCH=ON`) | the check `check_TORCH_OPTIM` and the C++ drivers that use the Torch parts of MC++; not the `canon` module, and not `NLPSLV_TORCH` |
 | Python | 3.10+ (development headers) | for the `canon` module |
 | pybind11 | **>= 3.0.3, not 3.1.0** (3.0.4 recommended) | Python bindings |
 | pybind11-stubgen | optional | generates the `canon.pyi` type stub, and checks it in `make check` |
@@ -100,7 +101,8 @@ two modules only when both were built against the same internals, so:
 * build `pymcpp` with **the same pybind11 release** (3.0.4) as `canon`;
 * build both from **the same MC++ headers**, and rebuild both after any MC++ header change.  A mismatch typically
   shows as `free(): invalid pointer` or a segmentation fault as soon as the two modules exchange objects;
-* with `CANON_WITH_TORCH=ON`, build `pymcpp` with `ENABLE_TORCH=ON` too, and without it, without.
+* `pymcpp` may be built with or without Torch (`ENABLE_TORCH`): the `canon` module does not link LibTorch, whatever
+  `CANON_WITH_TORCH`.
 
 `import canon` refuses a `pymcpp` of another major.minor release than the MC++ headers it was compiled against.
 
@@ -140,7 +142,7 @@ Main options (all listed in `BUILD_CMAKE.md`):
 |---|---|---|
 | `CANON_WITH_GUROBI`, `_CPLEX`, `_HIGHS` | AUTO | MIP solvers |
 | `CANON_WITH_IPOPT`, `_SNOPT`, `_SLSQP` | AUTO | NLP solvers |
-| `CANON_WITH_TORCH` | OFF | `NLPSLV_TORCH` and the Torch readers of MC++: as `pymcpp` |
+| `CANON_WITH_TORCH` | OFF | LibTorch, for `check_TORCH_OPTIM` and the C++ drivers only (`NLPSLV_TORCH` is always built) |
 | `CANON_WITH_MP`, `_AMPL`, `_GAMS` | AUTO | model readers |
 | `CANON_WITH_HSL` | OFF | HSL MC13/MC21/MC33 for the block decompositions, instead of SuiteSparse BTF |
 | `MC_INTERVAL_LIBRARY` | BOOST | as MC++ (BOOST, PROFIL, FILIB, NONVERIFIED) |
@@ -200,7 +202,6 @@ documentation: `cmake --build build --target doc`, then `build/doc/html/index.ht
 | `import canon` fails with `install pymcpp~=X.Y` | the `pymcpp` found is of another major.minor than the MC++ headers `canon` was compiled against |
 | `No MIP solver found` or `No NLP solver found` at configuration | set the `<SOLVER>_HOME` of one (the table at the end of the configuration says why each was left out), or `-DCANON_REQUIRE_SOLVERS=OFF` for a build without |
 | `extern/pybind11 is pybind11 3.1.0` | check out v3.0.4 there, or remove `extern/pybind11` |
-| a warning that the Torch setting differs from `pymcpp`'s | build both with Torch, or both without |
 | `MIPSLV::Exceptions` `UNAVAILABLE`, or strategy `NCVX` refused | the solver selected cannot be used -- `MIPSLV.unavailable_reason(solver)` tells why, and for Gurobi and CPLEX `canon.build_info()["gurobi"]` and `["cplex"]` the library found; `NCVX` needs Gurobi: select `PWREF`, `FSBB` or `RSBB` with another MIP solver |
 | `make check` stops at `gen_environment.py --check` | the code reads an environment variable that `doc/ENVIRONMENT.md` does not document: describe it in `tools/gen_environment.py`, then `cmake --build build --target gen-environment` |
 | `make check` stops at `update_licence_header.py --check` | a new source file without the project's header: `python tools/update_licence_header.py` adds it |

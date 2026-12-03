@@ -7,8 +7,8 @@
 #include <pybind11/stl.h>
 
 // mc::NLPSLV selects its solver (SNOPT, IPOPT, SLSQP, TORCH) at run time; the solvers
-// bound are those enabled at compilation with CANON__USE_SNOPT, CANON__USE_IPOPT,
-// CANON__USE_SLSQP and CANON__USE_TORCH
+// bound are those enabled at compilation with CANON__USE_SNOPT, CANON__USE_IPOPT and
+// CANON__USE_SLSQP, and TORCH (the optimizers of PyTorch, ported in extern/torch) always
 #include "nlpslv.hpp"
 typedef mc::NLPSLV    NLPSLV;
 typedef mc::BASE_NLP  BASE;
@@ -61,7 +61,7 @@ py::enum_<NLPSLV::SOLVER_TYPE>(pyNLPSLV, "SOLVER")
  .value("SNOPT", NLPSLV::SOLVER_TYPE::SNOPT, "sparse SQP solver SNOPT" )
  .value("IPOPT", NLPSLV::SOLVER_TYPE::IPOPT, "interior-point solver IPOPT" )
  .value("SLSQP", NLPSLV::SOLVER_TYPE::SLSQP, "dense SQP solver SLSQP" )
- .value("TORCH", NLPSLV::SOLVER_TYPE::TORCH, "LibTorch optimizers (unconstrained and bound-constrained models only)" )
+ .value("TORCH", NLPSLV::SOLVER_TYPE::TORCH, "optimizers of PyTorch, ported to CANON (unconstrained and bound-constrained models only)" )
  .export_values()
 ;
 
@@ -318,7 +318,6 @@ pyOptionsSLSQP
 ;
 #endif
 
-#ifdef CANON__USE_TORCH
 typedef mc::NLPSLV_TORCH::Options OPTTORCH;
 py::class_<OPTTORCH> pyOptionsTORCH( pyNLPSLV, "OptionsTORCH" );
 
@@ -354,7 +353,6 @@ pyOptionsTORCH
  .def_readwrite( "FEASPB",        &OPTTORCH::FEASPB,        "Whether to ignore the objective function and return the starting point projected onto the bounds [Default: False]" )
  .def_readwrite( "LOGFILE",       &OPTTORCH::LOGFILE,       "File the display is appended to [Default: empty, display to screen]" )
 ;
-#endif
 
 pyNLPSLVOptions
  .def( py::init<>() )
@@ -386,8 +384,6 @@ pyNLPSLVOptions
 #ifdef CANON__USE_SLSQP
  .def_readwrite( "SLSQP",     &NLPSLV::Options::SLSQP,     "Options specific to SLSQP" )
 #endif
-#ifdef CANON__USE_TORCH
  .def_readwrite( "TORCH",     &NLPSLV::Options::TORCH,     "Options specific to TORCH" )
-#endif
 ;
 }

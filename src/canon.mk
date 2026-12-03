@@ -46,6 +46,10 @@ canon_inc:
 			cd $(incpath); ln -s $(srcpath)/$$INC $$INC; \
 		fi; \
 	done
+	@if test ! -e $(incpath)/torch_optim.hpp; then \
+		echo creating symbolic link to header file torch_optim.hpp; \
+		cd $(incpath); ln -s $(PATH_CANON)/extern/torch/torch_optim.hpp torch_optim.hpp; \
+	fi
 
 %.o: %.cpp
 	$(CPP) -c $(FLAG_CPP) $(FLAG_CANON) $(INC_CANON) $< -o $@

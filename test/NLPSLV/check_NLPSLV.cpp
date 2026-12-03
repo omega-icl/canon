@@ -23,7 +23,7 @@
 //    and the six-hump camelback function, switching solver on one object.
 //
 // Build flags (any subset):
-//   -DCANON__USE_SNOPT  -DCANON__USE_IPOPT  -DCANON__USE_SLSQP  -DCANON__USE_TORCH
+//   -DCANON__USE_SNOPT  -DCANON__USE_IPOPT  -DCANON__USE_SLSQP  (TORCH: always, -I<canon>/extern/torch)
 //   -DCANON__USE_SOBOL  multistart tests (Boost.Random)
 //
 // Usage: check_NLPSLV [MA27|MA57|MA77|MA86|MA97|PARDISO|WSMP|MUMPS|PARDISOMKL|SPRAL]
@@ -513,7 +513,6 @@ static void test_specific( SLV slv )
   }
 #endif
 
-#ifdef CANON__USE_TORCH
   // TORCH: general constraints and multiplier-based methods refused; option TORCH.SOLVER
   if( slv == NLP::TORCH ){
     std::cout << sname << ": constraints refused, option TORCH.SOLVER\n";
@@ -541,7 +540,6 @@ static void test_specific( SLV slv )
     check( P.get_status() == NLP::SUCCESSFUL && near( P.solution().x[0], 2., 1e-3 ) && near( P.solution().x[1], -1.25, 1e-3 ),
            "Adam: optimum (2, -1.25) to 1e-3: (" + std::to_string( P.solution().x[0] ) + ", " + std::to_string( P.solution().x[1] ) + ")" );
   }
-#endif
 }
 
 ////////////////////////////////////////////////////////////////////////

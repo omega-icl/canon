@@ -15,8 +15,8 @@ can itself become an external operation of a DAG.
 ## Capabilities
 
 * **Run-time choice of solvers** (`MIPSLV`, `NLPSLV`): one interface to the MIP solvers Gurobi, CPLEX and HiGHS, and
-  to the local NLP solvers Ipopt, SNOPT, SLSQP and LibTorch, selected at run time among those compiled in, with
-  options common to all and the complete options of each.  `MIPSLV` can return safe bounds -- LP bounds recomputed
+  to the local NLP solvers Ipopt, SNOPT, SLSQP and the optimizers of PyTorch (ported in `extern/torch`), selected at
+  run time among those compiled in, with options common to all and the complete options of each.  `MIPSLV` can return safe bounds -- LP bounds recomputed
   from the duals in interval arithmetic, infeasibility certified by a Farkas ray -- so that a relaxation solved in
   floating-point arithmetic gives a valid bound.
 * **Local optimisation** (`NLPSLV`, `MINLPSLV`): NLPs from a given point, from several points (multistart on Sobol'

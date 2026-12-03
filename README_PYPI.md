@@ -18,8 +18,9 @@ pip install canon-mcpp
 Wheels are built for Linux (x86_64), macOS (arm64) and Windows (x86_64), CPython 3.10 and later.  `pymcpp` is installed
 with it; it must be of the same release line, which the dependency enforces.
 
-The wheels carry the open-source solvers: **HiGHS** (MIP), **Ipopt** with MUMPS and **SLSQP** (local NLP; SLSQP not yet
-on Windows).  Nothing else is needed to solve a model built in code.
+The wheels carry the open-source solvers: **HiGHS** (MIP), **Ipopt** with MUMPS, **SLSQP** and the optimizers of
+**PyTorch** -- SGD, Adam, AdamW, Adagrad, RMSprop, L-BFGS, ported to CANON for bound-constrained models -- (local NLP;
+SLSQP not yet on Windows).  Nothing else is needed to solve a model built in code; PyTorch is not.
 
 ### Gurobi and CPLEX
 

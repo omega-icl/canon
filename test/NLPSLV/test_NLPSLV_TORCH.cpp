@@ -76,6 +76,13 @@ int main()
     check( near( NLP.solution().x[0], 3. ) && near( NLP.solution().x[1], -1. ) && near( NLP.solution().f[0], 0. ),
            "optimum (3, -1), value 0" );
     check( NLP.is_feasible( 1e-9 ), "within bounds" );
+
+    // L-BFGS without line search (LBFGS_LSRCH empty): fixed steps of length LR
+    std::cout << "Documented example, L-BFGS without line search\n";
+    NLP.options.LBFGS_LSRCH = "";
+    NLP.solve( x0 );
+    check( NLP.get_status() == mc::NLPSLV_TORCH::SUCCESSFUL, status( NLP ) );
+    check( near( NLP.solution().x[0], 3. ) && near( NLP.solution().x[1], -1. ), "optimum (3, -1)" );
   }
 
   // Bound-constrained quadratic with every optimizer and gradient method:

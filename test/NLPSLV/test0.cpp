@@ -35,16 +35,15 @@
 //   -DCANON__USE_SNOPT   enable SNOPT tests   (requires snoptProblem.hpp)
 //   -DCANON__USE_IPOPT   enable IPOPT tests   (requires IPOPT headers)
 //   -DCANON__USE_SLSQP   enable SLSQP tests   (requires libslsqp with slsqp_c.f90)
-//   -DMC__USE_TORCH      enable LibTorch tests (requires torch/torch.h)
 //   -DMC__USE_SOBOL      enable multistart tests (requires Boost.Random)
 //   -DIPOPT_LINMETH=MUMPS  IPOPT linear solver (default: the class default, MA57)
 //
 // Example build (all solvers + multistart):
 //   g++ -O2 -std=c++17 \
-//       -DCANON__USE_SNOPT -DCANON__USE_IPOPT -DCANON__USE_SLSQP -DMC__USE_TORCH -DMC__USE_SOBOL \
-//       -I<mcpp>/include -I<ipopt>/include \
+//       -DCANON__USE_SNOPT -DCANON__USE_IPOPT -DCANON__USE_SLSQP -DMC__USE_SOBOL \
+//       -I<mcpp>/include -I<canon>/extern/torch -I<ipopt>/include \
 //       test0.cpp -o test0 \
-//       -lsnopt7 -lipopt -lslsqp -lgfortran $(pkg-config --libs libtorch)
+//       -lsnopt7 -lipopt -lslsqp -lgfortran
 ////////////////////////////////////////////////////////////////////////
 
 #include <iostream>
@@ -72,13 +71,8 @@
 #ifdef CANON__USE_SLSQP
   #include "nlpslv_slsqp.hpp"
 #endif
-#ifdef MC__USE_TORCH
   #include "nlpslv_torch.hpp"
-#endif
 
-#if !defined(CANON__USE_SNOPT) && !defined(CANON__USE_IPOPT) && !defined(CANON__USE_SLSQP) && !defined(MC__USE_TORCH)
-  #error "Define at least one of CANON__USE_SNOPT / CANON__USE_IPOPT / CANON__USE_SLSQP / MC__USE_TORCH"
-#endif
 
 using namespace mc;
 
@@ -327,7 +321,6 @@ static void run_slsqp(
 ////////////////////////////////////////////////////////////////////////
 // TORCH: loop over solver / gradient-method combinations
 ////////////////////////////////////////////////////////////////////////
-#ifdef MC__USE_TORCH
 
 static void run_torch(
   FFGraph&                dag,
@@ -390,7 +383,6 @@ static void run_torch(
   }
 }
 
-#endif // MC__USE_TORCH
 
 
 ////////////////////////////////////////////////////////////////////////
@@ -452,9 +444,7 @@ static void run_problem( Problem const& pb )
 #ifdef CANON__USE_SLSQP
   run_slsqp( dag, X, obj, pb.xl, pb.xu, pb.x0, results );
 #endif
-#ifdef MC__USE_TORCH
   run_torch( dag, X, obj, pb.xl, pb.xu, pb.x0, results );
-#endif
 
   print_table( results );
 
@@ -582,7 +572,6 @@ static void run_multistart( Problem const& pb )
   }
 #endif
 
-#ifdef MC__USE_TORCH
   {
     NLPSLV_TORCH nlp;
     nlp.set_dag( &dag );
@@ -613,7 +602,6 @@ static void run_multistart( Problem const& pb )
                                  : (std::fabs(x1-pb.xstar[0])<TOL_X
                                  && std::fabs(x2-pb.xstar[1])<TOL_X) );
   }
-#endif
 
   std::cout << "\n";
 }
@@ -649,11 +637,7 @@ int main()
        " [off]"
 #endif
     << "  TORCH"
-#ifdef MC__USE_TORCH
        " [on]"
-#else
-       " [off]"
-#endif
     << "  Multistart"
 #ifdef MC__USE_SOBOL
        " [on]\n"

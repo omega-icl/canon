@@ -25,7 +25,7 @@
 //    mc::MIPSLV, the object staying usable.
 //
 // Build flags (any subset):
-//   -DCANON__USE_SNOPT  -DCANON__USE_IPOPT  -DCANON__USE_SLSQP  -DCANON__USE_TORCH
+//   -DCANON__USE_SNOPT  -DCANON__USE_IPOPT  -DCANON__USE_SLSQP  (TORCH: always, -I<canon>/extern/torch)
 //   -DCANON__USE_GUROBI -DCANON__USE_CPLEX  -DCANON__USE_HIGHS
 //   -DCANON__USE_SOBOL  (needed for the multistart local search)
 //

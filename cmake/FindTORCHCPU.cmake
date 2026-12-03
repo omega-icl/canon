@@ -3,7 +3,8 @@
 # This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
 # SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
-# FindTORCHCPU -- the CPU libraries of PyTorch (torch_cpu and c10), for mc::NLPSLV_TORCH and the Torch readers of MC++
+# FindTORCHCPU -- the CPU libraries of PyTorch (torch_cpu and c10), for the Torch parts of MC++ (mc::NLPSLV_TORCH does
+# not need them: extern/torch)
 #
 # As MC++ does, TorchConfig.cmake is NOT used: it brings in CUDA and the full dependency closure of PyTorch, where
 # only torch_cpu and c10 are linked.

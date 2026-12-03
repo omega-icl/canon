@@ -12,7 +12,7 @@ Runs the check scripts of SCRIPT_DIR (default: src/interface of this repository)
 build does: the scripts that take a MIP solver once for each MIP solver that can be used here (MIPSLV.available), the
 others once.  Exit code 77 of a script (nothing to test in this installation) counts as skipped.  With --expect-wheel,
 canon.build_info() must also describe a wheel of canon-mcpp: EPL-2.0, every MIP solver compiled in (Gurobi and CPLEX
-loaded at run time), Ipopt and SLSQP, and the three readers.  Exits non-zero if a check fails.
+loaded at run time), Ipopt, SLSQP and TORCH, and the three readers.  Exits non-zero if a check fails.
 """
 import os
 import subprocess
@@ -44,7 +44,7 @@ def main(argv):
         for k, v in want.items():
             if info.get(k) != v:
                 bad.append("build_info()[%r] is %r, not %r" % (k, info.get(k), v))
-        for group, names in (("mip_solvers", ("GUROBI", "CPLEX", "HIGHS")), ("nlp_solvers", ("IPOPT", "SLSQP")),
+        for group, names in (("mip_solvers", ("GUROBI", "CPLEX", "HIGHS")), ("nlp_solvers", ("IPOPT", "SLSQP", "TORCH")),
                              ("readers", ("GAMS", "MP", "AMPL"))):
             for n in names:
                 if not info.get(group, {}).get(n):
