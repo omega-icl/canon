@@ -26,6 +26,8 @@
 //    pruning gives the same reduction constraints; a parameter that is in no polynomial changes
 //    nothing
 //  - options belong to the object; a MIP solver that is not compiled in is reported
+//  - the reduction constraints are polynomials in the monomial basis, whatever the default basis
+//    of the sparse polynomials (a static option of mc::SPoly)
 //  - selection of the products (orders 1 and 2): by default all the products that can take part
 //    in a reduction constraint are used (exhaustive search); a selection by matching, by MIP and
 //    by the linear relaxation of the MIP give the same reduction constraints, which are in the
@@ -777,6 +779,33 @@ int main( int argc, char** argv )
     std::cout << "        second search on the same object ..." << std::endl;
     unsigned const n2 = SR3.search_reductions( 4, F.data(), &POL::mapmon ), c2 = SR3.RedCtr().size();
     CHECK( n1 == n2 && c1 == c2 && c1 > 0, "search repeated on the same object: same result (" << c2 << " reduction constraints, " << n2 << " linearized monomials)" );
+  }
+
+  std::cout << "\n=== DEFAULT BASIS OF THE SPARSE POLYNOMIALS" << std::endl;
+  // The reduction constraints are polynomials in the monomial basis -- products of monomials are taken --, whatever
+  // the default basis of the sparse polynomials (a static option of mc::SPoly)
+  {
+    typedef mc::SPoly<> POL;
+    std::vector<POL> X( 3 ); for( unsigned i=0; i<3; ++i ) X[i].var( i );
+    std::vector<POL> const F( { X[0] + X[1] - 1., sqr( X[0] ) - sqr( X[1] ) - X[2] } );   // built in the monomial basis
+    auto const search = [&]( std::vector<POL>& red ){
+      mc::SRed<> SR; SR.options.ORDER = 1; SR.options.MIPSLV.SOLVER = solver;
+      SR.set_monomials( F.size(), F.data(), &POL::mapmon );
+      unsigned const nlin = SR.search_reductions( 1, F.data(), &POL::mapmon, true );
+      red = SR.RedCtr();
+      return nlin; };
+    std::vector<POL> red0, red1;
+    unsigned const n0 = search( red0 );
+    POL::options.BASIS = POL::Options::CHEB;   // as another part of a program may have left it
+    unsigned const n1 = search( red1 );
+    bool same = ( n0 == n1 && red0.size() == red1.size() && !red0.empty() ), monom = true;
+    for( unsigned k=0; same && k<red0.size(); ++k ) same = ( red0[k] == red1[k] );
+    for( auto const& r : red0 ) monom = monom && r.basis() == POL::Options::MONOM;
+    for( auto const& r : red1 ) monom = monom && r.basis() == POL::Options::MONOM;
+    CHECK( same, "x0 + x1 = 1 with x0^2 and x1^2: the same reduction constraints with the Chebyshev basis as the default (" << red1.size() << ")" );
+    CHECK( monom, "the reduction constraints are in the monomial basis" );
+    CHECK( POL::options.BASIS == POL::Options::CHEB, "the default basis of the sparse polynomials is left as it was" );
+    POL::options.BASIS = POL::Options::MONOM;
   }
 
   std::cout << "\n" << nok << " ok, " << nfail << " failed" << std::endl;

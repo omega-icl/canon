@@ -47,9 +47,9 @@ void bind_squad
     }
   );
 
-  // Basis of the polynomials: as given, or the one in the options
+  // Basis of the polynomials: as given, or their own (negative: see SQuad::process)
   auto const basis = []( SQ const& self, py::object const& b ){
-    return b.is_none()? self.options.BASIS: (int)b.cast<typename OPT::BASIS_TYPE>(); };
+    return b.is_none()? -1: (int)b.cast<typename OPT::BASIS_TYPE>(); };
 
   // Quadratic forms as dictionaries, and back
   auto const form = []( FORM const& mat ){
@@ -134,7 +134,7 @@ void bind_squad
      py::arg("pol"),
      py::arg("BASIS")=py::none(),
      py::arg("CHECK")=false,
-     ( std::string( "append quadratic forms of the polynomials pol (list of " ) + poly + "), which are in the basis BASIS (options.BASIS if None); with CHECK, returns the largest discrepancy between the polynomials and their quadratic forms, else 0" ).c_str()
+     ( std::string( "append quadratic forms of the polynomials pol (list of " ) + poly + "), which are in the basis BASIS (their own basis if None); with CHECK, returns the largest discrepancy between the polynomials and their quadratic forms, else 0" ).c_str()
    )
    .def(
      "process",

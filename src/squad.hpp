@@ -829,7 +829,7 @@ public:
     const
     { return _SetPar; }
 
-  //! @brief Process the sparse polynomials in array <a>pPol</a> indexed by <a>ndxSPol</a> -- in the basis <a>BASIS</a>, or options.BASIS if negative (as in the other overloads)
+  //! @brief Process the sparse polynomials in array <a>pPol</a> indexed by <a>ndxSPol</a> -- in the basis <a>BASIS</a>; if negative, a sparse polynomial (mc::SPoly) is in its own basis, and a polynomial of another type in options.BASIS (as in the other overloads)
   template <typename POL>
   double process
     ( std::set<unsigned> const& ndxSPol, POL const* pSPol, map_SPoly const& (POL::*mapmon)() const,
@@ -867,17 +867,17 @@ public:
   void tighten
     ( bool const threevar=false );
 
-  //! @brief Check quadratic form expressions by comparing with Chebyshev model
+  //! @brief Check quadratic form expressions by comparing with the polynomials they were processed from -- in the basis <a>BASIS</a>, or as in process if negative
   template <typename POL>
   double check
     ( unsigned const nSPol, POL const* pSPol, map_SPoly const& (POL::*mapmon)() const,
-      int const BASIS )
+      int const BASIS=-1 )
     const
     {
       if( _SetPar.empty() ) return _check( nSPol, pSPol, mapmon, BASIS );
       std::vector<t_SPoly> vSplit;
-      _split( nSPol, pSPol, mapmon, vSplit, nullptr );
-      return _check( vSplit.size(), vSplit.data(), &t_SPoly::mapmon, BASIS );
+      _split( nSPol, pSPol, mapmon, BASIS, vSplit, nullptr );
+      return _check( vSplit.size(), vSplit.data(), &t_SPoly::mapmon, -1 ); // each in its own basis
     }
 
   //! @brief Erase the quadratic forms of the polynomial at position <a>pos</a> among those processed -- the polynomials after it move up one position (see ParFct)
@@ -977,10 +977,14 @@ protected:
   void _reduction
     ( t_SMon const& mon );
 
-  //! @brief Set the basis of the sparse polynomials. This is a static option of mc::SPoly, shared by all the environments and threads: it is only written when it changes, so that environments that work in the same basis do not interfere
-  static void _set_basis
-    ( int const BASIS )
-    { if( SPoly<KEY,COMP>::options.BASIS != BASIS ) SPoly<KEY,COMP>::options.BASIS = BASIS; }
+  //! @brief Basis of polynomial <a>pol</a>: <a>BASIS</a>, or if negative, its own basis for a sparse polynomial (mc::SPoly) and options.BASIS for a polynomial of another type
+  template <typename POL>
+  int _basis
+    ( POL const& pol, int const BASIS )
+    const
+    { if( BASIS >= 0 ) return BASIS;
+      if constexpr( std::is_same_v< POL, t_SPoly > ) return pol.basis();
+      else return options.BASIS; }
 
   //! @brief Process the <a>nPol</a> sparse polynomials in array <a>pPol</a>, each one into a new quadratic form
   template <typename POL>
@@ -988,11 +992,11 @@ protected:
     ( unsigned const nSPol, POL const* pSPol, map_SPoly const& (POL::*mapmon)() const,
       int const BASIS, bool const CHECK );
 
-  //! @brief Split the <a>nPol</a> sparse polynomials in array <a>pPol</a> by parameter monomial: each polynomial gives one polynomial in the other variables for each distinct parameter monomial in its terms, appended to <a>vSplit</a> in increasing order of these monomials (a single one, for the constant monomial, if it has no parameter or no term). The position of the polynomial, counted from <a>pos</a>, and the parameter monomial are appended to <a>ParSplit</a> if given
+  //! @brief Split the <a>nPol</a> sparse polynomials in array <a>pPol</a> by parameter monomial: each polynomial gives one polynomial in the other variables for each distinct parameter monomial in its terms, appended to <a>vSplit</a> in increasing order of these monomials (a single one, for the constant monomial, if it has no parameter or no term). The position of the polynomial, counted from <a>pos</a>, and the parameter monomial are appended to <a>ParSplit</a> if given; the polynomials are in the basis <a>BASIS</a> (see _basis), and so are those they are split into
   template <typename POL>
   void _split
     ( unsigned const nSPol, POL const* pSPol, map_SPoly const& (POL::*mapmon)() const,
-      std::vector<t_SPoly>& vSplit, std::vector< std::pair<unsigned,t_SMon> >* ParSplit,
+      int const BASIS, std::vector<t_SPoly>& vSplit, std::vector< std::pair<unsigned,t_SMon> >* ParSplit,
       unsigned const pos=0 )
     const;
 
@@ -1413,10 +1417,10 @@ SQuad<KEY,COMP>::poly
 ( map_SQuad const& quad )
 const
 {
-  _set_basis( options.BASIS );
-  t_SPoly pol;
+  // The polynomial in the basis of the quadratic forms
+  t_SPoly pol( typename t_SPoly::t_poly(), options.BASIS );
   for( auto const& [ijmon,coef] : quad )
-    pol += t_SPoly( std::make_pair(*ijmon.first,coef) ) * t_SPoly( std::make_pair(*ijmon.second,1e0) );
+    pol += t_SPoly( std::make_pair(*ijmon.first,coef), options.BASIS ) * t_SPoly( std::make_pair(*ijmon.second,1e0), options.BASIS );
 #ifdef CANON__SQUAD_DEBUG_CHECK
     std::cout << "\n  Converted polynomial:" << pol;
 #endif
@@ -1437,10 +1441,10 @@ const
   std::cout << *this << std::endl;
 #endif
   
-  // Process entries in _SetMon
+  // Process entries in _SetMon, as polynomials in the basis of the quadratic forms
   std::map< t_SMon, t_SPoly, lt_SMon<COMP> > mmon; 
   for( auto const& mon : _SetMon ){
-    mmon[mon] = std::make_pair( mon, 1e0 );
+    mmon[mon] = t_SPoly( std::make_pair( mon, 1e0 ), options.BASIS );
 #ifdef CANON__SQUAD_DEBUG_CHECK
     std::cout << mmon[mon];
 #endif
@@ -1450,9 +1454,8 @@ const
   auto itmat = _MatFct.begin();
   std::advance( itmat, _MatFct.size()-nSPol );
   for( unsigned i=0; nSPol && itmat != _MatFct.end(); ++itmat, ++i ){
-    _set_basis( BASIS );
-    t_SPoly spe( (pSPol[i].*mapmon)() ); spe.convert( options.BASIS );
-    _set_basis( options.BASIS );
+    // The polynomial in the basis it is given in, converted to that of the quadratic forms
+    t_SPoly spe( (pSPol[i].*mapmon)(), _basis( pSPol[i], BASIS ) ); spe.convert( options.BASIS );
     for( auto const& [ijmon,coef] : *itmat )
       spe -= coef * mmon[*ijmon.first] * mmon[*ijmon.second];
 #ifdef CANON__SQUAD_DEBUG_CHECK
@@ -1790,12 +1793,13 @@ template <typename POL>
 inline void
 SQuad<KEY,COMP>::_split
 ( unsigned const nSPol, POL const* pSPol, map_SPoly const& (POL::*mapmon)() const,
-  std::vector<t_SPoly>& vSplit, std::vector< std::pair<unsigned,t_SMon> >* ParSplit,
+  int const BASIS, std::vector<t_SPoly>& vSplit, std::vector< std::pair<unsigned,t_SMon> >* ParSplit,
   unsigned const pos )
 const
 {
   for( unsigned i=0; i<nSPol; ++i ){
-    // terms of the polynomial by parameter monomial
+    // terms of the polynomial by parameter monomial, in the basis of the polynomial
+    t_SPoly const empty( typename t_SPoly::t_poly(), _basis( pSPol[i], BASIS ) );
     std::map< t_SMon, t_SPoly, lt_SMon<COMP> > split;
     for( auto const& [mon,coef] : (pSPol[i].*mapmon)() ){
       t_SMon parmon, varmon;
@@ -1804,9 +1808,9 @@ const
         part.expr[var] = ord;
         part.tord += ord;
       }
-      split[parmon] += std::make_pair( varmon, coef );
+      split.try_emplace( parmon, empty ).first->second += std::make_pair( varmon, coef );
     }
-    if( split.empty() ) split[t_SMon()];
+    if( split.empty() ) split.try_emplace( t_SMon(), empty );
     for( auto const& [parmon,pol] : split ){
       vSplit.push_back( pol );
       if( ParSplit ) ParSplit->push_back( std::make_pair( pos+i, parmon ) );
@@ -1819,9 +1823,8 @@ template <typename POL>
 inline double
 SQuad<KEY,COMP>::process
 ( unsigned const nSPol, POL const* pSPol, map_SPoly const& (POL::*mapmon)() const,
-  int const BASIS_, bool const CHK )
+  int const BASIS, bool const CHK )
 {
-  int const BASIS = ( BASIS_ < 0? options.BASIS: BASIS_ );
   unsigned const pos = nFct();
 
   // Without parameters: one quadratic form for each polynomial
@@ -1832,8 +1835,8 @@ SQuad<KEY,COMP>::process
 
   // With parameters: one quadratic form for each distinct parameter monomial of each polynomial
   std::vector<t_SPoly> vSplit;
-  _split( nSPol, pSPol, mapmon, vSplit, &_ParFct, pos );
-  return _process( vSplit.size(), vSplit.data(), &t_SPoly::mapmon, BASIS, CHK );
+  _split( nSPol, pSPol, mapmon, BASIS, vSplit, &_ParFct, pos );
+  return _process( vSplit.size(), vSplit.data(), &t_SPoly::mapmon, -1, CHK ); // each in its own basis
 }
 
 template <typename KEY, typename COMP>
@@ -1849,27 +1852,26 @@ SQuad<KEY,COMP>::_process
   _SetMon.insert( t_SMon() );
 
   // Build monomial multimap
-  _set_basis( BASIS );
   vecmap_SPoly vecSPol;
   for( unsigned i=0; i<nSPol; i++ ){
     // Add new quadratic form and define corresponding pointer pmat
     unsigned ndxmat = _MatFct.size();
     _MatFct.push_back( map_SQuad() );
 
-    // Make local copy and convert to desired basis
-    vecSPol[ndxmat] = (pSPol[i].*mapmon)(); vecSPol[ndxmat].convert( options.BASIS );
+    // Make local copy, in the basis the polynomial is given in, and convert to that of the quadratic forms
+    vecSPol[ndxmat] = t_SPoly( (pSPol[i].*mapmon)(), _basis( pSPol[i], BASIS ) ); vecSPol[ndxmat].convert( options.BASIS );
 
     // Insert all participating variables in monomial set
     _SetMon.insert( t_SMon() );
     for( auto var : vecSPol[ndxmat].setvar() )
       _SetMon.insert( t_SMon( var ) );
   }
-  _set_basis( options.BASIS );
 
   // Preprocess to search for bottleneck monomials.
   // Note: _get_bottleneck is not implemented for the Chebyshev basis.
+  // (it reads the monomials of the polynomials as they are given: in the basis of the first one)
   if( options.PREPROC && options.BASIS == Options::MONOM )
-    _preprocess( nSPol, pSPol, mapmon, BASIS );
+    _preprocess( nSPol, pSPol, mapmon, _basis( pSPol[0], BASIS ) );
 
   // Iterate through monomial terms
   for( ; !_empty( vecSPol ); ){

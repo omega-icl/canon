@@ -1252,6 +1252,7 @@ MINLPREF<T>::lift_polynomial_subexpressions
 
   _SLenv.set( _dag );
   _SLenv.options = options.SLIFT;
+  _SLenv.options.BASIS = t_ffpoly::Options::MONOM; // the reformulations work on polynomials in the monomial basis
   if( options.DISPLEVEL )
     os << "# LIFTING POLYNOMIAL SUBEXPRESSIONS" << std::endl;
 #ifdef CANON__MINLPREF_DEBUG_LIFT
@@ -1359,18 +1360,18 @@ MINLPREF<T>::_flatten_functions
   if( Fdone ) Fdone->clear();
   if( Fndx.empty() ) return false;
 
-  // Create vector of all semi-algebraic expressions
-  if( t_poly::options.BASIS != t_poly::Options::MONOM ) t_poly::options.BASIS = t_poly::Options::MONOM;
+  // Create vector of all semi-algebraic expressions: polynomials in the monomial basis, which the variables
+  // carry into the expansion whatever the default basis of the sparse polynomials (mc::SPoly::Options::BASIS)
   _SPXvar.resize( _nX );
   for( unsigned ix=0; ix<_nX; ix++ ){
     FFVar* pXvar = _dag->find_var( _Xvar[ix] );
-    _SPXvar[ix].var( pXvar ); // vector _Xvar may be resized!
+    _SPXvar[ix] = t_ffpoly( std::make_pair( t_ffmon( pXvar ), 1. ), t_ffpoly::Options::MONOM ); // vector _Xvar may be resized!
   }
   // The parameters are polynomial variables too: a function is expanded in the variables and the
   // parameters, and the parameters end up in the coefficients of its monomials in the variables
   std::vector<t_ffpoly> SPPvar( _nP );
   for( unsigned ip=0; ip<_nP; ip++ )
-    SPPvar[ip].var( _dag->find_var( _Pvar[ip] ) );
+    SPPvar[ip] = t_ffpoly( std::make_pair( t_ffmon( _dag->find_var( _Pvar[ip] ) ), 1. ), t_ffpoly::Options::MONOM );
   _SPFvar.resize( _nF );
   std::set<unsigned> Fpol = Fndx;
   try{
@@ -1473,7 +1474,7 @@ MINLPREF<T>::quadratize_polynomial_functions
     Pkey.insert( _parkey( ip ) );
   }
   unsigned ifun = 0;
-  std::vector<t_poly> SPol( Ftpol.size() );
+  std::vector<t_poly> SPol( Ftpol.size(), t_poly( typename t_poly::t_poly(), t_poly::Options::MONOM ) );
   for( unsigned const& i : Ftpol ){
     for( auto const& [FFmon,coef] : _SPFvar[i].mapmon() ){
       t_mon mon( FFmon.tord, FFmon.expr, FFmatch ); 
@@ -1687,11 +1688,11 @@ const
 {
   FFVar varpol( 0. );
 #ifdef CANON__MINLPREF_DEBUG_RED
-  std::cout << "inserting: " << pol.display( pol.mapmon(), pol.options.BASIS, pol.options.DISPLEN, true ) << std::endl;
+  std::cout << "inserting: " << pol.display( pol.mapmon(), pol.basis(), pol.options.DISPLEN, true ) << std::endl;
 #endif
   for( auto const& [mon,coef] : pol.mapmon() ){
     if( mon.tord ){
-      auto [pAux,pVar] = _insert_ffmon( mon, pol.options.BASIS, true );
+      auto [pAux,pVar] = _insert_ffmon( mon, pol.basis(), true );
       varpol += coef * (*pAux);
     }
     else

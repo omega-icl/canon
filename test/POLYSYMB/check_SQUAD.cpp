@@ -13,8 +13,10 @@
 //    of the quadratic forms are those obtained with numbers in place of the parameters; a
 //    polynomial is the sum of its quadratic forms multiplied by their parameter monomials
 //    (mc::SQuad::ParFct); without parameters there is one form per polynomial, as before
-// The polynomials are held in the monomial basis throughout: the basis of mc::SPoly is a static
-// option, shared by all the environments.
+//  - the basis of the polynomials: a sparse polynomial (mc::SPoly) carries its own basis, which is
+//    the one it is processed in unless another is given; the quadratic forms are in the basis of
+//    the environment, whatever the default basis of the sparse polynomials (a static option of
+//    mc::SPoly), which an environment neither reads nor writes
 // Returns 0 if all checks pass, 1 otherwise.
 #include <cmath>
 #include <iostream>
@@ -166,6 +168,59 @@ int main()
       bool single = SQP.SetPar().empty() && SQP.MatFct().size() == 4;
       for( unsigned k=0; single && k<4; ++k ) single = ( SQP.ParFct()[k].first == k && !SQP.ParFct()[k].second.tord );
       CHECK( single && mismatch( SQP, PN ) < 1e-10, "without parameters: one quadratic form per polynomial, at its position" );
+    }
+  }
+
+  // The basis of the polynomials
+  {
+    int const MONOM = t_SPoly::Options::MONOM, CHEB = t_SPoly::Options::CHEB;
+    // the polynomials of the test built with the Chebyshev basis as the default: the same functions
+    t_SPoly::options.BASIS = CHEB;
+    std::vector<t_SPoly> const PC = polynomials();
+    t_SPoly::options.BASIS = MONOM;
+    CHECK( P[0].basis() == MONOM && PC[0].basis() == CHEB, "polynomials built in the monomial and in the Chebyshev basis" );
+    // largest coefficient of the polynomials less their quadratic forms, the latter converted to the basis of the former
+    auto const mismatch = []( t_SQuad const& SQF, std::vector<t_SPoly> const& Pol ){
+      double diff = 0.;
+      for( unsigned i=0; i<Pol.size(); ++i ){
+        t_SPoly Q = SQF.poly( SQF.MatFct().at( i ) ); Q.convert( Pol[i].basis() );
+        t_SPoly const D = Q - Pol[i];
+        for( auto const& [mon,coef] : D.mapmon() ) diff = std::max( diff, std::fabs( coef ) );
+      }
+      return diff; };
+
+    for( int envbasis : { MONOM, CHEB } ) for( int dflt : { MONOM, CHEB } ){
+      std::string const tag = std::string( "environment in the " ) + ( envbasis == MONOM? "monomial": "Chebyshev" ) + " basis, default "
+                            + ( dflt == MONOM? "monomial": "Chebyshev" ) + ": ";
+      t_SPoly::options.BASIS = dflt;   // the default as another part of a program may have left it
+      for( auto const* pPol : { &P, &PC } ){
+        std::string const which = ( pPol == &P? "polynomials in the monomial basis": "polynomials in the Chebyshev basis" );
+        t_SQuad SQF; SQF.options.BASIS = envbasis;
+        double const err = SQF.process( pPol->size(), pPol->data(), &t_SPoly::mapmon, -1, true ); // in their own basis
+        bool basis = true;
+        for( auto const& quad : SQF.MatFct() ) basis = basis && SQF.poly( quad ).basis() == envbasis;
+        CHECK( err < 1e-10 && SQF.check( pPol->size(), pPol->data(), &t_SPoly::mapmon ) < 1e-10 && mismatch( SQF, *pPol ) < 1e-10 && basis,
+               tag << which << ", processed in their own basis: reproduced by the quadratic forms, which are in the basis of the environment" );
+        // the same with the basis given: the one of the polynomials
+        t_SQuad SQG; SQG.options.BASIS = envbasis;
+        SQG.process( pPol->size(), pPol->data(), &t_SPoly::mapmon, (*pPol)[0].basis() );
+        CHECK( SQG.SetMon() == SQF.SetMon() && SQG.MatFct().size() == SQF.MatFct().size(), tag << which << ": the same monomials with their basis given" );
+      }
+      CHECK( t_SPoly::options.BASIS == dflt, tag << "the default basis of the sparse polynomials is left as it was" );
+    }
+    t_SPoly::options.BASIS = MONOM;
+
+    // With parameters: the polynomials are split in their own basis
+    t_SPoly::options.BASIS = CHEB;
+    std::vector<t_SPoly> X( 6 ); for( unsigned i=0; i<6; ++i ) X[i].var( i );
+    std::vector<t_SPoly> const PPC( { X[4]*X[0]*X[1]*X[2] - 1. + 2.*sqr(X[0])*X[1], sqr(X[4])*X[5]*X[0]*sqr(X[1]) + X[5]*pow(X[0],3) - 3.*X[4]*X[0] } );
+    t_SPoly::options.BASIS = MONOM;
+    for( int envbasis : { MONOM, CHEB } ){
+      t_SQuad SQP; SQP.options.BASIS = envbasis;
+      SQP.set_parameter( { 4, 5 } );
+      double const err = SQP.process( PPC.size(), PPC.data(), &t_SPoly::mapmon, -1, true );
+      CHECK( err < 1e-10 && SQP.check( PPC.size(), PPC.data(), &t_SPoly::mapmon ) < 1e-10 && SQP.nFct() == 2,
+             "parameters, polynomials in the Chebyshev basis, environment in the " << ( envbasis == MONOM? "monomial": "Chebyshev" ) << " basis: reproduced by the quadratic forms" );
     }
   }
 

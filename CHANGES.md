@@ -76,6 +76,16 @@ gaps.
   MIP has bilinear constraints; another solver is refused with `Exceptions::MIPQUAD`); `SElim` and `SRed` take any.
   `SQuad`'s options are a member of each object, no longer static.  `SRed` searches products and divisions of the
   constraints by monomials in one graph, with the redundant products removed first.
+* **The basis of the sparse polynomials** (with MC++ 5.2, where an `mc::SPoly` carries its own basis): `SQuad`,
+  `SElimEnv`, `SRed` and `MINLPREF` neither read nor write the default basis `mc::SPoly::options.BASIS`, a static
+  shared by every environment and thread.  `SQuad` wrote it before each operation; `SElimEnv` and `MINLPREF` set it
+  to the monomial basis -- `MINLPREF` that of the polynomials in indexed variables, not that of the polynomials in DAG
+  variables it expands the model in.  `SQuad::process` and `check` take a sparse polynomial in its own basis when none
+  is given (`BASIS` negative, the default; `None` in Python) -- it was `options.BASIS` --, a polynomial of another type
+  (`SCVar`) in `options.BASIS` as before; the quadratic forms are in the basis of the environment.  The polynomials
+  of `SElimEnv` and `MINLPREF` and the reduction constraints of `SRed` are in the monomial basis whatever the default
+  is: with the Chebyshev basis as the default, `check_MINLPBND` failed 26 of its 752 checks (eliminations and
+  reformulations read in the wrong basis) and now prints what it prints with the monomial default.
 * **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
   equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
 

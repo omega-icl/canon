@@ -15,6 +15,8 @@
 //    inversions are switched off by ELIMMLIN and ELIMNLIN
 //  - options belong to the object
 //  - a MIP solver that is not compiled in is reported by an exception
+//  - the default basis of the sparse polynomials (a static option of mc::SPoly) is neither read
+//    nor written: the same eliminations with the Chebyshev basis as the default
 // Usage: check_SELIM [GUROBI|CPLEX|HIGHS]   (default: first MIP solver compiled in)
 // Returns 0 if all checks pass, 1 otherwise, 77 if no MIP solver is compiled in.
 #include <cstring>
@@ -223,6 +225,31 @@ int main( int argc, char** argv )
     SELIM SE( &DAG ); setopt( SE );
     SE.process( F ); SE.release_mip();
     CHECK( SE.VarElim().size() == 1, "x0 + x1 = 1 solved with " << MIP::name( solver ) << ", MIP solver released" );
+  }
+
+  std::cout << "\n=== DEFAULT BASIS OF THE SPARSE POLYNOMIALS" << std::endl;
+  // The elimination works on polynomials in the monomial basis, whatever the default basis of the sparse
+  // polynomials (a static option of mc::SPoly), which it neither reads nor writes
+  {
+    typedef mc::SLiftVar::t_poly t_poly;
+    t_poly::options.BASIS = t_poly::Options::CHEB;   // as another part of a program may have left it
+    single( "Chebyshev default: 3 x0 x2^2 / x1 - 2 x0 x1 - x0 - 1", 3, []( std::vector<FFVar>& X ){ return ( 3.*X[0]*sqr(X[2]) )/X[1] - 2.*X[0]*X[1] - X[0] - 1.; } );
+    single( "Chebyshev default: x0 x1^3 + x2^2 x1 - 3", 3, []( std::vector<FFVar>& X ){ return X[0]*pow(X[1],3) + sqr(X[2])*X[1] - 3.; } );
+    single( "Chebyshev default: (1+x0)/x1^2 + (2-x0)/x2 - 3", 3, []( std::vector<FFVar>& X ){ return (1.+X[0])/sqr(X[1]) + (2.-X[0])/X[2] - 3.; } );
+    single( "Chebyshev default: x0 (x0/(x1+cos(x1))) - 3", 2, []( std::vector<FFVar>& X ){ return X[0]*(X[0]/(X[1]+cos(X[1]))) - 3.; }, false );
+    // a system: x0 = x1^2 from the first constraint, x2 = x0 + 1 from the second
+    {
+      mc::FFGraph DAG;
+      std::vector<FFVar> X( 3 ), F( 2 );
+      for( auto& x : X ) x.set( &DAG );
+      F[0] = sqr( X[1] ) - X[0]; F[1] = X[2] - X[0] - 1.;
+      SELIM SE( &DAG ); setopt( SE ); SE.options.ELIMMLIN = true;
+      SE.process( F );
+      double const res = SE.VarElim().size() == 2? residual( DAG, SE, X ): 1.;
+      CHECK( SE.VarElim().size() == 2 && res < 1e-9, "Chebyshev default: x1^2 - x0 = 0, x2 - x0 - 1 = 0: two variables eliminated, residual " << res );
+    }
+    CHECK( t_poly::options.BASIS == t_poly::Options::CHEB, "the default basis of the sparse polynomials is left as it was" );
+    t_poly::options.BASIS = t_poly::Options::MONOM;
   }
 
   std::cout << "\n" << nok << " ok, " << nfail << " failed" << std::endl;

@@ -435,6 +435,11 @@ class SElimEnv
 
   using SLiftEnv::insert_dag;
 
+  //! @brief Zero polynomial in the monomial basis, that of the elimination
+  static t_poly _zero
+    ()
+    { return t_poly( typename t_poly::t_poly(), t_poly::Options::MONOM ); }
+
   friend std::ostream& operator<<
     ( std::ostream&, const SElimEnv& );
 
@@ -918,8 +923,10 @@ SElimEnv::process
   // No transcription in DAG if <a>add2dag</a> is false
   if( !add2dag ) return;
 
-  if( t_poly::options.BASIS != t_poly::Options::MONOM ) t_poly::options.BASIS = t_poly::Options::MONOM;
+  // The elimination works on polynomials in the monomial basis: that of the lifting, whatever the default
+  // basis of the sparse polynomials (mc::SPoly::Options::BASIS)
   t_lift::options = options.SLIFT;
+  t_lift::options.BASIS = t_poly::Options::MONOM;
 
   for( auto& [pvarel, pctr, paux] : _VarElim ){
     t_lift::process( 1, pctr, false );
@@ -953,7 +960,7 @@ SElimEnv::process
         t_mon monvarel( pvarel );
 	std::vector<t_mon> vmondep; vmondep.reserve( sdep.size() );
 	for( auto pdep : sdep ) vmondep.push_back( t_mon( pdep ) );
-        t_poly polyindep;
+        t_poly polyindep = _zero();
         FFVar funcdep, funcindep;
         for( auto const& [mon,coef] : numer.mapmon() ){
           // Dependent participating in monomial, if any
@@ -961,7 +968,7 @@ SElimEnv::process
           auto itmon = vmondep.cbegin();
           for( ; itdep != sdep.cend() && !itmon->subseteq( mon ); ++itdep, ++itmon ){}
           if( itdep == sdep.cend() ){
-            funcindep -= insert_dag( mon, false, true ) * coef;
+            funcindep -= insert_dag( mon, t_poly::Options::MONOM, false, true ) * coef;
             continue;
           }
 
@@ -970,7 +977,7 @@ SElimEnv::process
           t_mon const moncof = mon - *itmon;
           for( auto const& mondep : vmondep )
             if( mondep.subseteq( moncof ) ) throw Exceptions( Exceptions::INVERT );
-          FFVar const cof = insert_dag( moncof, false, true ) * coef;
+          FFVar const cof = insert_dag( moncof, t_poly::Options::MONOM, false, true ) * coef;
 
           // Eliminated variable directly participates in monomial
           if( (*itdep)->id() == pvarel->id() ){
@@ -994,7 +1001,7 @@ SElimEnv::process
             if( sdepnum.size() != 1 || (*sdepnum.cbegin())->id() != pvarel->id() )
               throw Exceptions( Exceptions::INVERT );
             // Split numerator into dependent and independent parts
-            t_poly polydep, polyindep;
+            t_poly polydep = _zero(), polyindep = _zero();
             for( auto const& [monaux,coefaux] : SPVar.at(0)->numer().mapmon() ){
               if( !monvarel.subseteq( monaux ) ){
                 polyindep += std::make_pair( monaux, coefaux );
@@ -1026,7 +1033,7 @@ SElimEnv::process
       FFVar const* pdep = *sdep.cbegin();
       t_mon mondep( pdep );
       unsigned orddep = 0;
-      t_poly polydep, polyindep;
+      t_poly polydep = _zero(), polyindep = _zero();
       for( auto const& [mon,coef] : numer.mapmon() ){
         // Detect if variable has order >1 in monomial
         t_mon mondepord;
@@ -1248,7 +1255,7 @@ SElimEnv::_insert_expr
 
     // Split numerator between reduced and non-reduced parts first
     auto const& [mondep,coefdep] = *polydep.mapmon().cbegin();
-    t_poly polyindepred, polyindepnred;
+    t_poly polyindepred = _zero(), polyindepnred = _zero();
     for( auto const& [mon,coef] : polyindep.mapmon() ){
       if( mondep.subseteq( mon ) )
         polyindepred += std::make_pair( mon-mondep, coef/coefdep );

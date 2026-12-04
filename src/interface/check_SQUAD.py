@@ -144,6 +144,20 @@ def test( QUAD, POLY, kind ):
   POLY.options.BASIS = POLY.options.MONOM
   check( err < 1e-10 and len( SC.MatFct ) == 2, "Chebyshev basis: quadratic forms reproduce the polynomials (%.1e)" % err )
 
+  # A polynomial is processed in its own basis unless one is given: those built in the monomial basis by an
+  # environment in the Chebyshev basis, and the other way round -- with the other basis as the default by then
+  for pol, env, name in ( ( P, "CHEB", "monomial" ), ( PC, "MONOM", "Chebyshev" ) ):
+    POLY.options.BASIS = getattr( POLY.options, env )
+    SB = QUAD(); setopt( SB, 0 ); SB.options.BASIS = getattr( SB.options, env )
+    err = SB.process( pol, CHECK=True )
+    forms = [ SB.poly( f ) for f in SB.MatFct ]
+    inenv = all( q.basis == int( SB.options.BASIS ) for q in forms )
+    diff = max( size( q.convert( p.basis ) - p ) for q, p in zip( forms, pol ) )
+    check( err < 1e-10 and SB.check( pol ) < 1e-10 and inenv and diff < 1e-10,
+           "polynomials built in the %s basis, environment in the other: forms in the basis of the environment, which reproduce the polynomials (%.1e)" % ( name, diff ) )
+    check( POLY.options.BASIS == getattr( POLY.options, env ), "... and the default basis of the polynomials is left as it was" )
+  POLY.options.BASIS = POLY.options.MONOM
+
   # Parameters: variables treated like coefficients
   def polpar( p, q ):
     x, y, z = X[:3]

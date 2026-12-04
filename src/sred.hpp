@@ -478,6 +478,11 @@ protected:
   //! @brief right-hand side vector for constraint reduction
   std::vector< t_SPoly > _rhs;
 
+  //! @brief Zero polynomial in the monomial basis, that of the products of monomials taken here -- whatever the default basis of the sparse polynomials (mc::SPoly::Options::BASIS)
+  static t_SPoly _zero
+    ()
+    { return t_SPoly( typename t_SPoly::t_poly(), t_SPoly::Options::MONOM ); }
+
   //! @brief Reduction polynomial constraints
   std::vector< t_SPoly > _RedCtr;
 
@@ -953,7 +958,7 @@ SRed<KEY,COMP>::search_reductions
   for( auto const& [ctr,monop] : _SelMul ){
     rowctr.push_back( ctr );
     roword.push_back( monop->tord );
-    _rhs.push_back( 0. );
+    _rhs.push_back( _zero() );
     _coef.push_back( std::map<t_SMonExt const*,double,lt_pSMonExt<COMP>>() );
     for( auto const& [mon,coef] : (pSPol[ctr].*mapmon)() ){
       if( coef == 0. ) continue;
@@ -971,7 +976,7 @@ SRed<KEY,COMP>::search_reductions
   for( auto const& [ctr,monop] : _SelDiv ){
     rowctr.push_back( ctr );
     roword.push_back( monop->tord );
-    _rhs.push_back( 0. );
+    _rhs.push_back( _zero() );
     _coef.push_back( std::map<t_SMonExt const*,double,lt_pSMonExt<COMP>>() );
     for( auto const& [mon,coef] : (pSPol[ctr].*mapmon)() ){
       if( coef == 0. ) continue;
@@ -1129,7 +1134,7 @@ SRed<KEY,COMP>::search_reductions
     v /= cmax;
     if( !append_if_independent( v ) ) continue;
 
-    t_SPoly red( 0. );
+    t_SPoly red( _zero() );
     for( auto const& [mon,col] : colmon )
       if( std::fabs( v(col) ) > tol ) red += std::make_pair( mon, v(col) );
     red.clean( 0. );
