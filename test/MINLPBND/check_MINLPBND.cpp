@@ -776,6 +776,31 @@ int main( int argc, char** argv )
     CHECK( !feas, "integer domain [ceil(2.2),floor(2.8)] detected empty" );
   }
 
+  // Multilinear terms of the Chebyshev models in four and five variables, at an order that keeps
+  // them: their envelopes over the scaled variables are those of the product operation of the
+  // polyhedral image, whose cuts were not valid for an even number of factors from four on. The
+  // minimum of -x0*x1*x2*x3 on [-1,1]^4 with x0+x1+x2+x3 >= 3.6 is -1 at (1,1,1,1), where the cuts
+  // left -0.896 at best; likewise with five variables and the minimum at the same vertex
+  {
+    typedef mc::MINLPBND<I>::Options OPT;
+    std::cout << "\n=== Multilinear terms of the Chebyshev models" << std::endl;
+    for( unsigned n : { 4u, 5u } )
+      for( auto const& meth : { std::set<OPT::RELAX>{ OPT::SCDRL }, std::set<OPT::RELAX>{ OPT::DRL, OPT::SCDRL },
+                                std::set<OPT::RELAX>{ OPT::SCQ } } ){
+        mc::FFGraph DAG; TB B; setopt( B );
+        std::vector<mc::FFVar> X(n); for( auto& x: X ) x.set( &DAG );
+        B.set_dag( &DAG ); B.set_var( n, X.data(), -1, 1 );
+        mc::FFVar prod = X[0], sum = X[0];
+        for( unsigned i=1; i<n; i++ ){ prod *= X[i]; sum += X[i]; }
+        B.set_obj( mc::BASE_OPT::MIN, -prod );
+        B.add_ctr( mc::BASE_OPT::GE, sum - ( n - 0.4 ) );
+        B.options.RELAXMETH = meth; B.options.SCMODPROP = n;
+        B.setup();
+        std::string const tag = std::to_string( n ) + " variables, " + ( meth.count( OPT::SCQ )? "SCQ": meth.size() > 1? "DRL+SCDRL": "SCDRL" );
+        relax( B, tag, -1. );
+      }
+  }
+
   std::cout << "\n" << nok << " ok, " << nfail << " failed" << std::endl;
   return nfail? 1: 0;
 }

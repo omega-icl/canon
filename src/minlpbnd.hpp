@@ -106,6 +106,7 @@ Other options can be modified to tailor the relaxations, tune the MIP solver, se
 
 #include "polimage.hpp"
 #include "scmodel.hpp"
+#include "spolybnd.hpp"
 
 //#undef CANON__MINLPBND_DEBUG
 //#define CANON__MINLPBND_DEBUG_LIFT
@@ -139,6 +140,9 @@ class MINLPBND
 
   typedef SQuad< unsigned, std::less<unsigned> > t_quad;
   typedef lt_SQuad< std::less<unsigned> > lt_quad;
+
+  // Relaxations of polynomials in a polyhedral image, shared with MC++
+  typedef SPolyBnd< T, unsigned, std::less<unsigned> > t_bnd;
 
   typedef SLiftEnv t_lift;
   typedef SElimEnv t_elim;
@@ -692,30 +696,10 @@ private:
   FFVar const& _get_mon
     ( t_mon const& mon, int const BASIS, bool const DAGINSERT );
 
-  //! @brief Get range for quadratic terms from <a>mat</a>
-  T _get_range
-    ( t_quad::map_SQuad const& mat );
-
-  //! @brief Get range for linear combination of monomials <a>eigterm</a>
-  T _get_range
-    ( t_quad::map_SPoly const& eigterm );
-
-  //! @brief Append cuts for DC factorization in polyhedral image
-  PolVar<T> _append_cuts_dcdec
-    ( t_quad::map_SPoly const& eigterm );
-
-  //! @brief Append cuts for monomial product in polyhedral image
-  PolVar<T> _append_cuts_monprod
-    ( t_quad::key_SQuad const& ijmon );
-
-  //! @brief Append quadratic terms from <a>mat</a> to cuts
-  void _add_to_cuts
-    ( t_quad::map_SQuad const& mat, PolCut<T>* cut1=nullptr, PolCut<T>* cut2=nullptr );
-
-  //! @brief Append quadratic terms from <a>mat</a> to cuts with or without DC factorization
-  void _add_to_cuts
-    ( t_quad const& SQenv, t_quad::map_SQuad const& mat, PolCut<T>* cut1=nullptr,
-      PolCut<T>* cut2=nullptr );
+  //! @brief Options of the cuts for quadratic forms in the monomials (mc::SPolyBnd), from those of the relaxation
+  typename t_bnd::QuadOptions _quadcuts_options
+    ( bool const DC )
+    const;
 
   //! @brief Function computing Hausdorff distance between intervals
   template <typename U> static double _dH
@@ -2089,13 +2073,9 @@ inline void
 MINLPBND<T>::_set_cuts_SCDRL
 ( std::set<unsigned> const& ndxF )
 {
-  // Add Chebyshev-derived cuts for selected expressions
-  for( unsigned j : ndxF ){
-    T Rj = _SCMFvar[j].R();
-    double aj0 = _SCMFvar[j].constant( true ); // get constant coefficient and remove it from model
-    _POLenv.add_cut( nullptr, PolCut<T>::GE, -Op<T>::u(Rj)-aj0, _POLXmon, _SCMFvar[j].coefmon(), _POLFvar[j],  -1. );
-    _POLenv.add_cut( nullptr, PolCut<T>::LE, -Op<T>::l(Rj)-aj0, _POLXmon, _SCMFvar[j].coefmon(), _POLFvar[j],  -1. );
-  }
+  // Add Chebyshev-derived cuts for selected expressions: linear in the monomials, within the remainder
+  for( unsigned j : ndxF )
+    t_bnd::add_monomial_cuts( &_POLenv, nullptr, _POLFvar[j], _SCMFvar[j].R(), _SCMFvar[j].coefmon(), _POLXmon );
 
 #ifdef CANON__MINLPBND_DEBUG_SCDRL
   std::cout << _POLenv;
@@ -2301,6 +2281,7 @@ MINLPBND<T>::_set_cuts_SQ
   auto const& ParFct = SQenv.ParFct();
   unsigned const nquad = SQenv.MatFct().size();
   t_quad::map_SQuad matpar;
+  auto const qopt = _quadcuts_options( options.DCQUADCUTS );
   for( unsigned iquad=0; iquad<nquad; ){
     if( itF == ndxF.cend() )
       throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
@@ -2315,20 +2296,9 @@ MINLPBND<T>::_set_cuts_SQ
       }
     }
     auto const& mat = ( single? SQenv.MatFct()[iquad0]: matpar );
-    PolCut<T> *cutF1 = nullptr, *cutF2 = nullptr;
-    if( !chkrem || Op<T>::diam(_SCMFvar[*itF].R()) == 0. ){
-      cutF1 = *_POLenv.add_cut( nullptr, PolCut<T>::EQ, 0., _POLFvar[*itF], -1. );
-    }
-    else{
-      cutF1 = *_POLenv.add_cut( nullptr, PolCut<T>::LE, -Op<T>::l(_SCMFvar[*itF].R()), _POLFvar[*itF], -1. );
-      cutF2 = *_POLenv.add_cut( nullptr, PolCut<T>::GE, -Op<T>::u(_SCMFvar[*itF].R()), _POLFvar[*itF], -1. );
-    }
-    // Separate quadratic term
-    _add_to_cuts( SQenv, mat, cutF1, cutF2 );
-#ifdef CANON__MINLPBND_DEBUG_SQ
-    std::cout << "Main cuts for function F[" << *itF << "]: " << *cutF1 << std::endl;
-    if( cutF2 )  std::cout << "                             " << *cutF2 << std::endl;
-#endif
+    // Cuts of the function within the remainder of its quadratic form, with separate quadratic terms
+    t_bnd::add_quadratic_cuts( &_POLenv, nullptr, _POLFvar[*itF], chkrem? _SCMFvar[*itF].R(): T(0.), mat,
+                               _POLXmon, _POLXprodmon, qopt );
     ++itF;
   }
 
@@ -2337,11 +2307,9 @@ MINLPBND<T>::_set_cuts_SQ
   unsigned ired = 0;
 #endif
   for( auto const& mat : SQenv.MatRed() ){
-    PolCut<T> *cutR = *_POLenv.add_cut( nullptr, PolCut<T>::EQ, 0. );
-    //_add_to_cuts( mat, cutR );
-    _add_to_cuts( SQenv, mat, cutR );
+    t_bnd::add_quadratic_cuts( &_POLenv, nullptr, PolCut<T>::EQ, mat, _POLXmon, _POLXprodmon, qopt );
 #ifdef CANON__MINLPBND_DEBUG_SQ
-    std::cout << "Reduction cuts #" << ++ired << ": " << *cutR << std::endl;
+    std::cout << "Reduction cuts #" << ++ired << std::endl;
 #endif
   }
 
@@ -2351,11 +2319,11 @@ MINLPBND<T>::_set_cuts_SQ
     unsigned ipsd = 0;
 #endif
     SQenv.tighten( options.PSDQUADCUTS>1? true: false );
+    auto const qoptpsd = _quadcuts_options( false );
     for( auto const& mat : SQenv.MatPSD() ){
-      PolCut<T> *cutP = *_POLenv.add_cut( nullptr, PolCut<T>::GE, 0. );
-      _add_to_cuts( mat, cutP );
+      t_bnd::add_quadratic_cuts( &_POLenv, nullptr, PolCut<T>::GE, mat, _POLXmon, _POLXprodmon, qoptpsd );
 #ifdef CANON__MINLPBND_DEBUG_SQ
-      std::cout << "PSD cuts #" << ++ipsd << ": " << *cutP << std::endl;
+      std::cout << "PSD cuts #" << ++ipsd << std::endl;
 #endif
     }
   }
@@ -2417,24 +2385,18 @@ MINLPBND<T>::_get_mon
     return *pXmon;
   }
 
-  _Xaux.resize( mon.expr.size() );
-  unsigned nvar = 0;
+  // Product of the basis functions of the first-order monomials in the variables, which are set beforehand
+  // (see _set_mon_DRL): a chain of bilinear terms in the monomial basis, a multilinear term in the
+  // Chebyshev basis, whose envelopes need the ranges centred at zero that the Chebyshev polynomials have
+  std::map< unsigned, FFVar > Xvar1;
   for( auto const& [ivar,ord] : mon.expr ){
-    // The first-order monomials in the variables are set beforehand, see _set_mon_DRL
     auto const itvar = _pXmon->find( t_mon(ivar) );
     if( itvar == _pXmon->end() )
       throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
-    FFVar const& var = itvar->second;
-    switch( BASIS ){
-      case t_poly::Options::MONOM: _Xaux[nvar++] = pow( var, (int)ord ); break;
-      case t_poly::Options::CHEB:  _Xaux[nvar++] = cheb(var, ord );      break;
-    }
+    Xvar1.emplace( ivar, itvar->second );
   }
-  FFVar Xmon;
-  switch( BASIS ){
-    case t_poly::Options::MONOM: Xmon = FFBase::prod( nvar, _Xaux.data() );    break;
-    case t_poly::Options::CHEB:  Xmon = Op<FFVar>::prod( nvar, _Xaux.data() ); break;
-  }
+  FFVar Xmon = t_bnd::monomial( mon, BASIS, Xvar1, false,
+                                BASIS == t_poly::Options::CHEB? t_bnd::Options::MULTILINEAR: t_bnd::Options::BILINEAR );
 #ifdef CANON__MINLPBND_DEBUG_MONDRL
   std::cout << "Subgraph of monomial " << mon.display(BASIS) << std::endl;
   _dag->output( _dag->subgraph( 1, &Xmon ) );
@@ -2446,215 +2408,17 @@ MINLPBND<T>::_get_mon
 }
 
 template <typename T>
-inline void
-MINLPBND<T>::_add_to_cuts
-( t_quad const& SQenv, t_quad::map_SQuad const& mat, PolCut<T>* cut1, PolCut<T>* cut2 )
+inline typename MINLPBND<T>::t_bnd::QuadOptions
+MINLPBND<T>::_quadcuts_options
+( bool const DC )
+const
 {
-  // DC decomposition not required
-    if( !options.DCQUADCUTS )
-      return _add_to_cuts( mat, cut1, cut2 );
-
-  // DC decomposition required
-  for( auto const& matsep : SQenv.separate( mat ) ){
-  
-    // Append monomial if single term
-    if( matsep.size() == 1 ){
-      _add_to_cuts( matsep, cut1, cut2 );
-      continue;
-    }
-
-    // Eigenvalue decomposition: matsep = sum of eigval * eigterm^2; no DC cut if it fails
-    auto const eigdec = SQenv.factorize( matsep );
-    if( eigdec.empty() ){
-      _add_to_cuts( matsep, cut1, cut2 );
-      continue;
-    }
-
-    // An eigen-term whose eigenvalue is negligible against the largest one in magnitude is not
-    // given a variable and cuts: its range goes into the right-hand side of the DC cut
-    double const eigtol = options.DCQUADTOL * std::max( std::fabs( eigdec.cbegin()->first ),
-                                                         std::fabs( eigdec.crbegin()->first ) );
-
-    // No DC cut either if a retained eigen-term varies over a range much wider than the form:
-    // the decomposition then cancels out wide terms, and its cuts would hardly be tighter than
-    // the bounds of the form while making the relaxation badly scaled
-    T const rangesep = _get_range( matsep );
-    double const maxwidth = options.DCQUADMAXRATIO * Op<T>::diam( rangesep );
-    bool wide = false;
-    for( auto const& [eigval,eigterm] : eigdec ){
-      if( std::fabs( eigval ) < eigtol ) continue;
-      if( std::fabs( eigval ) * Op<T>::diam( Op<T>::sqr( _get_range( eigterm ) ) ) <= maxwidth ) continue;
-      wide = true; // also if a width is not a number
-      break;
-    }
-    if( wide ){
-      _add_to_cuts( matsep, cut1, cut2 );
-      continue;
-    }
-
-    // Introduce auxiliary variable in cuts and new auxiliary cut
-    PolVar<T> POLsep( &_POLenv, rangesep, true );
-    if( cut1 ) cut1->append( POLsep, 1. );
-    if( cut2 ) cut2->append( POLsep, 1. );
-    PolCut<T> *cutR = *_POLenv.add_cut( nullptr, PolCut<T>::EQ, 0., POLsep, -1. );
-    _add_to_cuts( matsep, cutR );
-    T rangeneg( 0. );
-    for( auto const& [eigval,eigterm] : eigdec )
-      if( eigval != 0. && std::fabs( eigval ) < eigtol )
-        rangeneg += eigval * Op<T>::sqr( _get_range( eigterm ) );
-    double const negL = Op<T>::l( rangeneg ), negU = Op<T>::u( rangeneg );
-
-    // Introduce auxiliary cuts for DC factorization: POLsep = sum of retained terms + neglected
-    // terms, an equality if nothing is neglected and otherwise the sides with a finite bound
-    PolCut<T> *cutDC1 = nullptr, *cutDC2 = nullptr;
-    if( negL == 0. && negU == 0. )
-      cutDC1 = *_POLenv.add_cut( nullptr, PolCut<T>::EQ, 0., POLsep, -1. );
-    else{
-      if( negU <  BASE_OPT::INF )
-        cutDC1 = *_POLenv.add_cut( nullptr, PolCut<T>::GE, -negU, POLsep, -1. );
-      if( negL > -BASE_OPT::INF )
-        cutDC2 = *_POLenv.add_cut( nullptr, PolCut<T>::LE, -negL, POLsep, -1. );
-    }
-    if( !cutDC1 && !cutDC2 ) continue;
-
-    for( auto const& [eigval,eigterm] : eigdec ){
-      if( std::fabs( eigval ) < eigtol ) continue;
-      auto const& POLEVSQ = _append_cuts_dcdec( eigterm );
-      if( cutDC1 ) cutDC1->append( POLEVSQ, eigval );
-      if( cutDC2 ) cutDC2->append( POLEVSQ, eigval );
-    }
-  }
-}
-
-template <typename T>
-inline void
-MINLPBND<T>::_add_to_cuts
-( t_quad::map_SQuad const& mat, PolCut<T>* cut1, PolCut<T>* cut2 )
-{
-  for( auto const& [ijmon,coef] : mat ){
-    // Constant term
-    if( !ijmon.first->tord && !ijmon.second->tord ){
-      if( cut1 ) cut1->rhs() -= coef;
-      if( cut2 ) cut2->rhs() -= coef;
-    }
-    // Linear term
-    else if( !ijmon.first->tord ){
-      if( cut1 ) cut1->append( _POLXmon[*ijmon.second], coef );
-      if( cut2 ) cut2->append( _POLXmon[*ijmon.second], coef );
-    }
-    else if( !ijmon.second->tord ){
-      if( cut1 ) cut1->append( _POLXmon[*ijmon.first], coef );
-      if( cut2 ) cut2->append( _POLXmon[*ijmon.first], coef );
-    }
-    // Quadratic term
-    else if( options.POLIMG.AGGREG_LQ && options.POLIMG.ALLOW_QUAD ){
-      if( cut1 ) cut1->append( _POLXmon[*ijmon.first], _POLXmon[*ijmon.second], coef );
-      if( cut2 ) cut2->append( _POLXmon[*ijmon.first], _POLXmon[*ijmon.second], coef );
-    }
-    else{
-      auto POLprod = _append_cuts_monprod( ijmon );
-      if( cut1 ) cut1->append( POLprod, coef );
-      if( cut2 ) cut2->append( POLprod, coef );
-    }
-  }
-}
-
-template <typename T>
-inline T
-MINLPBND<T>::_get_range
-( t_quad::map_SQuad const& mat )
-{
-  T range = 0.;
-  for( auto const& [ijmon,coef] : mat ){
-    // Constant term
-    if( !ijmon.first->tord && !ijmon.second->tord )
-      range += coef;
-    // Linear term
-    else if( !ijmon.first->tord )
-      range += _POLXmon[*ijmon.second].range() * coef;
-    else if( !ijmon.second->tord )
-      range += _POLXmon[*ijmon.first].range() * coef;
-    // Quadratic term
-    else
-      range += _POLXmon[*ijmon.first].range() * _POLXmon[*ijmon.second].range() * coef;
-  }
-  return range;
-}
-
-template <typename T>
-inline T
-MINLPBND<T>::_get_range
-( t_quad::map_SPoly const& eigterm )
-{
-  T range = 0.;
-  for( auto const& [mon,coef] : eigterm ){
-    if( !mon.tord ) range += coef;
-    else            range += _POLXmon[mon].range() * coef;
-  }
-  return range;
-}
-
-template <typename T>
-inline PolVar<T>
-MINLPBND<T>::_append_cuts_dcdec
-( t_quad::map_SPoly const& eigterm )
-{
-  // New auxiliary variable and cut for linear combition of monomials
-  PolCut<T> *cutEV = *_POLenv.add_cut( nullptr, PolCut<T>::EQ, 0. );
-  T rangeEV = 0.;
-  for( auto const& [mon,coef] : eigterm ){
-    if( !mon.tord ){
-      rangeEV += coef;
-      cutEV->rhs() -= coef;
-      continue;
-    }
-    auto const& POLmon = _POLXmon[mon];
-    rangeEV += POLmon.range() * coef;
-    cutEV->append( POLmon, coef );
-  }
-  PolVar<T> POLEV( &_POLenv, rangeEV, true );
-  cutEV->append( POLEV, -1. );
-
-  // New auxiliary variable and cut for square term
-  PolVar<T> POLEVSQ( &_POLenv, Op<T>::sqr(rangeEV), true );
-  _POLenv.append_cuts_SQR( POLEVSQ, POLEV );
-  return POLEVSQ;
-}
-
-template <typename T>
-inline PolVar<T>
-MINLPBND<T>::_append_cuts_monprod
-( t_quad::key_SQuad const& ijmon )
-{
-  // Seach for pair ijmon in _POLXprodmon
-  auto itijmon = _POLXprodmon.find( ijmon );
-
-  // Append the pair if non-existent
-  if( itijmon == _POLXprodmon.end() ){
-    if( ijmon.first == ijmon.second ){
-      auto const& Xmon1 = _POLXmon[*ijmon.first];
-      PolVar<T> POLprod( &_POLenv, Op<T>::sqr( Xmon1.range() ), true );
-      _POLenv.append_cuts_SQR( POLprod, Xmon1 );
-      itijmon = ( _POLXprodmon.insert( std::make_pair( ijmon, POLprod ) ) ).first;
-#if defined( CANON__MINLPBND_DEBUG_SQ ) || defined( CANON__MINLPBND_DEBUG_SCQ )
-      //std::cout << POLprod << std::endl;
-      std::cout << "Auxiliary variable " << itijmon->second << ": " << Xmon1 << "^2" << std::endl;
-#endif
-    }
-    else{
-      auto const& Xmon1 = _POLXmon[*ijmon.first];
-      auto const& Xmon2 = _POLXmon[*ijmon.second];
-      PolVar<T> POLprod( &_POLenv, Xmon1.range() * Xmon2.range(), true );
-      _POLenv.append_cuts_TIMES( POLprod, Xmon1, Xmon2 );
-      itijmon = ( _POLXprodmon.insert( std::make_pair( ijmon, POLprod ) ) ).first;
-#if defined( CANON__MINLPBND_DEBUG_SQ ) || defined( CANON__MINLPBND_DEBUG_SCQ )
-      //std::cout << POLprod << std::endl;
-      std::cout << "Auxiliary variable " << itijmon->second << ": " << Xmon1 << "·" << Xmon2 << std::endl;
-#endif
-    }
-  }
-
-  return itijmon->second;
+  typename t_bnd::QuadOptions qopt;
+  qopt.DCCUTS     = DC;
+  qopt.DCTOL      = options.DCQUADTOL;
+  qopt.DCMAXRATIO = options.DCQUADMAXRATIO;
+  qopt.INF        = BASE_OPT::INF;
+  return qopt;
 }
 
 template <typename T>

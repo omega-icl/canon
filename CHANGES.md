@@ -86,6 +86,16 @@ gaps.
   of `SElimEnv` and `MINLPREF` and the reduction constraints of `SRed` are in the monomial basis whatever the default
   is: with the Chebyshev basis as the default, `check_MINLPBND` failed 26 of its 752 checks (eliminations and
   reformulations read in the wrong basis) and now prints what it prints with the monomial default.
+* **Relaxations of polynomials shared with MC++** (with MC++ 5.2, `mc::SPolyBnd`): the cuts of `MINLPBND` for the
+  polynomial part of the Chebyshev models and for the quadratic forms of `SQuad` are those of
+  `mc::SPolyBnd` -- `monomial` for the expression of a monomial in the DAG (a chain of bilinear terms in the monomial
+  basis, a multilinear term in the Chebyshev basis, as before), `add_monomial_cuts` for SCDRL, `add_quadratic_cuts`
+  for SCQ and DRLQ, with the products as quadratic terms or auxiliary variables, the decomposition by eigenvalues
+  (`DCQUADCUTS`, `DCQUADTOL`, `DCQUADMAXRATIO`), the reduction equalities and the PSD cuts.  `MINLPBND` keeps the
+  quadratisation, the functions and their parameter monomials, the scaled variables and the options.
+  `SQuad::separate` and `SQuad::factorize` call `mc::SPolyBnd` with Armadillo.  The cuts of SCQ and DRLQ are
+  unchanged to the last bit; SCDRL writes one equality, as SCQ did, where the remainder of a model is zero, in
+  place of two inequalities.
 * **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
   equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
 
@@ -165,6 +175,11 @@ gaps.
   lifts; the lift could drop a constraint; an empty integer domain was not detected in constraint propagation; SCQ
   used the basis of SQUAD; DRLQ could attach the quadratic forms to the wrong functions; the refined cuts never
   reached the MIP (`nref > 0`).
+* **Multilinear terms of the Chebyshev models in four or more variables** (SCDRL and SCQ in the Chebyshev basis,
+  at a model order of four or more): their envelopes are those of the product operation of MC++'s polyhedral image,
+  whose cuts were not valid for an even number of factors from four on, and incomplete from five on (fixed in MC++
+  5.2).  The minimum of `-x0*x1*x2*x3` on [-1,1]^4 with `x0+x1+x2+x3 >= 3.6` is -1, and SCDRL at order 4 returned
+  -0.896 (`check_MINLPBND`, "Multilinear terms of the Chebyshev models").
 * **Default strategy of `MINLGO`: `FSBB`** (it was `NCVX`, which needs Gurobi): a solver constructed without a
   strategy, `Options()`, `options.reset()` without an argument in Python, and an option file without the key
   `STRATEGY` -- one of 4.1 included, read by the command-line solver -- now run a spatial branch-and-bound.

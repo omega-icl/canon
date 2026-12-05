@@ -545,6 +545,7 @@ Possible errors encountered during quadratization of a multivariate polynomial a
 #include "spoly.hpp"
 #ifdef MC__USE_ARMADILLO
  #include <armadillo>
+ #include "spolybnd.hpp"
 #else
  #include "mclapack.hpp"
 #endif
@@ -1238,6 +1239,10 @@ SQuad<KEY,COMP>::separate
 ( map_SQuad const& mat )
 const
 {
+#ifdef MC__USE_ARMADILLO
+  // The separable parts are those of the cuts for quadratic forms in MC++
+  return SPolyBnd<Interval,KEY,COMP>::separate( mat );
+#else
   std::list<map_SQuad> submat;
   for( auto itmat : mat ){
     key_SQuad ijmon = itmat.first;
@@ -1287,6 +1292,7 @@ const
   }
 #endif
   return submat;
+#endif
 }
 
 template <typename KEY, typename COMP>
@@ -1312,52 +1318,17 @@ SQuad<KEY,COMP>::factorize
 ( map_SQuad const& mat )
 const
 {
+#ifdef MC__USE_ARMADILLO
+  // The eigenvalue decomposition is that of the cuts for quadratic forms in MC++
+  std::multimap<double,map_SPoly> eigdec = SPolyBnd<Interval,KEY,COMP>::factorize( mat );
+
+#else
   std::multimap<double,map_SPoly> eigdec;
 
   // Populate sparse symmetric coefficient matrix
   std::map< t_SMon, unsigned, lt_SMon<COMP> > indexmap;
   unsigned index = 0;
-  
-#ifdef MC__USE_ARMADILLO
-  for( auto const& [ijmon,coef] : mat ){
-    auto itimon = indexmap.find( *ijmon.first );
-    if( itimon == indexmap.end() ){
-      itimon = indexmap.insert( std::make_pair( *ijmon.first, index++ ) ).first;
-    }
-    if( ijmon.first != ijmon.second ){
-      auto itjmon = indexmap.find( *ijmon.second );
-      if( itjmon == indexmap.end() )
-        itjmon = indexmap.insert( std::make_pair( *ijmon.second, index++ ) ).first;
-    }
-  }
 
-  arma::mat coefmat( indexmap.size(), indexmap.size(), arma::fill::zeros );
-  for( auto const& [ijmon,coef] : mat ){
-    auto itimon = indexmap.find( *ijmon.first );
-    auto itjmon = indexmap.find( *ijmon.second );
-#ifdef CANON__SQUAD_CHECK
-    assert( itimon != indexmap.end() && itjmon != indexmap.end() );
-#endif
-    if( itimon->second == itjmon->second )
-      coefmat( itimon->second, itjmon->second ) = coef;
-    else
-      coefmat( itimon->second, itjmon->second ) = coefmat( itjmon->second, itimon->second ) = 0.5 * coef;
-  }
-
-  // Perform eigenvalue decomposition
-  arma::vec eigval;
-  arma::mat eigvec;
-  if( !eig_sym( eigval, eigvec, coefmat ) ) return eigdec;
-
-  // Populate decomposition map
-  for( unsigned i=0; i<eigval.n_elem; ++i ){
-    map_SPoly eigterm;
-    for( auto const& [mon,index] : indexmap )
-      eigterm[mon] = eigvec( index, i );
-    eigdec.insert( std::make_pair( eigval( i ), eigterm ) );
-  }
-  
-#else
   CPPL::dssmatrix coefmat;
   for( auto const& [ijmon,coef] : mat ){
     auto itimon = indexmap.find( *ijmon.first );
