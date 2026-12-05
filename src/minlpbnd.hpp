@@ -2396,7 +2396,7 @@ MINLPBND<T>::_get_mon
     Xvar1.emplace( ivar, itvar->second );
   }
   FFVar Xmon = t_bnd::monomial( mon, BASIS, Xvar1, false,
-                                BASIS == t_poly::Options::CHEB? t_bnd::Options::MULTILINEAR: t_bnd::Options::BILINEAR );
+                                BASIS == t_poly::Options::CHEB? t_bnd::MULTILINEAR: t_bnd::BILINEAR );
 #ifdef CANON__MINLPBND_DEBUG_MONDRL
   std::cout << "Subgraph of monomial " << mon.display(BASIS) << std::endl;
   _dag->output( _dag->subgraph( 1, &Xmon ) );
