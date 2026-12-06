@@ -206,6 +206,13 @@ gaps.
   other settings of `BKPTVARS`, DRLQ gets breakpoints on the model variables that its monomials are in; SCDRL and
   SCQ get none, their monomials being in the scaled variables of the Chebyshev models.  The default route of `PWREF`
   (quadratisation in the DAG, DRL) is unchanged.
+* **A refinement with breakpoints can lower the bound; option to prevent it** (MC++ 5.2,
+  `PolImg::Options::SANDWICH_ADDBKPT`, key `MINLPBND.SANDWICHBKPT` of the option file of `MINLGO`, off by default):
+  the outer approximation of the convex side of a univariate term has at most `SANDWICH_MAXCUT` cuts, among which
+  those at the breakpoints take the place of others; the relaxation stays valid but need not tighten.  DRLQ on
+  `x^2*y^2 - x^2 - y^2 + (x^4+y^4)/2` went from -0.9375 to -1.0078 at its second refinement.  With the option the
+  cuts at the breakpoints are added, and the relaxation only tightens over a given box, for a few more cuts (252
+  for 240 after six refinements there).
 * **The relaxation at a point fixes the point with DRLQ, SCDRL and SCQ** (`MINLPBND::relax_eval`): it fixed the
   model variables whose cuts come from an operation of the DAG, and left free those that only take part in the
   cuts of the polynomial relaxations -- with these methods on their own it returned the bound of the relaxation over

@@ -776,6 +776,51 @@ int main( int argc, char** argv )
     }
   }
 
+  // Cuts at the breakpoints added to those of the outer approximation of the univariate terms
+  // (POLIMG.SANDWICH_ADDBKPT): the relaxation only tightens from a refinement to the next over
+  // the same box, whichever points the MIP solver returns. By default the cuts at the breakpoints
+  // take the place of others, and the bound of a refinement can be lower than the one before
+  if( only.empty() || only == "DRL" || only == "REFINEPOL" ){
+    std::cout << "\n=== REFINEMENT WITH THE CUTS AT BREAKPOINTS ADDED" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    double const fstar = -0.5;
+    auto sequence = [&]( OPT::RELAX const meth, bool const addbkpt, size_t& ncut ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      mc::FFVar x( &DAG ), y( &DAG );
+      B.set_dag( &DAG ); B.add_var( x, -1.5, 2 ); B.add_var( y, -2, 1.5 );
+      B.set_obj( mc::BASE_OPT::MIN, sqr(x)*sqr(y) - sqr(x) - sqr(y) + pow(x,4)/2. + pow(y,4)/2. );
+      B.options.RELAXMETH = { meth }; B.options.SCMODPROP = 4;
+      B.options.POLIMG.SANDWICH_ADDBKPT = addbkpt;
+      B.setup();
+      if( meth == OPT::DRLQ ){ B.propagate_bounds(); B.quadratize_polynomial_functions( false ); }
+      std::vector<double> lb;
+      int stat = B.relax_model();
+      lb.push_back( ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): -1e30 );
+      for( unsigned k=0; k<5; ++k ){
+        B.refine_polrelax();
+        stat = B.relax_model( nullptr, nullptr, nullptr, nullptr, 0, true, false );
+        lb.push_back( ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): 1e30 );
+      }
+      ncut = B.relax_size().second;
+      return lb;
+    };
+    CHECK( !OPT().POLIMG.SANDWICH_ADDBKPT, "POLIMG.SANDWICH_ADDBKPT is off by default" );
+    for( auto const& [name,meth] : std::vector<std::pair<std::string,OPT::RELAX>>{ { "DRL", OPT::DRL }, { "DRLQ", OPT::DRLQ }, { "SCQ", OPT::SCQ } } ){
+      size_t nc0, nc1;
+      auto const lb0 = sequence( meth, false, nc0 ), lb1 = sequence( meth, true, nc1 );
+      bool monotone = true, valid = true; double drop0 = 0.;
+      for( unsigned k=0; k<lb1.size(); ++k ){
+        valid = valid && lb1[k] <= fstar + 1e-5 && lb0[k] <= fstar + 1e-5;
+        if( k ) monotone = monotone && lb1[k] >= lb1[k-1] - 1e-3 * ( 1. + std::fabs( lb1[k-1] ) );
+        if( k ) drop0 = std::max( drop0, lb0[k-1] - lb0[k] );
+      }
+      CHECK( monotone && valid && lb1.back() > lb1.front(),
+             name << " with the cuts at breakpoints added: bound " << lb1.front() << " to " << lb1.back() << " over 5 refinements, never"
+             " lower than the one before, " << nc1 << " cuts (by default: " << lb0.front() << " to " << lb0.back() << ", "
+             << nc0 << " cuts, largest fall " << drop0 << "); <= f* = " << fstar );
+    }
+  }
+
   // Monomials in the model variables themselves (monomial basis, no scaling) relaxed with the
   // Chebyshev-derived cuts: they are one with the factors of the model that DRL relaxes, so that the
   // two methods together are tighter than either
