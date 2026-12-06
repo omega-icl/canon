@@ -517,7 +517,7 @@ public:
     typename t_dagext::Options OPELIM;
     //! @brief SLiftEnv options for expression lifting
     typename t_lift::Options SLIFT;
-    //! @brief Options for the polynomial functions of the model: quadratisation (POLY.SQUAD, in the monomial basis; POLY.SQUADOPTIM) and cuts of the quadratic forms (POLY.DCCUTS, POLY.DCTOL, POLY.DCMAXRATIO, POLY.PSDCUTS)
+    //! @brief Options for the polynomial functions of the model: quadratisation (POLY.SQUAD, incl. the basis of the forms POLY.SQUAD.BASIS, in the model variables; POLY.SQUADOPTIM) and cuts of the quadratic forms (POLY.DCCUTS, POLY.DCTOL, POLY.DCMAXRATIO, POLY.PSDCUTS)
     POLY_OPTIONS POLY;
     //! @brief RLTRed options for reduced RLT search
     typename t_red::Options  SRED;

@@ -1976,11 +1976,15 @@ MINLPBND<T>::_set_cuts_DRL
     if( _SQenv.nFct() != Fsalg.size() )
       throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
 
-    // Options of the quadratic forms, which may have changed since they were computed
+    // Options of the quadratic forms, which may have changed since they were computed -- except
+    // their basis: the forms and their monomials are in the basis that they were computed in
+    int const BASIS = _SQenv.options.BASIS;
     _SQenv.options = options.POLY.SQUAD;
+    _SQenv.options.BASIS = BASIS;
 
-    // Set monomial vector from quadratic form into polyhedral image: variables with their ranges
-    _set_mon( _SQenv.SetMon(), t_quad::Options::MONOM, false, false );
+    // Set monomial vector from quadratic form into polyhedral image: variables with their ranges,
+    // in the model variables and in the basis of the forms
+    _set_mon( _SQenv.SetMon(), BASIS, false, false );
 
     // Add cuts for quadratic form into polynomial image
     _set_cuts_SQ( _SQenv, Fsalg, false, options.POLY );

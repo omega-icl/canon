@@ -664,8 +664,9 @@ int main( int argc, char** argv )
     MINLGO_CHECK( P.OBBTLIN == 0 && !P.OBBTCONT && P.OBBTMAX == 4 && P.OBBTTHRES == 6e-2 && P.OBBTBKOFF == 2e-7 && P.OBBTMIG == 2e-6
         && P.MIPSLV.MIPRELGAP == 2e-5 && P.MIPSLV.MIPABSGAP == 3e-5 && P.MIPSLV.DISPLEVEL == 1 && P.MIPSLV.OUTPUTFILE == "pre.lp" && P.MIPSLV.THREADS == 2
         && P.CPMAX == 5 && P.CPTHRES == 1e-3 && !P.LINCTRSEP && !P.POLIMG.AGGREG_LQ && P.POLIMG.SANDWICH_RTOL == 1e-2 && P.POLIMG.SANDWICH_MAXCUT == 7
-        && P.POLY.SQUAD.ORDER == 0 && P.POLY.SQUADOPTIM,
-           "earlier option file: presolve keys, and the keys of the bounder that also apply in presolve" );
+        && P.POLY.SQUAD.ORDER == OPT().MINLPPRE.POLY.SQUAD.ORDER && !P.POLY.SQUADOPTIM,
+           "earlier option file: presolve keys, and the keys of the bounder that also apply in presolve -- not those of the"
+           " quadratisation (POLYORDER, POLYOPTIM), which the presolve does not perform" );
     MINLGO_CHECK( !B.POLIMG.ALLOW_QUAD && B.POLIMG.ALLOW_DISJ.empty() && B.POLIMG.ALLOW_NLIN.count( mc::FFOp::FABS ) && B.POLIMG.ALLOW_NLIN.count( mc::FFOp::EXP )
         && B.OBBTLIN == 1 && !B.OBBTCONT && B.OBBTMAX == 6 && B.OBBTTHRES == 7e-2 && B.OBBTBKOFF == 3e-7 && B.OBBTMIG == 3e-6
         && B.MIPSLV.MIPRELGAP == 4e-5 && B.MIPSLV.MIPABSGAP == 5e-5 && B.MIPSLV.DISPLEVEL == 1 && B.MIPSLV.OUTPUTFILE == "canon.lp" && B.MIPSLV.THREADS == 3

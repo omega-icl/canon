@@ -398,6 +398,21 @@ def main():
          % ( d0[1], dml[1], dm[1], s0[1], sm[1] ) )
   os.rmdir( tmpdir )
 
+  # Quadratic forms of the polynomial functions in the Chebyshev basis (POLY.SQUAD.BASIS, in the
+  # model variables): DRLQ takes their monomials in the basis of the forms. It read them as powers,
+  # and the bound of QLIN was -1.5625 for f* = -2
+  for name in ( "QLIN", "QLIN2", "HS071" ):
+    tag = "QUAD(false)+DRLQ"
+    if only is not None and only != tag: continue
+    build, fstar, xstar, check_at = MODELS[name]
+    tol = 1e-5 * max( 1., abs( fstar ) )
+    B = MINLPBND(); setopt( B ); build( B ); B.options.POLY.SQUAD.BASIS = B.options.POLY.SQUAD.CHEB
+    cfgs[tag]( B )
+    lb = bound( B, B.relax_model() )
+    stat = B.relax_eval( xstar )
+    check( lb <= fstar + tol and solved( stat ) and bound( B, stat ) <= fstar + tol,
+           "%s, %s with the quadratic forms in the Chebyshev basis: bound %.8g <= f* = %.8g, relaxation feasible at x*" % ( name, tag, lb, fstar ) )
+
   # Refinement of the relaxation with breakpoints (refine_polrelax): number of breakpoints added,
   # bisection when the point of the relaxation is already a breakpoint, more breakpoints around the
   # point with BKPTDELTA, fewer with the original variables only (BKPTVARS), and the refined

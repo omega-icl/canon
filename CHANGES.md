@@ -237,6 +237,12 @@ gaps.
   whose cuts were not valid for an even number of factors from four on, and incomplete from five on (fixed in MC++
   5.2).  The minimum of `-x0*x1*x2*x3` on [-1,1]^4 with `x0+x1+x2+x3 >= 3.6` is -1, and SCDRL at order 4 returned
   -0.896 (`check_MINLPBND`, "Multilinear terms of the Chebyshev models").
+* **DRLQ with the quadratic forms in the Chebyshev basis** (`POLY.SQUAD.BASIS = CHEB`; the default is the monomial
+  basis): `MINLPBND` read the monomials of the forms as powers of the model variables whatever their basis, giving
+  the variable of `T_k(x)` the range of `x^k`; its bounds were not valid -- -1.5625 on a model whose minimum is -2
+  (QLIN in `check_MINLPBND`).  The monomials are now taken in the basis that the forms were computed in, which the
+  forms keep if the option changes afterwards.  The quadratisation inserted in the model and relaxed with DRL
+  (`REFORM` 2 and 4 of `MINLGO`) was valid in either basis.
 * **SCDRL relaxes the products of its monomials as chains** (`MINLPBND::Options::SCPOLY.PRODUCT`, `BILINEAR` by
   default): a monomial of the Chebyshev basis in three variables or more was one multilinear term, with its
   envelopes; it is a chain of bilinear terms whose partial products the monomials share.  Of the 446 relaxations
@@ -276,7 +282,9 @@ gaps.
   `POLYORDER`, `POLYOPTIM`, `POLYREDUC`, `POLYPSDCUTS`; `DCQUADCUTS`, `DCQUADTOL`, `DCQUADMAXRATIO` are `POLYDCCUTS`,
   `POLYDCTOL`, `POLYDCMAXRATIO`; new: `SCPOLYBASIS`, `SCPOLYSCALE`, `SCPOLYPRODUCT`, `SCPOLYQUADBASIS`, `SCPOLYORDER`,
   `SCPOLYREDUC`, `SCPOLYPSDCUTS`, `SCPOLYDCCUTS`, `SCPOLYDCTOL`, `SCPOLYDCMAXRATIO`.  A file with a former key is
-  refused with an error that names it (`test/MINLGO/canon.opt` has the new ones).
+  refused with an error that names it (`test/MINLGO/canon.opt` has the new ones).  `POLYORDER` and `POLYOPTIM` set
+  the bounder of the search alone: `MONORDER` and `MONOPTIM` were also copied to the bounder of the presolve, which
+  does not quadratise.
 
 ### Known gaps
 

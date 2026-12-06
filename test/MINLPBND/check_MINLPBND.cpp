@@ -1030,6 +1030,58 @@ int main( int argc, char** argv )
            << dmr.lbref << " with multilinear terms); <= f* = " << prob.fstar );
   }
 
+  // Quadratic forms of the polynomial functions in the Chebyshev basis (POLY.SQUAD.BASIS = CHEB, in
+  // the model variables): DRLQ takes their monomials in the basis that the forms were computed in.
+  // It read them as powers, giving the variable of T_k(x) the range of x^k: the bound of QLIN was
+  // -1.5625 for f* = -2. Also with the quadratisation in the model, relaxed by DRL, which was valid
+  if( only.empty() || only == "POLYOPT" ){
+    std::cout << "\n=== BASIS OF THE QUADRATIC FORMS OF THE POLYNOMIAL FUNCTIONS" << std::defaultfloat << std::setprecision(8) << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    struct Res { double lb = 1e30; size_t ncut = 0; bool ok = false; };
+    // route 0: forms kept, DRLQ; 1: lifting, forms in the model, DRLQ; 2: forms in the model, DRL.
+    // The basis of the options is set to <a>after</a> once the forms are computed, if not negative
+    auto run = [&]( Problem const& prob, int const route, int const basis, int const after ){
+      Res r;
+      try{
+        mc::FFGraph DAG; TB B; setopt( B );
+        prob.build( B, DAG );
+        B.options.RELAXMETH = { route == 2? OPT::DRL: OPT::DRLQ }; B.options.POLY.SQUAD.BASIS = basis;
+        B.setup(); B.propagate_bounds();
+        if( route == 1 ){ B.lift_polynomial_subexpressions( true ); B.flatten_linear_functions( true ); }
+        B.quadratize_polynomial_functions( route > 0 );
+        if( after >= 0 ) B.options.POLY.SQUAD.BASIS = after;
+        double const tol = 1e-5 * std::max( 1., std::fabs( prob.fstar ) );
+        int stat = B.relax_model();
+        if( stat == 0 || stat == 1 ) r.lb = B.relax_solver()->get_objective_bound();
+        r.ncut = B.relax_size().second;
+        r.ok = ( stat == 0 || stat == 1 ) && r.lb <= prob.fstar + tol;
+        if( r.ok && prob.check_at ){
+          auto X = B.full_point( prob.xstar );
+          stat = B.relax_eval( X.data() );
+          r.ok = ( stat == 0 || stat == 1 ) && B.relax_solver()->get_objective_bound() <= prob.fstar + tol;
+        }
+      }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ std::cout << "  exception " << e.what() << std::endl; }
+      catch( mc::MIPSLV<I>::Exceptions& e ){ std::cout << "  exception " << e.what() << std::endl; }
+      catch( ... ){ std::cout << "  unknown exception" << std::endl; }
+      return r;
+    };
+    int const MONOM = mc::SQuad<>::Options::MONOM, CHEB = mc::SQuad<>::Options::CHEB;
+    for( auto const& prob : probs ){
+      Res const r0 = run( prob, 0, CHEB, -1 ), r1 = run( prob, 1, CHEB, -1 ), r2 = run( prob, 2, CHEB, -1 );
+      CHECK( r0.ok && r1.ok && r2.ok,
+             prob.name << " in the Chebyshev basis: bounds " << r0.lb << " (DRLQ), " << r1.lb << " (lifting, DRLQ), " << r2.lb
+             << " (forms in the model, DRL) <= f* = " << prob.fstar << ( prob.check_at? ", relaxations feasible at x*": "" ) );
+    }
+    // The forms keep the basis that they were computed in, whatever the option becomes afterwards
+    auto const& qlin = *std::find_if( probs.begin(), probs.end(), []( Problem const& P ){ return P.name == "QLIN"; } );
+    Res const c = run( qlin, 0, CHEB, -1 ), c2m = run( qlin, 0, CHEB, MONOM ), m = run( qlin, 0, MONOM, -1 ), m2c = run( qlin, 0, MONOM, CHEB );
+    CHECK( c.ok && c2m.ok && m.ok && m2c.ok && std::fabs( c2m.lb - c.lb ) <= 1e-9 && c2m.ncut == c.ncut
+        && std::fabs( m2c.lb - m.lb ) <= 1e-9 && m2c.ncut == m.ncut && c.ncut != m.ncut,
+           "QLIN, DRLQ: " << c.ncut << " cuts with the forms computed in the Chebyshev basis, " << m.ncut << " in the monomial basis, whichever"
+           " basis the option is set to afterwards" );
+  }
+
   // Multilinear terms of the Chebyshev models in four and five variables, at an order that keeps
   // them: with SCPOLY.PRODUCT = MULTILINEAR their envelopes over the scaled variables are those of
   // the product operation of the polyhedral image, whose cuts were not valid for an even number of
