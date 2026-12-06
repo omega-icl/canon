@@ -252,13 +252,16 @@ protected:
 
   //! @brief environment for sparse quadratic form
   t_quad                    _SCQenv;
-  //! @brief vector of auxiliary variables
-  std::vector< FFVar >      _Xaux;
-  //! @brief Maps of participating monomials in DAG, one for each relaxation method: the same
-  //!        monomial key means different expressions with different bases or scalings
+  //! @brief Maps of the monomials to their variables in the DAG, one for each relaxation method: the
+  //!        same monomial key means different monomials with different bases or scalings. They are
+  //!        free variables, not expressions: they give the monomials of the polyhedral image an
+  //!        identity from a relaxation to the next, which their breakpoints need
   std::map< int, std::map< t_mon, FFVar, lt_mon > > _Xmonmeth;
-  //! @brief Map of participating monomials of the relaxation method being processed
+  //! @brief Map of the monomials of the relaxation method being processed
   std::map< t_mon, FFVar, lt_mon >* _pXmon;
+  //! @brief DAG variables of the monomials that take part in the cuts of the polyhedral image, and
+  //!        of the model variables that these monomials are in
+  std::set< FFVar::pt_idVar > _Xmonpart;
 
   //! @brief Polyhedral image environment
   PolImg<T>                 _POLenv;
@@ -266,8 +269,8 @@ protected:
   std::vector< PolVar<T> >  _POLPvar;
   //! @brief Polyhedral image decision variables
   std::vector< PolVar<T> >  _POLXvar;
-  //! @brief Polyhedral image auxiliary variables
-  std::vector< PolVar<T> >  _POLXaux;
+  //! @brief Variables that the monomials are in, in polyhedral image: model variables or scaled variables
+  std::map< unsigned, PolVar<T> > _POLXop;
   //! @brief Map of monomials in polyhedral image
   std::map< t_mon, PolVar<T>, lt_mon > _POLXmon;
   //! @brief Map of monomial products in polyhedral image
@@ -285,8 +288,6 @@ protected:
   std::vector< SCVar<T> >   _SCMFvar;
   //! @brief Storage vector for function evaluation in Chebyshev arithmetic
   std::vector< SCVar<T> >   _SCMwk;
-  //! @brief Chebyshev basis map
-  std::map< t_mon, FFVar, lt_mon > _SCMXmon;
 
   //! @brief MIP solver
   MIP*                      _MIPSLV;
@@ -458,7 +459,7 @@ public:
     bool     OBBTCONT;
     //! @brief Variables given breakpoints by refine_polrelax
     enum BKPT_VARS{
-      ALLVARS=0,  //!< Every variable of the polyhedral image that takes part in cuts, intermediate factors of the DAG included
+      ALLVARS=0,  //!< Every variable of the polyhedral image that takes part in cuts, intermediate factors of the DAG and monomials of the polynomial relaxations (DRLQ, SCDRL, SCQ) included
       MODELVARS,  //!< Variables of the reformulated model only: original, lifted and auxiliary variables
       ORIGVARS    //!< Variables of the original model only
     };
@@ -557,7 +558,10 @@ public:
   //!        options.BKPTDELTA), and at the point <a>Xinc</a> of the original variables if given.
   //!        If none of these is new, the widest interval between breakpoints of each variable is
   //!        bisected. Returns the number of breakpoints added, 0 only if every interval is too
-  //!        narrow to be divided
+  //!        narrow to be divided. The variables that take part in cuts include the monomials of the
+  //!        polynomial relaxations (DRLQ, SCDRL, SCQ), which keep their breakpoints from a
+  //!        relaxation to the next, and the variables that these monomials are in: the model
+  //!        variables, or with SCDRL and SCQ the scaled variables of the Chebyshev models
   unsigned refine_polrelax
     ( double const* Xinc=nullptr, bool const resetcuts=true );
 
@@ -656,45 +660,35 @@ private:
   void _set_cuts_SCM
     ( bool const SQuadCuts );
 
-  //! @brief Compute bound for given Chebyshev basis function 
-  T _bnd_cheb
-    ( T const& x, const unsigned n )
-    const;
+  //! @brief Set the variables of the monomials <a>monomials</a> -- a set of monomials or a coefficient map, in basis <a>BASIS</a> and in the scaled variables of the Chebyshev models if <a>SCALED</a> -- in the polyhedral image, with the cuts of their basis functions and products if <a>relax</a>
+  template <typename MON>
+  void _set_mon
+    ( MON const& monomials, int const BASIS, bool const SCALED, bool const relax );
 
-  //! @brief Compute bound of (unscaled) monomial <a>mon</a>
-  T _bnd_mon
-    ( t_mon const& mon, int const BASIS )
-    const;
-
-  //! @brief Set monomials from quadratic forms in polyhedral image
-  void _set_mon_SQ
-    ( t_quad const& SQenv, int const BASIS, bool const SCALED,
-      bool const DAGINSERT );
+  //! @brief Record the variables of the monomials of the current relaxation method as taking part in cuts
+  void _record_mon
+    ();
 
   //! @brief Append cuts for quadratic form in polynomial image
   void _set_cuts_SQ
     ( t_quad& SQenv, std::set<unsigned> const& ndxF, bool const chkrem );
 
-  //! @brief Set monomials from Chebyshev models in polyhedral image
-  void _set_mon_SCDRL
-    ( std::set<unsigned> const& ndxF, int const BASIS, bool const SCALED,
-      bool const DAGINSERT );
-
   //! @brief Append cuts for Chebyshev models in polynomial image
   void _set_cuts_SCDRL
     ( std::set<unsigned> const& ndxF );
 
-  //! @brief Set cuts for monomials in polyhedral image
-  void _set_mon_DRL
-    ( t_mon const& mon, int const BASIS, bool const SCALED, bool const DAGINSERT );
-
-  //! @brief Add cuts for monomials in polyhedral image
-  void _add_mon_DRL
-    ();
-
-  //! @brief Get monomial <a>mon</a> from DAG monomial map <a>*_pXmon</a> or add it to the map if absent
+  //! @brief Get the DAG variable of monomial <a>mon</a> from the monomial map <a>*_pXmon</a> of the current relaxation method, or add one to the map if absent: a free variable, or the expression of the monomial in the model variables if <a>indag</a>
   FFVar const& _get_mon
-    ( t_mon const& mon, int const BASIS, bool const DAGINSERT );
+    ( t_mon const& mon, bool const indag );
+
+  //! @brief Monomial of an entry in a set of monomials or in a coefficient map
+  static t_mon const& _mon_of
+    ( t_mon const& mon )
+    { return mon; }
+  template <typename C>
+  static t_mon const& _mon_of
+    ( std::pair<t_mon const,C> const& moncoef )
+    { return moncoef.first; }
 
   //! @brief Options of the cuts for quadratic forms in the monomials (mc::SPolyBnd), from those of the relaxation
   typename t_bnd::QuadOptions _quadcuts_options
@@ -731,15 +725,15 @@ MINLPBND<T>::deep_copy_from
   // active solver/model handles across threads while preserving the
   // prepared reformulated MINLP held in the MINLPREF base class.
   _SCQenv = t_quad();
-  _Xaux.clear();
   _Xmonmeth.clear();
   _pXmon = nullptr;
+  _Xmonpart.clear();
 
   _POLenv.reset();
   _POLenv.options = options.POLIMG;
   _POLPvar.clear();
   _POLXvar.clear();
-  _POLXaux.clear();
+  _POLXop.clear();
   _POLXmon.clear();
   _POLXprodmon.clear();
   _POLFvar.clear();
@@ -752,7 +746,6 @@ MINLPBND<T>::deep_copy_from
   _SCMXvar.clear();
   _SCMFvar.clear();
   _SCMwk.clear();
-  _SCMXmon.clear();
 
   if( _MIPSLV ) delete _MIPSLV;
   _MIPSLV = new MIP;
@@ -1569,6 +1562,7 @@ MINLPBND<T>::init_polrelax
   // Reset polyhedral image
   _POLenv.reset();
   _POLenv.options = options.POLIMG;
+  _Xmonpart.clear();
 
   // Set polyhedral dependent variables
   _POLFvar.clear();
@@ -1608,14 +1602,6 @@ MINLPBND<T>::init_polrelax
 
      // Add Chebyshev-derived polyhedral cuts
      case Options::SCDRL:
-       // Reset Chebyshev basis map in DAG
-       _Xmonmeth[Options::SCDRL].clear();
-
-       // Resize auxiliary variables in DAG and polyhedral image
-       _Xaux.reserve( _nX );
-       _POLXaux.reserve( _nX );
-       // **no break** to continue into SCQ
-       
      case Options::SCQ:
        // Chebyshev model environment reset
        if( _SCMenv && (_SCMenv->setvar().size() != _nX || _SCMenv->maxord() != options.SCMODPROP) ){
@@ -1643,9 +1629,13 @@ MINLPBND<T>::update_polrelax
   auto tstart = stats.start();
 
   // Reset polyhedral cuts
-  if( resetcuts ) _POLenv.reset_cuts();
+  if( resetcuts ){
+    _POLenv.reset_cuts();
+    _Xmonpart.clear();
+  }
 
   // Reset monomial vectors
+  _POLXop.clear();
   _POLXmon.clear();
   _POLXprodmon.clear();
 
@@ -1670,6 +1660,7 @@ MINLPBND<T>::update_polrelax
   // Add nonlinear cuts
   if( addcuts > 0 ) for( auto && meth : options.RELAXMETH ){
     // Monomials of each method are kept apart
+    _POLXop.clear();
     _POLXmon.clear();
     _POLXprodmon.clear();
     _pXmon = &_Xmonmeth[meth];
@@ -1729,7 +1720,12 @@ MINLPBND<T>::refine_polrelax
 {
   auto tstart = stats.start();
 
-  // Variables of the image given breakpoints: those that take part in cuts, among the selected
+  // Variables of the image given breakpoints: those that take part in cuts, among the selected.
+  // The cuts of the monomials of the polynomial relaxations are appended to the image without an
+  // operation of the DAG, which does not mark their variables: these are recorded in _Xmonpart
+  auto incuts = [&]( typename PolImg<T>::t_Vars::const_iterator itv ){
+    return itv->second->has_cuts() || _Xmonpart.count( itv->first );
+  };
   std::set<typename PolVar<T>::t_idVar> sel;
   size_t const nsel = ( options.BKPTVARS == Options::ORIGVARS? _nX0: _nX );
   if( options.BKPTVARS != Options::ALLVARS )
@@ -1739,7 +1735,7 @@ MINLPBND<T>::refine_polrelax
     }
   std::vector<PolVar<T>*> vars;
   for( auto itv=_POLenv.Vars().begin(); itv!=_POLenv.Vars().end(); ++itv ){
-    if( !itv->second->has_cuts() ) continue;
+    if( !incuts( itv ) ) continue;
     if( options.BKPTVARS != Options::ALLVARS && !sel.count( itv->second->id() ) ) continue;
     vars.push_back( itv->second );
   }
@@ -1811,12 +1807,15 @@ MINLPBND<T>::refine_polrelax
   // Copies of the model variables, with the breakpoints of the image
   for( unsigned i=0; i<_nX; i++ ){
     auto itv = _POLenv.Vars().find( _Xvar[i].id() );
-    if( itv == _POLenv.Vars().end() || !itv->second->has_cuts() ) continue;
+    if( itv == _POLenv.Vars().end() || !incuts( itv ) ) continue;
     _POLXvar[i].update( _Xbnd[i] );
   }
 
   // Reset polyhedral cuts
-  if( resetcuts ) _POLenv.reset_cuts();
+  if( resetcuts ){
+    _POLenv.reset_cuts();
+    _Xmonpart.clear();
+  }
   stats.walltime_polimg += stats.walltime( tstart );
   return nadd;
 }
@@ -1938,11 +1937,12 @@ MINLPBND<T>::_set_cuts_DRL
     // Options of the quadratic forms, which may have changed since they were computed
     _SQenv.options = options.SQUAD;
 
-    // Set monomial vector from quadratic form into polyhedral image
-    _set_mon_SQ( _SQenv, t_quad::Options::MONOM, false, false );
+    // Set monomial vector from quadratic form into polyhedral image: variables with their ranges
+    _set_mon( _SQenv.SetMon(), t_quad::Options::MONOM, false, false );
 
     // Add cuts for quadratic form into polynomial image
     _set_cuts_SQ( _SQenv, Fsalg, false );
+    _record_mon();
   }
 
 #ifdef CANON__MINLPBND_DEBUG_DRL
@@ -2034,13 +2034,20 @@ MINLPBND<T>::_set_cuts_SCM
     ++itF; // Increment only if current index wasn't erased from ndxF already
   }
  
+  // The monomials are in the scaled variables of the models, except in the monomial basis without
+  // scaling
+  bool const scaled = ( options.SCQUAD.BASIS == t_quad::Options::CHEB || options.MONSCALE );
+
   // Apply decomposition-linearization-relaxation to Chebyshev-derived cuts
   if( !SQuadCuts ){
-    // Set monomial vector from Chebyshev model into polyhedral image
-    _set_mon_SCDRL( ndxF, options.SCQUAD.BASIS, options.MONSCALE, true );
+    // Set monomials from Chebyshev models into polyhedral image, with the cuts of their basis
+    // functions and products; the models share them
+    for( unsigned j : ndxF )
+      _set_mon( _SCMFvar[j].coefmon(), options.SCQUAD.BASIS, scaled, true );
 
     // Add Chebyshev-derived cuts to polynomial image
     _set_cuts_SCDRL( ndxF );
+    _record_mon();
   }
  
   // Apply quadratisation to Chebyshev-derived cuts
@@ -2055,11 +2062,12 @@ MINLPBND<T>::_set_cuts_SCM
     {std::cout << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
 #endif
 
-    // Set monomial vector from quadratic forms into polyhedral image
-    _set_mon_SQ( _SCQenv, options.SCQUAD.BASIS, options.MONSCALE, false );
+    // Set monomial vector from quadratic forms into polyhedral image: variables with their ranges
+    _set_mon( _SCQenv.SetMon(), options.SCQUAD.BASIS, scaled, false );
 
     // Add quadratic cuts into polynomial image
     _set_cuts_SQ( _SCQenv, ndxF, true );
+    _record_mon();
   }
 
 #ifdef CANON__MINLPBND_DEBUG_SCM
@@ -2084,190 +2092,112 @@ MINLPBND<T>::_set_cuts_SCDRL
 }
 
 template <typename T>
+template <typename MON>
 inline void
-MINLPBND<T>::_set_mon_SQ
-( t_quad const& SQenv, int const BASIS, bool const SCALED,
-  bool const DAGINSERT )
+MINLPBND<T>::_set_mon
+( MON const& monomials, int const BASIS, bool const SCALED, bool const relax )
 {
-  // Add all monomials in quadratic forms to polyhedral image
-  for( auto const& mon : SQenv.SetMon() ){
-    if( !mon.tord ) continue;
-#ifdef CANON__MINLPBND_DEBUG_MONSQ
-    std::cout << "Current monomial: " << mon.display(BASIS) << std::endl;
-#endif
-    if( _POLXmon.find( mon ) != _POLXmon.end() )
-      throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
-    _set_mon_DRL( mon, BASIS, SCALED, DAGINSERT );
-  }
+  // Variables that the monomials are in: the model variables themselves, or the scaled variables of
+  // the Chebyshev models, each a variable over [-1,1] with a linear cut to its model variable
+  auto addvar = [&]( t_mon const& mon ){
+    for( auto const& [ivar,iord] : mon.expr ){
+      if( _POLXop.count( ivar ) ) continue;
+      if( !SCALED ){
+        _POLXop.emplace( ivar, _POLXvar[ivar] );
+        continue;
+      }
+      auto const itop = _POLXop.emplace( ivar, PolVar<T>( &_POLenv, _get_mon( t_mon( ivar ), false ), T(-1e0,1e0), true ) ).first;
+      _POLenv.add_cut( nullptr, PolCut<T>::EQ, _SCMenv->refvar().at(ivar), _POLXvar[ivar],  1.,
+                       itop->second, -_SCMenv->scalvar().at(ivar) );
+    }
+  };
+  for( auto const& entry : monomials ) addvar( _mon_of( entry ) );
 
-#ifdef CANON__MINLPBND_DEBUG_MONSQ
-  std::cout << "Monomial map:" << std::endl;
-  for( auto const& [mon,polvar] : _POLXmon )
-    std::cout << " " << mon.display(BASIS) << " == " << polvar
-              << " (DAG: " << polvar.var() << ")" << std::endl;
-  std::cout << _POLenv;
-  { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
-#endif
-  if( !DAGINSERT ) return;
-
-  // Add DRL cuts for participating monomials
-  _add_mon_DRL();
-#ifdef CANON__MINLPBND_DEBUG_MONSCDRL
-  std::cout << "Monomial map:" << std::endl;
-  for( auto const& [mon,polvar] : _POLXmon )
-    std::cout << " " << mon.display(BASIS) << " == " << polvar
-              << " (DAG: " << polvar.var() << ")" << std::endl;
-  std::cout << _POLenv;
-  { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
-#endif
-}
-
-template <typename T>
-inline void
-MINLPBND<T>::_set_mon_SCDRL
-( std::set<unsigned> const& ndxF, int const BASIS, bool const SCALED,
-  bool const DAGINSERT )
-{
-  // Add all monomials in sparse Chebyshev models to polyhedral image
-  for( unsigned j : ndxF ){
-    for( auto const& [mon,coef] : _SCMFvar[j].coefmon() ){
-#ifdef CANON__MINLPBND_DEBUG_MONSCDRL
-      std::cout << "Current monomial: " << mon.display(BASIS) << std::endl;
-#endif
-      _set_mon_DRL( mon, BASIS, SCALED, DAGINSERT );
+  // Monomials in the model variables themselves that are relaxed here: they are the expressions
+  // of these variables in the DAG, so that they are one with the factors of the model that
+  // another method relaxes (DRL). Those that have their cuts already are taken as they are,
+  // down to the basis functions and the partial products of the chains
+  bool const indag = ( relax && !SCALED );
+  if( indag ){
+    auto seed = [&]( t_mon const& mon ){
+      if( mon.tord < 2 || _POLXmon.count( mon ) ) return;
+      auto const itv = _POLenv.Vars().find( _get_mon( mon, true ).id() );
+      if( itv != _POLenv.Vars().end() && itv->second->has_cuts() ) _POLXmon.emplace( mon, *itv->second );
+    };
+    for( auto const& entry : monomials ){
+      t_mon part;
+      for( auto const& [ivar,iord] : _mon_of( entry ).expr ){
+        seed( t_mon( ivar, iord ) );
+        part += t_mon( ivar, iord );
+        seed( part );
+      }
     }
   }
 
-#ifdef CANON__MINLPBND_DEBUG_MONSCDRL
-  std::cout << "Monomial map:" << std::endl;
-  for( auto const& [mon,polvar] : _POLXmon )
-    std::cout << " " << mon.display(BASIS) << " == " << polvar
-              << " (DAG: " << polvar.var() << ")" << std::endl;
-  std::cout << _POLenv;
-  { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
-#endif
-  if( !DAGINSERT ) return;
+  // Variables of the monomials (mc::SPolyBnd::add_monomial_variables). With relax, each is the
+  // product of the basis functions of its variables with their cuts: a chain of bilinear terms in
+  // the monomial basis, a multilinear term in the Chebyshev basis, whose envelopes need the ranges
+  // centred at zero that the Chebyshev polynomials have. Otherwise, variables with their ranges
+  // for the quadratic forms to define. They are variables of the DAG rather than auxiliary
+  // variables of the image, so that they keep their breakpoints from a relaxation to the next
+  // (see refine_polrelax)
+  t_bnd::add_monomial_variables( &_POLenv, monomials, BASIS, _POLXop, _POLXmon,
+    BASIS == t_poly::Options::CHEB? t_bnd::MULTILINEAR: t_bnd::BILINEAR, relax,
+    [this,indag]( t_mon const& mon, T const& range ){ return PolVar<T>( &_POLenv, _get_mon( mon, indag ), range, true ); } );
 
-  // Add DRL cuts for participating monomials
-  _add_mon_DRL();
-#ifdef CANON__MINLPBND_DEBUG_MONSCDRL
+  // The expressions relaxed here have their cuts: another method does not make them again
+  if( indag )
+    for( auto const& [mon,polvar] : _POLXmon ){
+      if( mon.tord < 2 ) continue;
+      auto const itv = _POLenv.Vars().find( polvar.var().id() );
+      if( itv != _POLenv.Vars().end() ) itv->second->set_cuts();
+    }
+
+#ifdef CANON__MINLPBND_DEBUG_MON
   std::cout << "Monomial map:" << std::endl;
   for( auto const& [mon,polvar] : _POLXmon )
     std::cout << " " << mon.display(BASIS) << " == " << polvar
-              << " (DAG: " << polvar.var() << ")" << std::endl;
+              << " (DAG: " << polvar.var() << "): " << polvar.range() << std::endl;
   std::cout << _POLenv;
-  { int dum; std::cout << "PAUSED --"; std::cin >> dum; } 
+  { int dum; std::cout << "PAUSED --"; std::cin >> dum; }
 #endif
 }
 
-
 template <typename T>
 inline void
-MINLPBND<T>::_add_mon_DRL
+MINLPBND<T>::_record_mon
 ()
 {
-  // Gather the monomials of this relaxation in the DAG and, among them, those of first order with
-  // their polyhedral variables: the independent variables of the others. *_pXmon also holds the
-  // monomials of the earlier relaxations, which need not all participate in this one, e.g. after
-  // the range of a variable has shrunk to where it is taken as a constant
-  std::map< t_mon, FFVar, lt_mon > Xmon;
-  _Xaux.clear();
-  _POLXaux.clear();
-  for( auto const& [mon,POLmon] : _POLXmon ){
-    auto const itmon = _pXmon->find( mon );
-    if( itmon == _pXmon->end() )
-      throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
-    Xmon.insert( Xmon.end(), *itmon );
-    if( mon.tord > 1 ) continue;
-    _Xaux.push_back( itmon->second );
-    _POLXaux.push_back( POLmon );
-  }
-
-  // Add DRL cuts for participating monomials
-  _dag->eval( _POLwk, Xmon, _POLXmon, _Xaux.size(), _Xaux.data(), _POLXaux.data() );
-  _POLenv.generate_cuts( _POLXmon, false );
-
-#ifdef CANON__MINLPBND_DEBUG_MONDRL
-  _dag->output( _dag->subgraph( *_pXmon ) );
-  { int dum; std::cin >> dum; }
-#endif
+  // Variables of the monomials of this relaxation, for refine_polrelax: the cuts appended to the
+  // image without an operation of the DAG do not mark their variables as taking part in cuts
+  for( auto const& [mon,polvar] : _POLXmon )
+    if( polvar.id().first != PolVar<T>::AUXCONT && polvar.id().first != PolVar<T>::AUXINT )
+      _Xmonpart.insert( polvar.var().id() );
 }
 
 template <typename T>
-inline void
-MINLPBND<T>::_set_mon_DRL
-( t_mon const& mon, int const BASIS, bool const SCALED, bool const DAGINSERT )
+inline FFVar const&
+MINLPBND<T>::_get_mon
+( t_mon const& mon, bool const indag )
 {
-  if( !mon.tord || _POLXmon.find( mon ) != _POLXmon.end() ) return;
+  auto itXmon = _pXmon->find( mon );
+  if( itXmon != _pXmon->end() ) return itXmon->second;
 
-  // The first-order monomials in the variables of a monomial expanded in the DAG are the
-  // independent variables of its expression, whether or not they participate on their own
-  if( DAGINSERT && mon.tord > 1 )
-    for( auto const& [ivar,ord] : mon.expr )
-      _set_mon_DRL( t_mon( ivar ), BASIS, SCALED, DAGINSERT );
-
-  switch( BASIS ){
-      
-   // Case of power monomials
-   case t_poly::Options::MONOM:
-    if( !SCALED ){
-      if( mon.tord == 1 ){
-        // non-scaled first-order monomials correspond to existing variables
-        auto const& ivar = mon.expr.begin()->first;
-        (*_pXmon)[mon] = _Xvar[ivar];
-        _POLXmon[mon] = _POLXvar[ivar];
-#ifdef CANON__MINLPBND_DEBUG_MONDRL
-        std::cout << " " << _POLXvar[ivar]  << " (DAG: " << _Xvar[ivar] << "): "
-                  << _POLXvar[ivar].range() << ", " << _Xbnd[ivar] << std::endl;
-#endif
-      }
-      else{
-        // add unscaled power monomial to polyhedral image
-	FFVar const& Xmon = _get_mon( mon, BASIS, DAGINSERT );
-        _POLXmon[mon].set( &_POLenv, Xmon, _bnd_mon( mon, BASIS ), true );
-#ifdef CANON__MINLPBND_DEBUG_MONDRL
-        std::cout << " (" << mon.display(BASIS) << ") = "
-                  << _POLXmon[mon] << " (DAG: " << _POLXmon[mon].var() << "): "
-                  << _POLXmon[mon].range() << std::endl;
-#endif
-      }
-      return;
-    }
-
-    // add scaled power monomial to polyhedral image
-    _POLXmon[mon].set( &_POLenv, _get_mon( mon, BASIS, DAGINSERT ), (mon.gcexp()%2? T(-1e0,1e0): T(0e0,1e0)), true );
-#ifdef CANON__MINLPBND_DEBUG_MONDRL
-    std::cout << " (" << mon.display(BASIS) << ") = "
-              << _POLXmon[mon] << " (DAG: " << _POLXmon[mon].var() << "): "
-              << _POLXmon[mon].range() << std::endl;
-#endif
-    break;
-
-    // Case of Chebyshev monomials
-    case t_quad::Options::CHEB:
-      // add Chebyshev monomial to polyhedral image
-      _POLXmon[mon].set( &_POLenv, _get_mon( mon, BASIS, DAGINSERT ), T(-1e0,1e0), true );
-#ifdef CANON__MINLPBND_DEBUG_MONDRL
-      std::cout << " (" << mon.display(BASIS) << ") = "
-                << _POLXmon[mon] << " (DAG: " << _POLXmon[mon].var() << "): "
-                << _POLXmon[mon].range() << std::endl;
-#endif
-      break;
+  // A free variable of the DAG for a monomial of a relaxation method, made once: the monomial is
+  // not an expression of the DAG
+  if( !indag || mon.tord < 2 ){
+    FFVar Xmon( _dag );
+    return _pXmon->emplace( mon, *_dag->find_var( Xmon ) ).first->second;
   }
 
-  // Add linear cut between degree 1 monomial and actual (unscaled) decision variable
-  if( mon.tord == 1 ){
-    auto const& ivar = mon.expr.begin()->first;
-#ifndef CANON__MINLPBND_DEBUG_MONDRL
-    _POLenv.add_cut( nullptr, PolCut<T>::EQ, _SCMenv->refvar().at(ivar), _POLXvar[ivar],  1.,
-                     _POLXmon[mon], -_SCMenv->scalvar().at(ivar) );
-#else
-    auto cutX = _POLenv.add_cut( nullptr, PolCut<T>::EQ, _SCMenv->refvar().at(ivar), _POLXvar[ivar],  1.,
-                                 _POLXmon[mon], -_SCMenv->scalvar().at(ivar) );
-    std::cout << "Scaling cut for variable X[" << ivar << "]: " << **cutX << std::endl;
-#endif
-  }
+  // The expression of a monomial in the model variables: a chain of bilinear terms in the order
+  // of the variables, as mc::SPolyBnd::add_monomial_variables relaxes it
+  std::map< unsigned, FFVar > Xvar1;
+  for( auto const& [ivar,iord] : mon.expr ) Xvar1.emplace( ivar, _Xvar[ivar] );
+  FFVar Xmon = t_bnd::monomial( mon, t_poly::Options::MONOM, Xvar1, false, t_bnd::BILINEAR );
+  return _pXmon->emplace( mon, *_dag->find_var( Xmon ) ).first->second;
 }
+
 
 template <typename T>
 inline void
@@ -2327,84 +2257,6 @@ MINLPBND<T>::_set_cuts_SQ
 #endif
     }
   }
-}
-
-template <typename T>
-inline T
-MINLPBND<T>::_bnd_cheb
-( T const& x, const unsigned n )
-const
-{
-  switch( n ){
-    case 0:  return 1.;
-    case 1:  return x;
-    case 2:  return 2.*Op<T>::sqr(x)-1.;
-    default: return n%2? 2.*_bnd_cheb(x,n/2)*_bnd_cheb(x,n/2+1)-x:
-                         2.*Op<T>::sqr(_bnd_cheb(x,n/2))-1.;
-    //default: return 2.*x*_bnd_cheb(x,n-1)-_bnd_cheb(x,n-2);
-  }
-}
-
-template <typename T>
-inline T
-MINLPBND<T>::_bnd_mon
-( t_mon const& mon, int const BASIS )
-const
-{
-  // compute (unscaled) power monomial bound
-  T bndmon( 1e0 );
-  for( auto const& [ivar,iord] : mon.expr ){
-    switch( BASIS ){
-     // Monomial basis
-     case t_poly::Options::MONOM:
-      bndmon *= Op<T>::pow( _POLXvar[ivar].range(), (int)iord );
-      break;
-     // Chebyshev basis
-     case t_poly::Options::CHEB:
-      bndmon *= _bnd_cheb( _POLXvar[ivar].range(), iord );
-      break;
-    }
-  }
-  return bndmon;
-}
-
-template <typename T>
-inline FFVar const&
-MINLPBND<T>::_get_mon
-( t_mon const& mon, int const BASIS, bool const DAGINSERT )
-{
-  if( !mon.tord )
-    throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
-  auto itXmapmon = _pXmon->find( mon );
-  if( itXmapmon != _pXmon->end() ) return itXmapmon->second;
-
-  if( mon.tord == 1 || !DAGINSERT ){
-    FFVar Xmon( _dag );
-    FFVar* pXmon = _dag->find_var( Xmon );
-    (*_pXmon)[mon] = *pXmon;
-    return *pXmon;
-  }
-
-  // Product of the basis functions of the first-order monomials in the variables, which are set beforehand
-  // (see _set_mon_DRL): a chain of bilinear terms in the monomial basis, a multilinear term in the
-  // Chebyshev basis, whose envelopes need the ranges centred at zero that the Chebyshev polynomials have
-  std::map< unsigned, FFVar > Xvar1;
-  for( auto const& [ivar,ord] : mon.expr ){
-    auto const itvar = _pXmon->find( t_mon(ivar) );
-    if( itvar == _pXmon->end() )
-      throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
-    Xvar1.emplace( ivar, itvar->second );
-  }
-  FFVar Xmon = t_bnd::monomial( mon, BASIS, Xvar1, false,
-                                BASIS == t_poly::Options::CHEB? t_bnd::MULTILINEAR: t_bnd::BILINEAR );
-#ifdef CANON__MINLPBND_DEBUG_MONDRL
-  std::cout << "Subgraph of monomial " << mon.display(BASIS) << std::endl;
-  _dag->output( _dag->subgraph( 1, &Xmon ) );
-  { int dum; std::cin >> dum; }
-#endif
-  FFVar* pXmon = _dag->find_var( Xmon );
-  (*_pXmon)[mon] = *pXmon;
-  return *pXmon;
 }
 
 template <typename T>

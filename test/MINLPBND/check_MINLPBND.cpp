@@ -688,6 +688,84 @@ int main( int argc, char** argv )
     CHECK( OPT().BKPTDELTA == 0. && OPT().BKPTVARS == OPT::ALLVARS, "BKPTDELTA is 0 and BKPTVARS is ALLVARS by default" );
   }
 
+  // Refinement of the polynomial relaxations (DRLQ, SCDRL, SCQ): the monomials are variables of the
+  // polyhedral image that keep their identity from a relaxation to the next, so that they hold
+  // breakpoints; the cuts in them are appended without an operation of the DAG, and they are
+  // selected all the same. Without breakpoints on the monomials, the products of two monomials --
+  // here x^2*y^2 -- keep their envelopes over the whole box and the bound does not move
+  if( only.empty() || only == "DRL" || only == "REFINEPOL" ){
+    std::cout << "\n=== REFINEMENT OF THE POLYNOMIAL RELAXATIONS" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    // minimum -1/2, on the circle x^2 + y^2 = 1
+    double const fstar = -0.5, tol = 1e-5;
+    auto build = []( TB& B, mc::FFGraph& DAG ){
+      mc::FFVar x( &DAG ), y( &DAG );
+      B.set_dag( &DAG ); B.add_var( x, -1.5, 2 ); B.add_var( y, -2, 1.5 );
+      B.set_obj( mc::BASE_OPT::MIN, sqr(x)*sqr(y) - sqr(x) - sqr(y) + pow(x,4)/2. + pow(y,4)/2. );
+    };
+    // bound before and after nref refinements at the point of the relaxation; breakpoints of the first
+    auto refined = [&]( OPT::RELAX const meth, int const vars, unsigned const nref, unsigned& n1, double& lb0, double& lb, bool& valid ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      build( B, DAG );
+      B.options.RELAXMETH = { meth }; B.options.BKPTVARS = vars; B.options.SCMODPROP = 4;
+      B.setup();
+      if( meth == OPT::DRLQ ){ B.propagate_bounds(); B.quadratize_polynomial_functions( false ); }
+      int stat = B.relax_model();
+      lb0 = lb = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): -1e30;
+      valid = ( lb0 <= fstar + tol );
+      for( unsigned k=0; k<nref; ++k ){
+        unsigned const n = B.refine_polrelax();
+        if( !k ) n1 = n;
+        stat = B.relax_model( nullptr, nullptr, nullptr, nullptr, 0, true, false );
+        lb = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): 1e30;
+        valid = valid && lb <= fstar + tol;
+      }
+    };
+    for( auto const& [name,meth] : std::vector<std::pair<std::string,OPT::RELAX>>{ { "DRLQ", OPT::DRLQ }, { "SCDRL", OPT::SCDRL }, { "SCQ", OPT::SCQ } } ){
+      unsigned n1 = 0, m1 = 0; double lb0, lb, mlb0, mlb; bool valid, mvalid;
+      refined( meth, OPT::ALLVARS, 4, n1, lb0, lb, valid );
+      CHECK( n1 > 0 && valid && lb > lb0 + 0.2 * ( fstar - lb0 ),
+             name << ": " << n1 << " breakpoints at the point of the relaxation, monomials included; bound " << lb0
+             << " then " << lb << " after 4 refinements, <= f* = " << fstar );
+      refined( meth, OPT::MODELVARS, 4, m1, mlb0, mlb, mvalid );
+      if( meth == OPT::DRLQ )
+        CHECK( m1 > 0 && m1 < n1 && mvalid && mlb <= lb + tol,
+               name << " with BKPTVARS = MODELVARS: " << m1 << " breakpoints, on the model variables, which the monomials are in;"
+               " bound " << mlb << " <= f*" );
+      else
+        CHECK( !m1 && mvalid && std::fabs( mlb - mlb0 ) <= tol,
+               name << " with BKPTVARS = MODELVARS: no breakpoint, the monomials being in the scaled variables of the models;"
+               " bound " << mlb << " unchanged" );
+    }
+  }
+
+  // Monomials in the model variables themselves (monomial basis, no scaling) relaxed with the
+  // Chebyshev-derived cuts: they are one with the factors of the model that DRL relaxes, so that the
+  // two methods together are tighter than either
+  if( only.empty() || only == "DRL" || only == "SHAREDMON" ){
+    std::cout << "\n=== MONOMIALS SHARED WITH THE FACTORS OF THE MODEL" << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    auto bound = [&]( std::set<OPT::RELAX> const& meths, size_t& ncut ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      std::vector<mc::FFVar> X(4); for( auto& x: X ) x.set( &DAG );
+      B.set_dag( &DAG ); B.set_var( 4, X.data(), -1, 2 );
+      B.set_obj( mc::BASE_OPT::MIN, X[0]*X[1]*X[2]*X[3] - X[0] - X[2] );
+      B.add_ctr( mc::BASE_OPT::LE, sqr(X[0])+sqr(X[1])+sqr(X[2])+sqr(X[3]) - 6 );
+      B.add_ctr( mc::BASE_OPT::GE, X[0]*X[1]*X[3] + X[2] );
+      B.options.RELAXMETH = meths; B.options.SCMODPROP = 3;
+      B.options.SCQUAD.BASIS = B.options.SCQUAD.MONOM; B.options.MONSCALE = false;
+      B.setup();
+      int const stat = B.relax_model();
+      ncut = B.relax_size().second;
+      return ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): -1e30;
+    };
+    size_t ncd, ncs, ncb;
+    double const lbd = bound( { OPT::DRL }, ncd ), lbs = bound( { OPT::SCDRL }, ncs ), lbb = bound( { OPT::DRL, OPT::SCDRL }, ncb );
+    CHECK( lbb > std::max( lbd, lbs ) + 0.5 && ncb < ncd + ncs,
+           "four-variable product, monomial basis without scaling: bound " << lbb << " with DRL and SCDRL together (" << lbd
+           << " and " << lbs << " apart), " << ncb << " cuts (" << ncd << " and " << ncs << " apart)" );
+  }
+
   // Relaxations over successive subdomains with the same bounder, without reinitialisation as in
   // a branch-and-bound search: the bound in each subdomain is valid whatever came before. With the
   // Chebyshev-derived cuts on their own, the range of a function is not propagated in the

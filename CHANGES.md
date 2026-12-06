@@ -106,6 +106,18 @@ gaps.
   `SQuad::separate` and `SQuad::factorize` call `mc::SPolyBnd` with Armadillo.  The cuts of SCQ and DRLQ are
   unchanged to the last bit; SCDRL writes one equality, as SCQ did, where the remainder of a model is zero, in
   place of two inequalities.
+* **The monomials of the polynomial relaxations are made by `mc::SPolyBnd` too** (`add_monomial_variables`, MC++
+  5.2): for DRLQ, SCDRL and SCQ, `MINLPBND` gives it the monomials -- of the quadratic forms, or of the Chebyshev
+  models -- and the variables they are in, and gets the variables of the monomials in the polyhedral image, with the
+  cuts of their basis functions and products for SCDRL.  The monomials of a Chebyshev model are no longer expressions
+  inserted in the DAG of the model at every relaxation: each is one free variable of the DAG, made once for a
+  relaxation method, which gives it an identity from a relaxation to the next.  One case keeps its expressions: the
+  monomials of SCDRL in the model variables themselves (monomial basis, `MONSCALE` off), which are one with the
+  factors of the model that DRL relaxes -- the two methods together are tighter than either for it (-9.13 against
+  -11.44 and -10.81 on a product of four variables).  `MINLPBND` loses its own monomial code (`_set_mon_SQ`,
+  `_set_mon_SCDRL`, `_set_mon_DRL`, `_add_mon_DRL`, `_bnd_mon`, `_bnd_cheb`; 150 lines).  On 446 relaxations (8
+  problems, 6 combinations of methods, 14 settings) the cuts are the same up to the identity of the variables, and
+  the bounds equal: 432 to the last bit, the others to 2e-11.
 * **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
   equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
 
@@ -185,6 +197,15 @@ gaps.
   lifts; the lift could drop a constraint; an empty integer domain was not detected in constraint propagation; SCQ
   used the basis of SQUAD; DRLQ could attach the quadratic forms to the wrong functions; the refined cuts never
   reached the MIP (`nref > 0`).
+* **The refinement with breakpoints reaches DRLQ and SCQ** (`MINLPBND::refine_polrelax`, strategy `PWREF` of
+  `MINLGO`): it took the variables whose cuts come from an operation of the DAG, and the cuts of the quadratic forms
+  are appended without one, so that these two methods got no breakpoint and their bound did not move.  The monomials
+  of the polynomial relaxations and the variables they are in are now selected with `BKPTVARS = ALLVARS` (default).
+  On `x^2*y^2 - x^2 - y^2 + (x^4+y^4)/2` over [-1.5,2]x[-2,1.5], of minimum -1/2, five refinements took DRLQ from
+  -1 to -0.54 and SCQ from -6.19 to -0.86, where both stayed; SCDRL goes from -5.53 to -4.14 as before.  With the
+  other settings of `BKPTVARS`, DRLQ gets breakpoints on the model variables that its monomials are in; SCDRL and
+  SCQ get none, their monomials being in the scaled variables of the Chebyshev models.  The default route of `PWREF`
+  (quadratisation in the DAG, DRL) is unchanged.
 * **Multilinear terms of the Chebyshev models in four or more variables** (SCDRL and SCQ in the Chebyshev basis,
   at a model order of four or more): their envelopes are those of the product operation of MC++'s polyhedral image,
   whose cuts were not valid for an even number of factors from four on, and incomplete from five on (fixed in MC++
