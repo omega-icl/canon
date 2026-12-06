@@ -247,7 +247,7 @@ public:
         typedef MIPSLV<Interval> MIPREF; // MIP solver of the reformulations (SElim, SQuadOpt, SRed)
         MINLPBND.MIPSLV.SOLVER = MINLPPRE.MIPSLV.SOLVER = slv;
         for( auto* pOPT : { &MINLPBND, &MINLPPRE } )
-          pOPT->SELIM.MIPSLV.SOLVER = pOPT->SQUAD.MIPSLV.SOLVER = pOPT->SCQUAD.MIPSLV.SOLVER
+          pOPT->SELIM.MIPSLV.SOLVER = pOPT->POLY.SQUAD.MIPSLV.SOLVER = pOPT->SCPOLY.SQUAD.MIPSLV.SOLVER
           = pOPT->SRED.MIPSLV.SOLVER = (MIPREF::SOLVER_TYPE)(int)slv;
       }
 
@@ -1083,7 +1083,7 @@ MINLCP<T>::presolve
   _MINLPBND.options = options.MINLPBND;
   _MINLPBND.options.NCOCUTS = 0;
   if( options.DISPLEVEL > 1 )
-    _MINLPBND.options.SQUAD.MIPSLV.DISPLEVEL =
+    _MINLPBND.options.POLY.SQUAD.MIPSLV.DISPLEVEL =
     _MINLPBND.options.SELIM.MIPSLV.DISPLEVEL =
     _MINLPBND.options.SRED.MIPSLV.DISPLEVEL  = 1;
   _MINLPBND.options.TIMELIMIT = options.PRETIMELIMIT - stats.to_time( stats.walltime( _tstart ) );

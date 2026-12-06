@@ -404,14 +404,15 @@ def main():
   if MIPSLV.available( MIPSLV.HIGHS ):
     check( O.MINLPPRE.MIPSLV.HIGHS.PRESOLVE == True, "solver key passed on to the HIGHS options" )
   name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
-                  "DCQUADCUTS = 1\nBKPTDELTA = 8\nBKPTVARS = 2\n[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nNLPFEASREL = 1e-6\n" )
+                  "POLYDCCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYPRODUCT = 1\nSCPOLYBASIS = 0\nBKPTDELTA = 8\nBKPTVARS = 2\n[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nNLPFEASREL = 1e-6\n" )
   O = OPT(); O.CVRTOL = 0.5; O.read( name ); os.remove( name )
   B = O.MINLPBND
   check( O.STRATEGY == OPT.FSBB and O.MAXITER == 44 and O.CVRTOL == 1e-3 and B.MIPSLV.SOLVER == MIPSLV.HIGHS
          and O.MINLPPRE.MIPSLV.SOLVER == MIPSLV.CPLEX and O.MINLPSLV.MIPSLV.SOLVER == MIPSLV.GUROBI and O.MINLPSLV.NLPSLV.SOLVER == NLPSLV.SLSQP
-         and B.MIPSLV.SAFEBND == MIPSLV.SAFEALL and B.RELAXMETH == { B.DRL, B.SCDRL } and B.DCQUADCUTS
+         and B.MIPSLV.SAFEBND == MIPSLV.SAFEALL and B.RELAXMETH == { B.DRL, B.SCDRL } and B.POLY.DCCUTS == 1
+         and B.SCPOLY.DCCUTS == 2 and B.SCPOLY.PRODUCT == B.SCPOLY.MULTILINEAR and B.SCPOLY.BASIS == B.SCPOLY.MONOM
          and B.BKPTDELTA == 8. and B.BKPTVARS == B.ORIGVARS and O.MINLPSLV.NLPSLV.FEASREL == 1e-6,
-         "option file with the new keys: strategy (which resets the options first), solvers, safe bounds, relaxation methods, refinement, relative feasibility tolerance" )
+         "option file with the new keys: strategy (which resets the options first), solvers, safe bounds, relaxation methods, polynomial relaxations, refinement, relative feasibility tolerance" )
   # NLP solver in all places with the key NLPSOLVER, as MIPSOLVER for the MIP solvers; the key of the local search
   # takes precedence, wherever the two stand in the file
   for s in ( NLPSLV.SNOPT, NLPSLV.IPOPT, NLPSLV.SLSQP, NLPSLV.TORCH ):

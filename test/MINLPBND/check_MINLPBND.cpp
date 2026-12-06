@@ -543,7 +543,8 @@ int main( int argc, char** argv )
     }
   }
 
-  // Quadratic cuts with the eigenvalue decomposition of the quadratic forms (DCQUADCUTS): the bound
+  // Quadratic cuts with the eigenvalue decomposition of the quadratic forms (POLY.DCCUTS for the
+  // polynomial functions, SCPOLY.DCCUTS for the Chebyshev models; 1: in place of the products): the bound
   // stays below f*, and the relaxation is not weakened by these cuts: its optimal value, as the
   // solver reports it, is not below the value without them beyond the tolerances. The proven bound
   // is not compared: it is recovered from the multipliers of the solver, and on a badly scaled
@@ -561,9 +562,9 @@ int main( int argc, char** argv )
       try{
         mc::FFGraph DAG; TB B; setopt( B );
         prob.build( B, DAG );
-        B.options.DCQUADCUTS = dc;
-        if( tol >= 0. )   B.options.DCQUADTOL = tol;
-        if( ratio >= 0. ) B.options.DCQUADMAXRATIO = ratio;
+        B.options.POLY.DCCUTS = B.options.SCPOLY.DCCUTS = dc;
+        if( tol >= 0. )   B.options.POLY.DCTOL = B.options.SCPOLY.DCTOL = tol;
+        if( ratio >= 0. ) B.options.POLY.DCMAXRATIO = B.options.SCPOLY.DCMAXRATIO = ratio;
         if( cfg == 2 ){ B.options.RELAXMETH = { OPT::SCQ }; B.options.SCMODPROP = 3; B.setup(); }
         else{
           B.options.RELAXMETH = { OPT::DRLQ };
@@ -600,13 +601,13 @@ int main( int argc, char** argv )
         CHECK( r1.lb <= prob.fstar + tol && r1.val >= r0.val - tol, os.str() );
       }
 
-    // Eigen-terms with a negligible eigenvalue are not given a variable and cuts (DCQUADTOL, relative
+    // Eigen-terms with a negligible eigenvalue are not given a variable and cuts (DCTOL, relative
     // to the largest eigenvalue of the quadratic form): same optimal value as with all the eigen-terms
     // (0) and a smaller relaxation. With a tolerance that also neglects eigen-terms that matter, the
     // relaxation remains valid since their range is accounted for. No limit on the width of the
-    // eigen-terms here (DCQUADMAXRATIO), which would leave EX6_1_4 without DC cuts
+    // eigen-terms here (DCMAXRATIO), which would leave EX6_1_4 without DC cuts
     double const INF = mc::BASE_OPT::INF;
-    CHECK( OPT().DCQUADTOL == 1e-12, "DCQUADTOL is 1e-12 by default" );
+    CHECK( OPT().POLY.DCTOL == 1e-12 && OPT().SCPOLY.DCTOL == 1e-12, "POLY.DCTOL and SCPOLY.DCTOL are 1e-12 by default" );
     for( auto const& prob : probs )
       for( int cfg=0; cfg<3; cfg+=2 ){
         if( !only.empty() && only != tags[cfg] ) continue;
@@ -622,7 +623,7 @@ int main( int argc, char** argv )
                                   << r[0].val << " with all of them; " << r[1].naux << " auxiliary variables and " << r[1].ncut
                                   << " cuts instead of " << r[0].naux << " and " << r[0].ncut;
         CHECK( std::fabs( r[1].val - r[0].val ) <= tol && r[1].naux < r[0].naux && r[1].ncut < r[0].ncut, os.str() );
-        std::ostringstream os2; os2 << prob.name << ", " << tags[cfg] << " with DCQUADTOL 1e-3, 0.3 and 2: bounds " << r[2].lb << ", "
+        std::ostringstream os2; os2 << prob.name << ", " << tags[cfg] << " with DCTOL 1e-3, 0.3 and 2: bounds " << r[2].lb << ", "
                                     << r[3].lb << ", " << r[4].lb << " <= f* = " << prob.fstar
                                     << ( prob.check_at? ", relaxations feasible at x*": "" ) << "; " << r[2].naux << ", " << r[3].naux
                                     << ", " << r[4].naux << " auxiliary variables";
@@ -631,9 +632,9 @@ int main( int argc, char** argv )
       }
 
     // A quadratic form gets no DC cuts if one of its eigen-terms is much wider than the form itself
-    // (DCQUADMAXRATIO): HS071 keeps its DC cuts, EX6_1_4, whose eigen-terms are up to 1e5 times
+    // (DCMAXRATIO): HS071 keeps its DC cuts, EX6_1_4, whose eigen-terms are up to 1e5 times
     // wider than their forms, gets none, and its relaxation is then the one without DC cuts
-    CHECK( OPT().DCQUADMAXRATIO == 10., "DCQUADMAXRATIO is 10 by default" );
+    CHECK( OPT().POLY.DCMAXRATIO == 10. && OPT().SCPOLY.DCMAXRATIO == 10., "POLY.DCMAXRATIO and SCPOLY.DCMAXRATIO are 10 by default" );
     for( auto const& prob : probs ){
       if( prob.name != "HS071" && prob.name != "EX6_1_4" && prob.name != "TUNC29" ) continue;
       if( !only.empty() && only != tags[0] ) continue;
@@ -836,7 +837,7 @@ int main( int argc, char** argv )
       B.add_ctr( mc::BASE_OPT::LE, sqr(X[0])+sqr(X[1])+sqr(X[2])+sqr(X[3]) - 6 );
       B.add_ctr( mc::BASE_OPT::GE, X[0]*X[1]*X[3] + X[2] );
       B.options.RELAXMETH = meths; B.options.SCMODPROP = 3;
-      B.options.SCQUAD.BASIS = B.options.SCQUAD.MONOM; B.options.MONSCALE = false;
+      B.options.SCPOLY.BASIS = B.options.SCPOLY.MONOM; B.options.SCPOLY.SCALE = false;
       B.setup();
       int const stat = B.relax_model();
       ncut = B.relax_size().second;
@@ -937,17 +938,113 @@ int main( int argc, char** argv )
     CHECK( !feas, "integer domain [ceil(2.2),floor(2.8)] detected empty" );
   }
 
+  // Option sets of the polynomial relaxations: POLY for the polynomial functions of the model
+  // (quadratisation, DRLQ) and SCPOLY for the polynomial parts of the Chebyshev models (SCDRL, SCQ)
+  // act apart; cuts of the quadratic forms with the products, the decomposition into squares, or
+  // both (DCCUTS 0, 1, 2); a basis for the monomials of SCDRL (SCPOLY.BASIS) and one for the
+  // quadratic forms of SCQ (SCPOLY.SQUAD.BASIS); products of SCDRL as chains or multilinear terms
+  // (SCPOLY.PRODUCT)
+  if( only.empty() || only == "POLYOPT" ){
+    std::cout << "\n=== OPTION SETS OF THE POLYNOMIAL RELAXATIONS" << std::defaultfloat << std::setprecision(8) << std::endl;
+    typedef mc::MINLPBND<I>::Options OPT;
+    typedef OPT::SCPOLY_OPTIONS SCP;
+    OPT const D;
+    CHECK( D.POLY.SQUAD.BASIS == D.POLY.SQUAD.MONOM && !D.POLY.SQUADOPTIM && D.POLY.DCCUTS == 0 && D.POLY.PSDCUTS == 0
+        && D.SCPOLY.BASIS == SCP::CHEB && D.SCPOLY.SQUAD.BASIS == D.SCPOLY.SQUAD.CHEB && D.SCPOLY.SCALE
+        && D.SCPOLY.PRODUCT == SCP::BILINEAR && D.SCPOLY.DCCUTS == 0 && D.SCPOLY.PSDCUTS == 0,
+           "defaults: POLY in the monomial basis; SCPOLY in the Chebyshev basis for SCDRL and for SCQ, products as chains; no DC or PSD cuts" );
+    auto const& prob = *std::find_if( probs.begin(), probs.end(), []( Problem const& P ){ return P.name == "HS071"; } );
+    double const tol = 1e-5 * std::max( 1., std::fabs( prob.fstar ) );
+    // Relaxation of HS071 by a method with options set: proven bound, value reported by the solver,
+    // number of cuts, whether the relaxation is feasible at x* with a value <= f*, and the bound
+    // after nref refinements with breakpoints
+    struct Res { double lb = -1e30, val = -1e30, lbref = -1e30; size_t ncut = 0; bool atx = false; };
+    auto run = [&]( OPT::RELAX const meth, std::function<void(OPT&)> const& set, unsigned const nref=0 ){
+      Res r;
+      try{
+        mc::FFGraph DAG; TB B; setopt( B );
+        prob.build( B, DAG );
+        B.options.RELAXMETH = { meth }; B.options.SCMODPROP = 3;
+        set( B.options );
+        B.setup();
+        if( meth == OPT::DRLQ ){ B.propagate_bounds(); B.quadratize_polynomial_functions( false ); }
+        int stat = B.relax_model();
+        if( stat == 0 || stat == 1 ){ r.lb = B.relax_solver()->get_objective_bound(); r.val = B.relax_solver()->get_objective(); }
+        r.ncut = B.relax_size().second;
+        auto X = B.full_point( prob.xstar );
+        stat = B.relax_eval( X.data() );
+        r.atx = ( stat == 0 || stat == 1 ) && B.relax_solver()->get_objective_bound() <= prob.fstar + tol;
+        if( nref ) B.relax_model();
+        for( unsigned k=0; k<nref; ++k ){
+          B.refine_polrelax();
+          stat = B.relax_model( nullptr, nullptr, nullptr, nullptr, 0, true, false );
+          r.lbref = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): 1e30;
+        }
+      }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ std::cout << "  exception " << e.what() << std::endl; }
+      catch( mc::MIPSLV<I>::Exceptions& e ){ std::cout << "  exception " << e.what() << std::endl; }
+      catch( ... ){ std::cout << "  unknown exception" << std::endl; }
+      return r;
+    };
+    auto same  = [&]( Res const& a, Res const& b ){ return a.ncut == b.ncut && std::fabs( a.val - b.val ) <= tol; };
+    auto valid = [&]( Res const& a ){ return a.lb > -1e29 && a.lb <= prob.fstar + tol && a.atx; };
+    auto none  = []( OPT& ){};
+
+    // POLY and SCPOLY apart
+    Res const q0 = run( OPT::DRLQ, none ), q1 = run( OPT::DRLQ, []( OPT& O ){ O.POLY.DCCUTS = 1; } ),
+              qs = run( OPT::DRLQ, []( OPT& O ){ O.SCPOLY.DCCUTS = 1; O.SCPOLY.PSDCUTS = 2; } );
+    Res const s0 = run( OPT::SCQ, none ), s1 = run( OPT::SCQ, []( OPT& O ){ O.SCPOLY.DCCUTS = 1; } ),
+              sp = run( OPT::SCQ, []( OPT& O ){ O.POLY.DCCUTS = 1; O.POLY.PSDCUTS = 2; } );
+    CHECK( valid( q0 ) && valid( q1 ) && valid( s0 ) && valid( s1 ) && q1.ncut > q0.ncut && same( qs, q0 ) && s1.ncut > s0.ncut && same( sp, s0 ),
+           "HS071: POLY.DCCUTS acts on DRLQ (" << q0.ncut << " cuts, " << q1.ncut << " with DC cuts) and not on SCQ; SCPOLY.DCCUTS acts on SCQ ("
+           << s0.ncut << " cuts, " << s1.ncut << " with DC cuts) and not on DRLQ" );
+
+    // Products and decomposition into squares together
+    Res const q2 = run( OPT::DRLQ, []( OPT& O ){ O.POLY.DCCUTS = 2; } ), s2 = run( OPT::SCQ, []( OPT& O ){ O.SCPOLY.DCCUTS = 2; } );
+    CHECK( valid( q2 ) && valid( s2 ) && q2.ncut > q1.ncut && s2.ncut > s1.ncut
+        && q2.val >= std::max( q0.val, q1.val ) - tol && s2.val >= std::max( s0.val, s1.val ) - tol,
+           "HS071, DCCUTS = 2 (products and squares): " << q2.ncut << " cuts with DRLQ, " << s2.ncut << " with SCQ; values " << q2.val << " and "
+           << s2.val << " not below those of 0 and 1; bounds <= f* = " << prob.fstar << ", relaxations feasible at x*" );
+
+    // One basis for the monomials of SCDRL, one for the quadratic forms of SCQ
+    Res const d0 = run( OPT::SCDRL, none ), dm = run( OPT::SCDRL, []( OPT& O ){ O.SCPOLY.BASIS = SCP::MONOM; } ),
+              dq = run( OPT::SCDRL, []( OPT& O ){ O.SCPOLY.SQUAD.BASIS = O.SCPOLY.SQUAD.MONOM; } );
+    Res const sm = run( OPT::SCQ, []( OPT& O ){ O.SCPOLY.SQUAD.BASIS = O.SCPOLY.SQUAD.MONOM; } ),
+              sb = run( OPT::SCQ, []( OPT& O ){ O.SCPOLY.BASIS = SCP::MONOM; } );
+    CHECK( valid( d0 ) && valid( dm ) && valid( sm ) && dm.ncut != d0.ncut && same( dq, d0 ) && sm.ncut != s0.ncut && same( sb, s0 ),
+           "HS071: SCPOLY.BASIS is the basis of SCDRL (" << d0.ncut << " cuts in the Chebyshev basis, " << dm.ncut
+           << " in the monomial basis) and SCPOLY.SQUAD.BASIS that of SCQ (" << s0.ncut << " and " << sm.ncut << "), apart" );
+
+    // Products of SCDRL: chains (default) or multilinear terms; SCQ has no such products
+    auto multi = []( OPT& O ){ O.SCPOLY.PRODUCT = SCP::MULTILINEAR; };
+    Res const dml = run( OPT::SCDRL, multi ), sml = run( OPT::SCQ, multi );
+    Res const dmm = run( OPT::SCDRL, []( OPT& O ){ O.SCPOLY.PRODUCT = SCP::MULTILINEAR; O.SCPOLY.BASIS = SCP::MONOM; } );
+    CHECK( valid( dml ) && valid( dmm ) && d0.ncut < dml.ncut && d0.val >= dml.val - tol && same( sml, s0 ),
+           "HS071, SCDRL: " << d0.ncut << " cuts with the products as chains, " << dml.ncut << " as multilinear terms (" << dmm.ncut
+           << " in the scaled monomial basis); value " << d0.val << " not below " << dml.val << "; SCQ unchanged" );
+    // Refinement: the partial products of the chains take breakpoints, a multilinear term does not
+    auto ord4 = []( OPT& O ){ O.SCMODPROP = 4; };
+    Res const dcr = run( OPT::SCDRL, ord4, 4 ), dmr = run( OPT::SCDRL, []( OPT& O ){ O.SCMODPROP = 4; O.SCPOLY.PRODUCT = SCP::MULTILINEAR; }, 4 );
+    CHECK( valid( dcr ) && valid( dmr ) && dcr.lbref <= prob.fstar + tol && dmr.lbref <= prob.fstar + tol && dcr.lbref > dcr.lb + tol,
+           "HS071, SCDRL at order 4 with 4 refinements: bound " << dcr.lb << " to " << dcr.lbref << " with chains (" << dmr.lb << " to "
+           << dmr.lbref << " with multilinear terms); <= f* = " << prob.fstar );
+  }
+
   // Multilinear terms of the Chebyshev models in four and five variables, at an order that keeps
-  // them: their envelopes over the scaled variables are those of the product operation of the
-  // polyhedral image, whose cuts were not valid for an even number of factors from four on. The
-  // minimum of -x0*x1*x2*x3 on [-1,1]^4 with x0+x1+x2+x3 >= 3.6 is -1 at (1,1,1,1), where the cuts
-  // left -0.896 at best; likewise with five variables and the minimum at the same vertex
+  // them: with SCPOLY.PRODUCT = MULTILINEAR their envelopes over the scaled variables are those of
+  // the product operation of the polyhedral image, whose cuts were not valid for an even number of
+  // factors from four on. The minimum of -x0*x1*x2*x3 on [-1,1]^4 with x0+x1+x2+x3 >= 3.6 is -1 at
+  // (1,1,1,1), where the cuts left -0.896 at best; likewise with five variables and the minimum at
+  // the same vertex. Also with the products as chains (the default)
   {
     typedef mc::MINLPBND<I>::Options OPT;
+    typedef OPT::SCPOLY_OPTIONS SCP;
     std::cout << "\n=== Multilinear terms of the Chebyshev models" << std::endl;
     for( unsigned n : { 4u, 5u } )
       for( auto const& meth : { std::set<OPT::RELAX>{ OPT::SCDRL }, std::set<OPT::RELAX>{ OPT::DRL, OPT::SCDRL },
-                                std::set<OPT::RELAX>{ OPT::SCQ } } ){
+                                std::set<OPT::RELAX>{ OPT::SCQ } } )
+       for( auto const product : { SCP::MULTILINEAR, SCP::BILINEAR } ){
+        if( meth.count( OPT::SCQ ) && product == SCP::BILINEAR ) continue; // no such products in SCQ
         mc::FFGraph DAG; TB B; setopt( B );
         std::vector<mc::FFVar> X(n); for( auto& x: X ) x.set( &DAG );
         B.set_dag( &DAG ); B.set_var( n, X.data(), -1, 1 );
@@ -955,9 +1052,10 @@ int main( int argc, char** argv )
         for( unsigned i=1; i<n; i++ ){ prod *= X[i]; sum += X[i]; }
         B.set_obj( mc::BASE_OPT::MIN, -prod );
         B.add_ctr( mc::BASE_OPT::GE, sum - ( n - 0.4 ) );
-        B.options.RELAXMETH = meth; B.options.SCMODPROP = n;
+        B.options.RELAXMETH = meth; B.options.SCMODPROP = n; B.options.SCPOLY.PRODUCT = product;
         B.setup();
-        std::string const tag = std::to_string( n ) + " variables, " + ( meth.count( OPT::SCQ )? "SCQ": meth.size() > 1? "DRL+SCDRL": "SCDRL" );
+        std::string const tag = std::to_string( n ) + " variables, " + ( meth.count( OPT::SCQ )? "SCQ": meth.size() > 1? "DRL+SCDRL": "SCDRL" )
+                              + ( meth.count( OPT::SCQ )? "": product == SCP::BILINEAR? ", chains": ", multilinear terms" );
         relax( B, tag, -1. );
       }
   }

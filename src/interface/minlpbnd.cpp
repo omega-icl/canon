@@ -35,7 +35,8 @@
 // class mc::MINLPREF. The MIP solver of the relaxations is selected at run time in
 // options.MIPSLV.SOLVER, and is read as a MIPSLV object after a solve (relax_solver).
 // The binders mipslv.cpp and minlpref.cpp must be registered before this one; the options of
-// MC++ classes (POLIMG, SCMODEL) are bound in the MC++ module
+// MC++ classes (POLIMG, SCMODEL) are bound in the MC++ module, as are the enumerations of the
+// bases (SQuad.Options.BASIS_TYPE) and of the products (SPolyBnd.PRODUCT_TYPE) that SCPOLY takes
 #include "minlpbnd.hpp"
 typedef mc::MINLPREF<I>  MINLPREF;
 typedef mc::MINLPBND<I>  MINLPBND;
@@ -125,6 +126,30 @@ void mc_minlpbnd( py::module_ &m )
 
 py::class_<MINLPBND,MINLPREF> pyMINLPBND( m, "MINLPBND", py::multiple_inheritance() );
 
+// Options for the polynomial parts of the Chebyshev models
+
+typedef MINLPBND::Options::SCPOLY_OPTIONS OPTSCPOLY;
+typedef decltype(MINLPREF::Options::POLYREL::SQUAD) OPTSQUAD;
+typedef OPTSQUAD::BASIS_TYPE BASIS_TYPE;
+py::class_<OPTSCPOLY,MINLPREF::Options::POLYREL> pyOptionsSCPOLY( pyMINLPBND, "OptionsSCPOLY",
+  "Options for the polynomial parts of the sparse Chebyshev models of the functions (relaxations SCDRL and SCQ): their monomials and the cuts of their quadratic forms" );
+pyOptionsSCPOLY
+ .def( py::init<>() )
+ .def( py::init<OPTSCPOLY const&>() )
+ .def( "reset", []( OPTSCPOLY& self ){ self.reset(); }, "Reset options to default" )
+ .def_property( "BASIS",
+   []( OPTSCPOLY const& self ){ return (BASIS_TYPE)self.BASIS; },
+   []( OPTSCPOLY& self, BASIS_TYPE const b ){ self.BASIS = b; },
+   "Basis of the monomials that the cuts of SCDRL are linear in [Default: CHEB=products of Chebyshev polynomials in the scaled variables of the models; MONOM=monomials, in the scaled variables with SCALE and in the model variables otherwise]. The models are propagated in the Chebyshev basis (SCMODEL) and converted afterwards; the basis of the quadratic forms of SCQ is SQUAD.BASIS, with the same meaning" )
+ .def_readwrite( "SCALE",   &OPTSCPOLY::SCALE,   "Whether the monomials of the monomial basis (BASIS for SCDRL, SQUAD.BASIS for SCQ) are in the variables scaled to [-1,1], rather than in the model variables [Default: True]" )
+ .def_readwrite( "PRODUCT", &OPTSCPOLY::PRODUCT, "How a monomial with three basis functions or more is relaxed by SCDRL [Default: BILINEAR=a chain of binary products, whose partial products are shared between the monomials and take breakpoints in refine_polrelax; MULTILINEAR=the envelopes of the multilinear term where the ranges of the basis functions are centred at zero, as those of Chebyshev polynomials are, and the chain otherwise]. The monomials in the model variables (BASIS = MONOM without SCALE) are chains whatever this option" )
+;
+// The enumerations of pymcpp, as attributes of the class
+pyOptionsSCPOLY.attr( "MONOM" )       = py::cast( BASIS_TYPE( OPTSQUAD::MONOM ) );
+pyOptionsSCPOLY.attr( "CHEB" )        = py::cast( BASIS_TYPE( OPTSQUAD::CHEB ) );
+pyOptionsSCPOLY.attr( "BILINEAR" )    = py::cast( OPTSCPOLY::PRODUCT_TYPE( OPTSCPOLY::BILINEAR ) );
+pyOptionsSCPOLY.attr( "MULTILINEAR" ) = py::cast( OPTSCPOLY::PRODUCT_TYPE( OPTSCPOLY::MULTILINEAR ) );
+
 // Options
 
 py::class_<MINLPBND::Options,MINLPREF::Options> pyMINLPBNDOptions( pyMINLPBND, "Options" );
@@ -170,13 +195,12 @@ pyMINLPBNDOptions
    "Variables given breakpoints by refine_polrelax (BKPT_VARS) [Default: ALLVARS]" )
  .def_readwrite( "LINCTRSEP", &MINLPBND::Options::LINCTRSEP, "Whether to separate the linear constraints before relaxation [Default: False]" )
  .def_readwrite( "BCHPRIM",   &MINLPBND::Options::BCHPRIM,   "Branch priority of the primary variables, e.g. over the auxiliary variables of a quadratization [Default: 0]" )
- .def_readwrite( "MONSCALE",  &MINLPBND::Options::MONSCALE,  "Whether to scale the monomials in the sparse quadratic forms [Default: True]" )
  .def_readwrite( "SCMODPROP", &MINLPBND::Options::SCMODPROP, "Order of the Chebyshev models [Default: 3; 0=none]" )
  .def_readwrite( "SCMODCUTS", &MINLPBND::Options::SCMODCUTS, "Order of the cuts from the Chebyshev models [Default: 0=same as SCMODPROP]" )
  .def_readwrite( "SCMODDMAX", &MINLPBND::Options::SCMODDMAX, "Maximum diameter of the Chebyshev models for cut generation [Default: BASEOPT.INF]" )
  .def_readwrite( "SCMODEL",   &MINLPBND::Options::SCMODEL,   "Options of the Chebyshev models (SCModel.Options of the MC++ module)" )
  .def_readwrite( "POLIMG",    &MINLPBND::Options::POLIMG,    "Options of the polyhedral relaxation (PolImg.Options of the MC++ module)" )
- .def_readwrite( "SCQUAD",    &MINLPBND::Options::SCQUAD,    "Options of the quadratization of the Chebyshev models (SQuadOpt.Options)" )
+ .def_readwrite( "SCPOLY",    &MINLPBND::Options::SCPOLY,    "Options for the polynomial parts of the Chebyshev models (MINLPBND.OptionsSCPOLY): monomials of SCDRL (SCPOLY.BASIS, SCPOLY.SCALE, SCPOLY.PRODUCT), quadratization of SCQ (SCPOLY.SQUAD, incl. its basis SCPOLY.SQUAD.BASIS) and cuts of its quadratic forms (SCPOLY.DCCUTS, SCPOLY.DCTOL, SCPOLY.DCMAXRATIO, SCPOLY.PSDCUTS)" )
  .def_readwrite( "MIPSLV",    &MINLPBND::Options::MIPSLV,    "Options of the MIP solver of the relaxations (MIPSLV.Options), including the solver MIPSLV.SOLVER, and the safe bounds MIPSLV.SAFEBND [Default: SAFELP]" )
 ;
 

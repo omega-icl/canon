@@ -139,16 +139,24 @@ def main():
 
   print( "\n=== OPTIONS" )
   B = MINLPBND(); o = B.options
-  check( o.RELAXMETH == { o.DRL } and o.OBBTMAX == 5 and o.OBBTCONT and o.SCMODPROP == 3 and o.SCQUAD.BASIS == o.SCQUAD.CHEB
+  check( o.RELAXMETH == { o.DRL } and o.OBBTMAX == 5 and o.OBBTCONT and o.SCMODPROP == 3 and o.SCPOLY.SQUAD.BASIS == o.SCPOLY.SQUAD.CHEB
+         and o.SCPOLY.BASIS == o.SCPOLY.CHEB and o.SCPOLY.SCALE and o.SCPOLY.PRODUCT == o.SCPOLY.BILINEAR and o.SCPOLY.DCCUTS == 0
+         and o.POLY.SQUAD.BASIS == o.POLY.SQUAD.MONOM and o.POLY.DCCUTS == 0 and not o.POLY.SQUADOPTIM
          and o.CPMAX == 20 and o.MIPSLV.DISPLEVEL == 0 and isinstance( o, canon.MINLPREF.Options ),
          "default options, those of MINLPREF included" )
   o.RELAXMETH = { o.DRLQ, o.SCQ }; o.OBBTMAX = 2; o.OBBTTHRES = 0.2; o.LINCTRSEP = True; o.SCMODDMAX = 10.
   o.MIPSLV.FEASTOL = 1e-8; o.MIPSLV.SAFEBND = MIPSLV.SAFEALL; o.POLIMG.BREAKPOINT_RTOL = 1e-4; o.SCMODEL.MIXED_IA = False
-  o.SCQUAD.MIPSLV.TIMELIMIT = 7.; o.CPTHRES = 0.5
+  o.SCPOLY.SQUAD.MIPSLV.TIMELIMIT = 7.; o.CPTHRES = 0.5
+  o.SCPOLY.BASIS = o.SCPOLY.MONOM; o.SCPOLY.PRODUCT = o.SCPOLY.MULTILINEAR; o.SCPOLY.SCALE = False; o.SCPOLY.PSDCUTS = 1
+  o.POLY.DCCUTS = 2; o.POLY.DCTOL = 1e-9; o.POLY.SQUAD.REDUC = True
   o = B.options
   check( o.RELAXMETH == { o.DRLQ, o.SCQ } and o.OBBTMAX == 2 and o.OBBTTHRES == 0.2 and o.LINCTRSEP and o.SCMODDMAX == 10.
          and o.MIPSLV.FEASTOL == 1e-8 and o.MIPSLV.SAFEBND == MIPSLV.SAFEALL and o.POLIMG.BREAKPOINT_RTOL == 1e-4
-         and not o.SCMODEL.MIXED_IA and o.SCQUAD.MIPSLV.TIMELIMIT == 7. and o.CPTHRES == 0.5,
+         and not o.SCMODEL.MIXED_IA and o.SCPOLY.SQUAD.MIPSLV.TIMELIMIT == 7. and o.CPTHRES == 0.5
+         and o.SCPOLY.BASIS == o.SCPOLY.MONOM and o.SCPOLY.PRODUCT == o.SCPOLY.MULTILINEAR and not o.SCPOLY.SCALE and o.SCPOLY.PSDCUTS == 1
+         and o.SCPOLY.DCCUTS == 0 and o.POLY.DCCUTS == 2 and o.POLY.DCTOL == 1e-9 and o.POLY.SQUAD.REDUC and not o.SCPOLY.SQUAD.REDUC
+         and isinstance( o.POLY, canon.MINLPREF.OptionsPOLYREL ) and isinstance( o.SCPOLY, canon.MINLPREF.OptionsPOLYREL )
+         and type( o.POLY ) is canon.MINLPREF.OptionsPOLY and type( o.SCPOLY ) is canon.MINLPBND.OptionsSCPOLY,
          "options set and read back, nested options and sets included" )
   B.options.SELIM.MIPSLV = B.options.MIPSLV
   check( B.options.SELIM.MIPSLV.FEASTOL == 1e-8 and B.options.SELIM.MIPSLV.SAFEBND == MIPSLV.SAFEALL,
@@ -274,7 +282,8 @@ def main():
              "%s, p = %g: bound %.8g <= f* = %.6g, equal to the bound with the number in the model (%.8g)" % ( tag, pv, lb, fs, lbn ) )
 
   print( "\n=== DC CUTS" )
-  # Quadratic cuts with the eigenvalue decomposition of the quadratic forms (DCQUADCUTS): the
+  # Quadratic cuts with the eigenvalue decomposition of the quadratic forms (POLY.DCCUTS for the
+  # polynomial functions, SCPOLY.DCCUTS for the Chebyshev models; 1: in place of the products): the
   # bound stays below f*, and is not below the bound without these cuts beyond the tolerances;
   # the relaxation is feasible at x*
   cfgs = configurations()
@@ -286,7 +295,7 @@ def main():
       # solver, and on a badly scaled relaxation can be well below the optimal value while valid
       lbs = {}; vals = {}; feas = True
       for dc in ( False, True ):
-        B = MINLPBND(); setopt( B ); build( B ); B.options.DCQUADCUTS = dc
+        B = MINLPBND(); setopt( B ); build( B ); B.options.POLY.DCCUTS = B.options.SCPOLY.DCCUTS = int( dc )
         try:
           cfgs[tag]( B )
           stat = B.relax_model()
@@ -302,27 +311,27 @@ def main():
              % ( name, tag, lbs[True], fstar, vals[True], vals[False], "; relaxation feasible at x*" if check_at else "" ) )
   lbs = {}
   for dc in ( False, True ):
-    B = MINLPBND(); setopt( B ); model_par( B ); B.options.DCQUADCUTS = dc; B.options.RELAXMETH = { O.SCQ }; B.setup()
+    B = MINLPBND(); setopt( B ); model_par( B ); B.options.SCPOLY.DCCUTS = int( dc ); B.options.RELAXMETH = { O.SCQ }; B.setup()
     lbs[dc] = bound( B, B.relax_model( par=[ 2. ] ) )
   check( lbs[True] > lbs[False] + 1e-3 and lbs[True] <= 2.57512 + 1e-5,
          "parametric model, SCQ with p = 2: the DC cuts raise the bound from %.6g to %.6g <= f* = 2.57512" % ( lbs[False], lbs[True] ) )
   # the relaxation can be rebuilt any number of times
-  B = MINLPBND(); setopt( B ); MODELS["HS071"][0]( B ); B.options.DCQUADCUTS = True; cfgs["QUAD(false)+DRLQ"]( B )
+  B = MINLPBND(); setopt( B ); MODELS["HS071"][0]( B ); B.options.POLY.DCCUTS = 1; cfgs["QUAD(false)+DRLQ"]( B )
   rep = [ bound( B, B.relax_model() ) for k in range( 3 ) ]
   stat, nred = B.reduce_bounds()
   rep.append( bound( B, B.relax_model( resetbnd=False ) ) )
   check( near( rep[0], rep[1], 1e-9 ) and near( rep[0], rep[2], 1e-9 ) and solved( stat ) and rep[3] >= rep[0] - 1e-6 and rep[3] <= MODELS["HS071"][1] + 1e-5,
          "HS071 with DC cuts: same bound from repeated relaxations (%.8g); bound tightening, then %.8g" % ( rep[0], rep[3] ) )
-  # Eigen-terms with a negligible eigenvalue are not given a variable and cuts (DCQUADTOL, relative
+  # Eigen-terms with a negligible eigenvalue are not given a variable and cuts (DCTOL, relative
   # to the largest eigenvalue of the quadratic form): same optimal value as with all the eigen-terms
   # (0) and a smaller model, counted in lines of the model file. With a tolerance that also neglects
   # eigen-terms that matter, the relaxation remains valid since their range is accounted for. No
-  # limit on the width of the eigen-terms here (DCQUADMAXRATIO), which would leave EX6_1_4 without
+  # limit on the width of the eigen-terms here (DCMAXRATIO), which would leave EX6_1_4 without
   # DC cuts, unless a ratio is given
   def dc_tol( build, tag, tol, xstar=None, par=None, ratio=INF, dc=True, val=False ):
-    B = MINLPBND(); setopt( B ); build( B ); B.options.DCQUADCUTS = dc
-    if tol is not None: B.options.DCQUADTOL = tol
-    if ratio is not None: B.options.DCQUADMAXRATIO = ratio
+    B = MINLPBND(); setopt( B ); build( B ); B.options.POLY.DCCUTS = B.options.SCPOLY.DCCUTS = int( dc )
+    if tol is not None: B.options.POLY.DCTOL = B.options.SCPOLY.DCTOL = tol
+    if ratio is not None: B.options.POLY.DCMAXRATIO = B.options.SCPOLY.DCMAXRATIO = ratio
     lp = os.path.join( tmpdir, "dc.lp" ); B.options.MIPSLV.OUTPUTFILE = lp
     cfgs[tag]( B ) if tag in cfgs else B.setup()
     stat = B.relax_model() if par is None else B.relax_model( par=par )
@@ -334,7 +343,7 @@ def main():
       B.options.MIPSLV.OUTPUTFILE = ""
       stat = B.relax_eval( xstar ); feas = solved( stat )
     return lb, size, feas
-  check( MINLPBND().options.DCQUADTOL == 1e-12, "DCQUADTOL is 1e-12 by default" )
+  check( MINLPBND().options.POLY.DCTOL == 1e-12 and MINLPBND().options.SCPOLY.DCTOL == 1e-12, "POLY.DCTOL and SCPOLY.DCTOL are 1e-12 by default" )
   tmpdir = tempfile.mkdtemp()
   for name, tag in ( ( "HS071", "QUAD(false)+DRLQ" ), ( "HS071", "SCQ" ), ( "EX6_1_4", "QUAD(false)+DRLQ" ), ( "EX6_1_4", "SCQ" ), ( "TUNC29", "SCQ" ) ):
     if only is not None and only != tag: continue
@@ -347,12 +356,12 @@ def main():
            % ( name, tag, lbd, lb0, sized, size0 ) )
     res = [ dc_tol( build, tag, t, xstar if check_at else None ) for t in ( 1e-3, 0.3, 2. ) ]
     check( all( lb <= fstar + tol and feas for lb, size, feas in res ) and res[2][1] < sized and all( size <= sized for lb, size, feas in res ),
-           "%s, %s with DCQUADTOL 1e-3, 0.3 and 2: bounds %s <= f* = %.8g%s; models of %s lines"
+           "%s, %s with DCTOL 1e-3, 0.3 and 2: bounds %s <= f* = %.8g%s; models of %s lines"
            % ( name, tag, ", ".join( "%.8g" % r[0] for r in res ), fstar, ", relaxations feasible at x*" if check_at else "", ", ".join( "%d" % r[1] for r in res ) ) )
   # A quadratic form gets no DC cuts if one of its eigen-terms is much wider than the form itself
-  # (DCQUADMAXRATIO): HS071 keeps its DC cuts; EX6_1_4, whose eigen-terms are up to 1e5 times wider
+  # (DCMAXRATIO): HS071 keeps its DC cuts; EX6_1_4, whose eigen-terms are up to 1e5 times wider
   # than their forms, gets none, and its relaxation is then the one without DC cuts
-  check( MINLPBND().options.DCQUADMAXRATIO == 10., "DCQUADMAXRATIO is 10 by default" )
+  check( MINLPBND().options.POLY.DCMAXRATIO == 10. and MINLPBND().options.SCPOLY.DCMAXRATIO == 10., "POLY.DCMAXRATIO and SCPOLY.DCMAXRATIO are 10 by default" )
   for name in ( "HS071", "EX6_1_4", "TUNC29" ):
     tag = "QUAD(false)+DRLQ"
     if only is not None and only != tag: continue
@@ -370,6 +379,23 @@ def main():
   res = [ dc_tol( scq_par, "", t, par=[ 2. ] )[0] for t in ( 0., None, 2. ) ]
   check( near( res[0], res[1], 1e-6 ) and res[1] > lbs[False] + 1e-3 and res[2] >= lbs[False] - 1e-6 and res[2] <= 2.57512 + 1e-5,
          "parametric model, SCQ with p = 2: bound %.6g without the negligible eigen-terms, %.6g with all of them; %.6g <= f* = 2.57512 with every eigen-term neglected" % ( res[1], res[0], res[2] ) )
+  # Options of the polynomial parts of the Chebyshev models (SCPOLY): the products of SCDRL as chains
+  # (default) or as multilinear terms, and the basis of SCDRL apart from that of the quadratic forms
+  # of SCQ, reach the relaxations; sizes counted in lines of the model file
+  def scpoly( meth, set ):
+    def build( B ): MODELS["HS071"][0]( B ); B.options.RELAXMETH = { meth }; set( B.options.SCPOLY )
+    return dc_tol( build, "", None, dc=False )[:2]
+  def multi( P ): P.PRODUCT = P.MULTILINEAR
+  def monom( P ): P.BASIS = P.MONOM
+  def qmonom( P ): P.SQUAD.BASIS = P.SQUAD.MONOM
+  def none( P ): pass
+  fs = MODELS["HS071"][1]
+  d0, dml, dm, dq = ( scpoly( O.SCDRL, f ) for f in ( none, multi, monom, qmonom ) )
+  s0, sm, sb, sml = ( scpoly( O.SCQ, f ) for f in ( none, qmonom, monom, multi ) )
+  check( all( r[0] <= fs + 1e-5 for r in ( d0, dml, dm, s0, sm ) ) and d0[1] < dml[1] and dm[1] != d0[1] and dq == d0
+         and sm[1] != s0[1] and sb == s0 and sml == s0,
+         "HS071: SCPOLY.PRODUCT (models of %d lines with chains, %d with multilinear terms) and SCPOLY.BASIS (%d in the monomial basis) act on SCDRL only; SCPOLY.SQUAD.BASIS (%d lines, %d in the monomial basis) on SCQ only; bounds <= f*"
+         % ( d0[1], dml[1], dm[1], s0[1], sm[1] ) )
   os.rmdir( tmpdir )
 
   # Refinement of the relaxation with breakpoints (refine_polrelax): number of breakpoints added,

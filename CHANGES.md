@@ -84,8 +84,8 @@ gaps.
   `MIPFIXEDBASIS`, `MIPSYMCUTS` and `MIPSLV`.  The options are a member of each object, no longer static, and one
   object for both classes: `mc::SQuad::options` refers to those of the `SQuadOpt` it belongs to.  `optimize` throws
   `mc::SQuadOpt::Exceptions` (`MIPERR`, `MIPQUAD`); the inherited members throw `mc::SQuad::Exceptions`.  `MINLPREF`
-  and `MINLPBND` use `SQuadOpt`, with the same options `SQUAD` and `SCQUAD`.  The quadratic forms are unchanged: the
-  checks of `SQuad`, now run on `SQuadOpt`, and those of `MINLPBND` print what they printed.
+  and `MINLPBND` use `SQuadOpt`, with its options in `POLY.SQUAD` and `SCPOLY.SQUAD` (below).  The quadratic forms are
+  unchanged: the checks of `SQuad`, now run on `SQuadOpt`, and those of `MINLPBND` print what they printed.
 * **The basis of the sparse polynomials** (with MC++ 5.2, where an `mc::SPoly` carries its own basis): `SQuad`,
   `SElimEnv`, `SRed` and `MINLPREF` neither read nor write the default basis `mc::SPoly::options.BASIS`, a static
   shared by every environment and thread.  `SQuad` wrote it before each operation; `SElimEnv` and `MINLPREF` set it
@@ -98,11 +98,11 @@ gaps.
   reformulations read in the wrong basis) and now prints what it prints with the monomial default.
 * **Relaxations of polynomials shared with MC++** (with MC++ 5.2, `mc::SPolyBnd`): the cuts of `MINLPBND` for the
   polynomial part of the Chebyshev models and for the quadratic forms of `SQuad` are those of
-  `mc::SPolyBnd` -- `monomial` for the expression of a monomial in the DAG (a chain of bilinear terms in the monomial
-  basis, a multilinear term in the Chebyshev basis, as before), `add_monomial_cuts` for SCDRL, `add_quadratic_cuts`
-  for SCQ and DRLQ, with the products as quadratic terms or auxiliary variables, the decomposition by eigenvalues
-  (`DCQUADCUTS`, `DCQUADTOL`, `DCQUADMAXRATIO`), the reduction equalities and the PSD cuts.  `MINLPBND` keeps the
-  quadratisation, the functions and their parameter monomials, the scaled variables and the options.
+  `mc::SPolyBnd` -- `monomial` for the expression of a monomial in the DAG (a chain of bilinear terms, or a
+  multilinear term), `add_monomial_cuts` for SCDRL, `add_quadratic_cuts` for SCQ and DRLQ, with the products as
+  quadratic terms or auxiliary variables, the decomposition by eigenvalues (`DCCUTS`, `DCTOL`, `DCMAXRATIO`), the
+  reduction equalities and the PSD cuts.  `MINLPBND` keeps the quadratisation, the functions and their parameter
+  monomials, the scaled variables and the options.
   `SQuad::separate` and `SQuad::factorize` call `mc::SPolyBnd` with Armadillo.  The cuts of SCQ and DRLQ are
   unchanged to the last bit; SCDRL writes one equality, as SCQ did, where the remainder of a model is zero, in
   place of two inequalities.
@@ -112,12 +112,24 @@ gaps.
   cuts of their basis functions and products for SCDRL.  The monomials of a Chebyshev model are no longer expressions
   inserted in the DAG of the model at every relaxation: each is one free variable of the DAG, made once for a
   relaxation method, which gives it an identity from a relaxation to the next.  One case keeps its expressions: the
-  monomials of SCDRL in the model variables themselves (monomial basis, `MONSCALE` off), which are one with the
+  monomials of SCDRL in the model variables themselves (monomial basis, `SCPOLY.SCALE` off), which are one with the
   factors of the model that DRL relaxes -- the two methods together are tighter than either for it (-9.13 against
   -11.44 and -10.81 on a product of four variables).  `MINLPBND` loses its own monomial code (`_set_mon_SQ`,
   `_set_mon_SCDRL`, `_set_mon_DRL`, `_add_mon_DRL`, `_bnd_mon`, `_bnd_cheb`; 150 lines).  On 446 relaxations (8
   problems, 6 combinations of methods, 14 settings) the cuts are the same up to the identity of the variables, and
   the bounds equal: 432 to the last bit, the others to 2e-11.
+* **The options of the polynomial relaxations are in two sets**, with the names of `mc::FFSPoly::Options` in MC++:
+  `MINLPREF::Options::POLY` for the polynomial functions of the model -- their quadratisation and the cuts of DRLQ --
+  and `MINLPBND::Options::SCPOLY` for the polynomial parts of the Chebyshev models -- SCDRL and SCQ.  Both hold
+  `SQUAD` (the options of `SQuadOpt`), `DCCUTS`, `DCTOL`, `DCMAXRATIO` and `PSDCUTS`; `POLY` adds `SQUADOPTIM`, and
+  `SCPOLY` adds `BASIS`, `SCALE` and `PRODUCT`.  They replace `SQUAD`, `QUADOPTIM`, `SCQUAD`, `MONSCALE` and the four
+  options `DCQUADCUTS`, `DCQUADTOL`, `DCQUADMAXRATIO`, `PSDQUADCUTS`, which DRLQ and SCQ shared: the two methods are
+  now set apart.  New with them: `DCCUTS = 2`, the cuts of the products of two monomials and those of the
+  decomposition into squares together (0: products, as before; 1: decomposition, the former `DCQUADCUTS`);
+  `SCPOLY.BASIS`, the basis of the monomials of SCDRL, apart from `SCPOLY.SQUAD.BASIS`, that of the quadratic forms of
+  SCQ (one option, `SCQUAD.BASIS`, set both); `SCPOLY.PRODUCT`, chains of bilinear terms or multilinear terms for the
+  products of SCDRL.  In Python: `MINLPREF.OptionsPOLY`, `MINLPBND.OptionsSCPOLY`, both `MINLPREF.OptionsPOLYREL`.
+  With the options mapped one to one, the cuts of the 446 relaxations above are the same to the last character.
 * **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
   equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
 
@@ -225,6 +237,13 @@ gaps.
   whose cuts were not valid for an even number of factors from four on, and incomplete from five on (fixed in MC++
   5.2).  The minimum of `-x0*x1*x2*x3` on [-1,1]^4 with `x0+x1+x2+x3 >= 3.6` is -1, and SCDRL at order 4 returned
   -0.896 (`check_MINLPBND`, "Multilinear terms of the Chebyshev models").
+* **SCDRL relaxes the products of its monomials as chains** (`MINLPBND::Options::SCPOLY.PRODUCT`, `BILINEAR` by
+  default): a monomial of the Chebyshev basis in three variables or more was one multilinear term, with its
+  envelopes; it is a chain of bilinear terms whose partial products the monomials share.  Of the 446 relaxations
+  compared (8 problems, 6 combinations of methods, 14 settings), 20 change: the bound is the same in 17 and higher
+  in 3 (HS071 with DRL and SCDRL at order 4: 12.58 to 12.77), with fewer cuts in all of them (2209 for 3017).  The partial products take breakpoints in a refinement,
+  which a multilinear term does not: SCDRL at order 4 on HS071 reaches 16.72 after four refinements, against 13.60
+  (f* = 17.01).  `SCPOLY.PRODUCT = MULTILINEAR`, or `SCPOLYPRODUCT = 1` in the option file, gives the former cuts.
 * **Default strategy of `MINLGO`: `FSBB`** (it was `NCVX`, which needs Gurobi): a solver constructed without a
   strategy, `Options()`, `options.reset()` without an argument in Python, and an option file without the key
   `STRATEGY` -- one of 4.1 included, read by the command-line solver -- now run a spatial branch-and-bound.
@@ -242,6 +261,22 @@ gaps.
 * **Option names**: `INVBNDGS`, `INVKEEPLIN` and `SElimEnv::Options::MIPDISPLEVEL` no longer exist (`ELIMGSBND`,
   `ELIMLINPREF`, `MIPSLV.DISPLEVEL`); `MINLGO::Options::METHOD` is `STRATEGY_TYPE`; the Gurobi options of
   `MINLPBND`, `MINLGO`, `SQuad`, `SElim`, `SRed` are under `MIPSLV.GUROBI`.
+* **Options of the polynomial relaxations**, without aliases for the former names:
+
+  | former name | now |
+  |---|---|
+  | `SQUAD` | `POLY.SQUAD` |
+  | `QUADOPTIM` | `POLY.SQUADOPTIM` |
+  | `DCQUADCUTS` (`bool`), `DCQUADTOL`, `DCQUADMAXRATIO` | `POLY.DCCUTS` (0, 1, 2), `POLY.DCTOL`, `POLY.DCMAXRATIO` for DRLQ; `SCPOLY.DCCUTS`, `SCPOLY.DCTOL`, `SCPOLY.DCMAXRATIO` for SCQ |
+  | `PSDQUADCUTS` | `POLY.PSDCUTS` for the quadratisation and DRLQ; `SCPOLY.PSDCUTS` for SCQ |
+  | `SCQUAD` | `SCPOLY.SQUAD`; its `BASIS` is that of SCQ, `SCPOLY.BASIS` that of SCDRL |
+  | `MONSCALE` | `SCPOLY.SCALE` |
+
+  Keys of the option file of `MINLGO`, section `[MINLPBND]`: `MONORDER`, `MONOPTIM`, `REDQUADCUTS`, `PSDQUADCUTS` are
+  `POLYORDER`, `POLYOPTIM`, `POLYREDUC`, `POLYPSDCUTS`; `DCQUADCUTS`, `DCQUADTOL`, `DCQUADMAXRATIO` are `POLYDCCUTS`,
+  `POLYDCTOL`, `POLYDCMAXRATIO`; new: `SCPOLYBASIS`, `SCPOLYSCALE`, `SCPOLYPRODUCT`, `SCPOLYQUADBASIS`, `SCPOLYORDER`,
+  `SCPOLYREDUC`, `SCPOLYPSDCUTS`, `SCPOLYDCCUTS`, `SCPOLYDCTOL`, `SCPOLYDCMAXRATIO`.  A file with a former key is
+  refused with an error that names it (`test/MINLGO/canon.opt` has the new ones).
 
 ### Known gaps
 

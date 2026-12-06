@@ -108,9 +108,9 @@ int main()
 //  MINLP.options.TIMELIMIT                   = 72e2;
 //  MINLP.options.MAXITER                     = 1;
 //  MINLP.options.MINLPSLV.MSLOC              = 16;
-//  MINLP.options.MINLPBND.PSDQUADCUTS        = 2;
-//  MINLP.options.MINLPBND.MONSCALE           = true;
-//  MINLP.options.MINLPBND.SQUAD.BASIS        = 1;
+//  MINLP.options.MINLPBND.POLY.PSDCUTS       = 2;
+//  MINLP.options.MINLPBND.SCPOLY.SCALE       = true;
+//  MINLP.options.MINLPBND.SCPOLY.SQUAD.BASIS = 1;
 //  MINLP.options.MINLPPRE.MIPSLV.DISPLEVEL   = 0;
 //  MINLP.options.MINLPBND.MIPSLV.OUTPUTFILE  = "main.lp";
 #endif

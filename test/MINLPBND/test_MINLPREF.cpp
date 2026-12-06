@@ -104,8 +104,8 @@ int main()
 */
   // Formulate full-space model after lifting of non-polynomial terms and quadratization of polynomials
   MINLP.options.NCOCUTS             = 0;
-  MINLP.options.QUADOPTIM           = 0;
-  MINLP.options.SQUAD.MIPSLV.DISPLEVEL = 1;
+  MINLP.options.POLY.SQUADOPTIM     = 0;
+  MINLP.options.POLY.SQUAD.MIPSLV.DISPLEVEL = 1;
   MINLP.options.REDELIM             = 0;
   MINLP.options.SRED.MIPSLV.DISPLEVEL  = 1;
   MINLP.options.SRED.ORDER          = 1;

@@ -36,8 +36,8 @@
 // in a DAG owned by the object, and is read through the properties variables, functions,
 // lifted_variables, eliminated_variables, reduced_variables, invertible_constraints and contains_dagext.
 // The options of the classes used by the reformulations are those of these classes: SElim.Options
-// (SELIM), SQuadOpt.Options (SQUAD) and FFRed.Options (SRED), bound in selim.cpp, squadopt.cpp and
-// sred.cpp, which must be registered before this binder; SLIFT and OPELIM are bound in the MC++
+// (SELIM), SQuadOpt.Options (POLY.SQUAD) and FFRed.Options (SRED), bound in selim.cpp, squadopt.cpp
+// and sred.cpp, which must be registered before this binder; SLIFT and OPELIM are bound in the MC++
 // module, which must be imported before the options are used
 #include "mipslv.hpp"
 #include "minlpref.hpp"
@@ -127,8 +127,8 @@ py::register_exception_translator(
 py::class_<MINLPREF,BASE> pyMINLPREF( m, "MINLPREF", py::multiple_inheritance() );
 
 // Options of the bounding of eliminated variables. The options of the other classes used in the
-// reformulations (SELIM, SQUAD, SRED) are those of SElim, SQuadOpt and FFRed, bound in selim.cpp,
-// squadopt.cpp and sred.cpp
+// reformulations (SELIM, POLY.SQUAD, SRED) are those of SElim, SQuadOpt and FFRed, bound in
+// selim.cpp, squadopt.cpp and sred.cpp
 
 typedef MINLPREF::t_aebnd::Options OPTAEBND;
 py::class_<OPTAEBND> pyOptionsAEBND( pyMINLPREF, "OptionsAEBND" );
@@ -176,6 +176,34 @@ pyOptionsAEBND
  .def_readwrite( "DISPLEVEL", &OPTAEBND::DISPLEVEL, "Display level" )
 ;
 
+// Options of the relaxation of polynomials as quadratic forms in a vector of monomials: the part
+// common to the polynomial functions of the model (POLY) and to the Chebyshev models of MINLPBND
+// (SCPOLY, bound in minlpbnd.cpp), then those of the polynomial functions
+
+typedef MINLPREF::Options::POLYREL OPTPOLYREL;
+py::class_<OPTPOLYREL> pyOptionsPOLYREL( pyMINLPREF, "OptionsPOLYREL",
+  "Options of a relaxation of polynomials as quadratic forms in a vector of monomials, common to MINLPREF.OptionsPOLY and MINLPBND.OptionsSCPOLY" );
+pyOptionsPOLYREL
+ .def( py::init<>() )
+ .def( py::init<OPTPOLYREL const&>() )
+ .def( "reset", []( OPTPOLYREL& self ){ self.reset(); }, "Reset options to default" )
+ .def_readwrite( "SQUAD",      &OPTPOLYREL::SQUAD,      "Options of the decomposition into quadratic forms (SQuadOpt.Options: BASIS, ORDER, PREPROC, REDUC, ...; MIPSLV for its optimization)" )
+ .def_readwrite( "DCCUTS",     &OPTPOLYREL::DCCUTS,     "Cuts of the quadratic forms [Default: 0=the products of two monomials separately; 1=each separable part of a form decomposed, by the eigenvalues of its matrix, into a combination of squares of linear terms in the monomials (DC cuts), in place of its separate products; 2=both]" )
+ .def_readwrite( "DCTOL",      &OPTPOLYREL::DCTOL,      "Relative tolerance on the eigenvalues in the DC cuts: an eigen-term whose eigenvalue is smaller in magnitude than this tolerance times the largest eigenvalue magnitude of its quadratic form is not given an auxiliary variable and cuts; its range goes into the right-hand side of the DC cut, which remains valid. All the eigen-terms are kept with 0 [Default: 1e-12]" )
+ .def_readwrite( "DCMAXRATIO", &OPTPOLYREL::DCMAXRATIO, "Maximal width of the terms of the DC cuts relative to the quadratic form: a quadratic form gets no DC cuts if one of its retained eigen-terms (its eigenvalue times its square) varies over a range wider than this ratio times the range of the form; such cuts are hardly tighter than the bounds of the form and make the relaxation badly scaled. No limit with BASEOPT.INF [Default: 10]" )
+ .def_readwrite( "PSDCUTS",    &OPTPOLYREL::PSDCUTS,    "Positive semi-definite conditions on the vector of monomials, as cuts [Default: 0=none; 1=on pairs of monomials (2-by-2); >1=on triplets too (3-by-3)]" )
+;
+
+typedef MINLPREF::Options::POLY_OPTIONS OPTPOLY;
+py::class_<OPTPOLY,OPTPOLYREL> pyOptionsPOLY( pyMINLPREF, "OptionsPOLY",
+  "Options for the polynomial functions of the model: their quadratization (quadratize_polynomial_functions) and the cuts of their quadratic forms (relaxation DRLQ of MINLPBND)" );
+pyOptionsPOLY
+ .def( py::init<>() )
+ .def( py::init<OPTPOLY const&>() )
+ .def( "reset", []( OPTPOLY& self ){ self.reset(); }, "Reset options to default" )
+ .def_readwrite( "SQUADOPTIM", &OPTPOLY::SQUADOPTIM, "Whether to minimize the number of auxiliary monomials of the quadratization with a MIP, which needs GUROBI (solver in SQUAD.MIPSLV) [Default: False]" )
+;
+
 // Options of MINLPREF
 
 py::class_<MINLPREF::Options> pyMINLPREFOptions( pyMINLPREF, "Options" );
@@ -200,11 +228,6 @@ pyMINLPREFOptions
  .def_readwrite( "ELIMVARKEEP",  &MINLPREF::Options::ELIMVARKEEP,  "Set of names of DAG variables to exclude from elimination; assign a set, a set that is read is a copy" )
  .def_readwrite( "REDELIM",      &MINLPREF::Options::REDELIM,      "Whether to eliminate monomials through exact linearization from the reduction constraints [Default: False]" )
  .def_readwrite( "REDDIVCHK",    &MINLPREF::Options::REDDIVCHK,    "Whether to exclude the variables whose range contains zero from the dividers in the search for reduction constraints, when divisions are enabled (SRED.NODIV False): a reduction constraint obtained with a division is only implied where the divider is not zero. The range is given by the variable bounds, tightened by the last bound propagation if any [Default: True]" )
- .def_readwrite( "QUADOPTIM",    &MINLPREF::Options::QUADOPTIM,    "Whether to minimize the number of auxiliary variables in the quadratization with a MIP, which needs GUROBI [Default: False]" )
- .def_readwrite( "PSDQUADCUTS",  &MINLPREF::Options::PSDQUADCUTS,  "PSD cuts in the quadratization [Default: 0=none; 1=2-by-2; >1=3-by-3]" )
- .def_readwrite( "DCQUADCUTS",   &MINLPREF::Options::DCQUADCUTS,   "Whether to add DC cuts in the quadratization, from the eigenvalue decomposition of the quadratic forms [Default: False]" )
- .def_readwrite( "DCQUADTOL",    &MINLPREF::Options::DCQUADTOL,    "Relative tolerance on the eigenvalues in the DC cuts: an eigen-term whose eigenvalue is smaller in magnitude than this tolerance times the largest eigenvalue magnitude of its quadratic form is not given an auxiliary variable and cuts; its range goes into the right-hand side of the DC cut, which remains valid. All the eigen-terms are kept with 0 [Default: 1e-12]" )
- .def_readwrite( "DCQUADMAXRATIO", &MINLPREF::Options::DCQUADMAXRATIO, "Maximal width of the terms of the DC cuts relative to the quadratic form: a quadratic form gets no DC cuts if one of its retained eigen-terms (its eigenvalue times its square) varies over a range wider than this ratio times the range of the form; such cuts are hardly tighter than the bounds of the form and make the relaxation badly scaled. No limit with BASE_OPT.INF [Default: 10]" )
  .def_readwrite( "NCOCUTS",      &MINLPREF::Options::NCOCUTS,      "Whether to add cuts from the necessary conditions of optimality at setup [Default: False]" )
  .def_property( "NCOADIFF",
    []( MINLPREF::Options const& self ){ return (MINLPREF::Options::SENS)self.NCOADIFF; },
@@ -215,7 +238,7 @@ pyMINLPREFOptions
  .def_readwrite( "SELIM",        &MINLPREF::Options::SELIM,        "Options of the variable elimination (SElim.Options)" )
  .def_readwrite( "OPELIM",       &MINLPREF::Options::OPELIM,       "Options of the reduced-space operation that holds the functions of the model after an elimination (FFDAGEXT.Options of the MC++ module). Its relaxation methods RELAX are all valid; every one but AUX depends on the ranges of the variables only, and is narrowed by tighter bounds or branching, not by breakpoints" )
  .def_readwrite( "SLIFT",        &MINLPREF::Options::SLIFT,        "Options of the lifting of polynomial subexpressions (SLift.Options of the MC++ module)" )
- .def_readwrite( "SQUAD",        &MINLPREF::Options::SQUAD,        "Options of the quadratization (SQuadOpt.Options)" )
+ .def_readwrite( "POLY",         &MINLPREF::Options::POLY,         "Options for the polynomial functions of the model (MINLPREF.OptionsPOLY): quadratization (POLY.SQUAD, POLY.SQUADOPTIM) and cuts of the quadratic forms (POLY.DCCUTS, POLY.DCTOL, POLY.DCMAXRATIO, POLY.PSDCUTS)" )
  .def_readwrite( "SRED",         &MINLPREF::Options::SRED,         "Options of the search for reduction constraints (FFRed.Options)" )
  .def_readwrite( "AEBND",        &MINLPREF::Options::AEBND,        "Options of the bounding of eliminated variables (MINLPREF.OptionsAEBND)" )
 ;
@@ -395,7 +418,7 @@ pyMINLPREF
    "quadratize_polynomial_functions",
    []( MINLPREF& self, bool const add2dag ){ return self.quadratize_polynomial_functions( add2dag ); },
    py::arg("add2dag"),
-   "reformulate the polynomial functions as quadratic ones in new variables (options.SQUAD, options.QUADOPTIM), in the reformulated model if add2dag; otherwise the quadratic forms are only kept for quadratic cuts in MINLPBND. Parameters are treated like coefficients: no new variable for them, and the reformulation holds for all their values"
+   "reformulate the polynomial functions as quadratic ones in new variables (options.POLY.SQUAD, options.POLY.SQUADOPTIM), in the reformulated model if add2dag; otherwise the quadratic forms are only kept for quadratic cuts in MINLPBND. Parameters are treated like coefficients: no new variable for them, and the reformulation holds for all their values"
  )
  .def(
    "append_reduction_constraints",

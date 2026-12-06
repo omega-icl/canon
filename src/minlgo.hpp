@@ -409,7 +409,8 @@ public:
     std::string _RELAXMETH;
     unsigned    _MINLPBND_ALLOW_NLIN = 0;
     bool        _MINLPBND_ALLOW_DISJ = false;
-    unsigned    _MINLPBND_QUADOPTIM  = 0;
+    unsigned    _MINLPBND_POLYOPTIM  = 0;
+    int         _MINLPBND_SCPOLYPRODUCT = 0;
     MIPKeys     _KEYPRE, _KEYBND, _KEYSLV;
 
     //! @brief Declare the keys of the option file
@@ -1213,7 +1214,7 @@ MINLGO<T>::presolve
   // Apply bounder manipulations
   _MINLPBND.options = options.MINLPBND;
   if( options.DISPLEVEL > 1 )
-    _MINLPBND.options.SQUAD.MIPSLV.DISPLEVEL = 
+    _MINLPBND.options.POLY.SQUAD.MIPSLV.DISPLEVEL =
     _MINLPBND.options.SELIM.MIPSLV.DISPLEVEL = 
     _MINLPBND.options.SRED.MIPSLV.DISPLEVEL  = 1;
 
@@ -2266,7 +2267,7 @@ MINLGO<T>::Options::set_mip_solver
   typedef MIPSLV<Interval> MIPREF; // MIP solver of the reformulations (SElim, SQuadOpt, SRed)
   MINLPBND.MIPSLV.SOLVER = MINLPPRE.MIPSLV.SOLVER = MINLPSLV.MIPSLV.SOLVER = slv;
   for( auto* pOPT : { &MINLPBND, &MINLPPRE } )
-    pOPT->SELIM.MIPSLV.SOLVER = pOPT->SQUAD.MIPSLV.SOLVER = pOPT->SCQUAD.MIPSLV.SOLVER
+    pOPT->SELIM.MIPSLV.SOLVER = pOPT->POLY.SQUAD.MIPSLV.SOLVER = pOPT->SCPOLY.SQUAD.MIPSLV.SOLVER
     = pOPT->SRED.MIPSLV.SOLVER = (MIPREF::SOLVER_TYPE)(int)slv;
 }
 
@@ -2363,13 +2364,23 @@ MINLGO<T>::Options::_add_keys
     ( "MINLPBND.CPMAX",         opt::value<unsigned>(&MINLPBND.CPMAX),                  "maximal number of constraint propagation iterations" )
     ( "MINLPBND.CPTHRES",       opt::value<double>(&MINLPBND.CPTHRES),                  "threshold for constraint propagation repeats" )
     ( "MINLPBND.NCOCUTS",       opt::value<bool>(&MINLPBND.NCOCUTS),                    "add cuts from the necessary conditions of optimality" )
-    ( "MINLPBND.MONORDER",      opt::value<int>(&MINLPBND.SQUAD.ORDER),                 "monomial processing order in sparse quadratic form" )
-    ( "MINLPBND.MONOPTIM",      opt::value<unsigned>(&_MINLPBND_QUADOPTIM),             "monomial minimisation in sparse quadratic form" )
-    ( "MINLPBND.REDQUADCUTS",   opt::value<bool>(&MINLPBND.SQUAD.REDUC),                "add redundant cuts within quadratisation" )
-    ( "MINLPBND.PSDQUADCUTS",   opt::value<unsigned>(&MINLPBND.PSDQUADCUTS),            "add PSD cuts within quadratisation" )
-    ( "MINLPBND.DCQUADCUTS",    opt::value<bool>(&MINLPBND.DCQUADCUTS),                 "add cuts from the eigenvalue decomposition of the quadratic forms" )
-    ( "MINLPBND.DCQUADTOL",     opt::value<double>(&MINLPBND.DCQUADTOL),                "relative tolerance below which an eigenvalue is neglected in the cuts from the eigenvalue decomposition" )
-    ( "MINLPBND.DCQUADMAXRATIO", opt::value<double>(&MINLPBND.DCQUADMAXRATIO),          "maximal width of an eigen-term relative to its quadratic form for cuts from the eigenvalue decomposition" )
+    ( "MINLPBND.POLYORDER",     opt::value<int>(&MINLPBND.POLY.SQUAD.ORDER),            "polynomial functions: monomial processing order in the quadratisation" )
+    ( "MINLPBND.POLYOPTIM",     opt::value<unsigned>(&_MINLPBND_POLYOPTIM),             "polynomial functions: monomial minimisation in the quadratisation (0: none; 1: within the basis of the greedy heuristic; 2: full)" )
+    ( "MINLPBND.POLYREDUC",     opt::value<bool>(&MINLPBND.POLY.SQUAD.REDUC),           "polynomial functions: add redundant cuts within the quadratisation" )
+    ( "MINLPBND.POLYPSDCUTS",   opt::value<unsigned>(&MINLPBND.POLY.PSDCUTS),           "polynomial functions: add PSD cuts within the quadratisation (0: none; 1: 2-by-2; 2: 3-by-3)" )
+    ( "MINLPBND.POLYDCCUTS",    opt::value<unsigned>(&MINLPBND.POLY.DCCUTS),            "polynomial functions: cuts of the quadratic forms (0: products separately; 1: eigenvalue decomposition; 2: both)" )
+    ( "MINLPBND.POLYDCTOL",     opt::value<double>(&MINLPBND.POLY.DCTOL),               "polynomial functions: relative tolerance below which an eigenvalue is neglected in the cuts from the eigenvalue decomposition" )
+    ( "MINLPBND.POLYDCMAXRATIO", opt::value<double>(&MINLPBND.POLY.DCMAXRATIO),         "polynomial functions: maximal width of an eigen-term relative to its quadratic form for cuts from the eigenvalue decomposition" )
+    ( "MINLPBND.SCPOLYBASIS",   opt::value<int>(&MINLPBND.SCPOLY.BASIS),                "Chebyshev models: basis of the monomials of SCDRL (0: monomial; 1: Chebyshev)" )
+    ( "MINLPBND.SCPOLYSCALE",   opt::value<bool>(&MINLPBND.SCPOLY.SCALE),               "Chebyshev models: monomials of the monomial basis in the scaled variables" )
+    ( "MINLPBND.SCPOLYPRODUCT", opt::value<int>(&_MINLPBND_SCPOLYPRODUCT),              "Chebyshev models: products of three basis functions or more in SCDRL (0: chains of bilinear terms; 1: multilinear terms)" )
+    ( "MINLPBND.SCPOLYQUADBASIS", opt::value<int>(&MINLPBND.SCPOLY.SQUAD.BASIS),        "Chebyshev models: basis of the quadratic forms of SCQ (0: monomial; 1: Chebyshev)" )
+    ( "MINLPBND.SCPOLYORDER",   opt::value<int>(&MINLPBND.SCPOLY.SQUAD.ORDER),          "Chebyshev models: monomial processing order in the quadratisation" )
+    ( "MINLPBND.SCPOLYREDUC",   opt::value<bool>(&MINLPBND.SCPOLY.SQUAD.REDUC),         "Chebyshev models: add redundant cuts within the quadratisation" )
+    ( "MINLPBND.SCPOLYPSDCUTS", opt::value<unsigned>(&MINLPBND.SCPOLY.PSDCUTS),         "Chebyshev models: add PSD cuts within the quadratisation (0: none; 1: 2-by-2; 2: 3-by-3)" )
+    ( "MINLPBND.SCPOLYDCCUTS",  opt::value<unsigned>(&MINLPBND.SCPOLY.DCCUTS),          "Chebyshev models: cuts of the quadratic forms (0: products separately; 1: eigenvalue decomposition; 2: both)" )
+    ( "MINLPBND.SCPOLYDCTOL",   opt::value<double>(&MINLPBND.SCPOLY.DCTOL),             "Chebyshev models: relative tolerance below which an eigenvalue is neglected in the cuts from the eigenvalue decomposition" )
+    ( "MINLPBND.SCPOLYDCMAXRATIO", opt::value<double>(&MINLPBND.SCPOLY.DCMAXRATIO),     "Chebyshev models: maximal width of an eigen-term relative to its quadratic form for cuts from the eigenvalue decomposition" )
     ( "MINLPBND.REDELIM",       opt::value<bool>(&MINLPBND.REDELIM),                    "linearize monomials exactly from the reduction constraints" )
     ( "MINLPBND.REDDIVCHK",     opt::value<bool>(&MINLPBND.REDDIVCHK),                  "exclude the variables whose range contains zero from the dividers in the reduction constraints" )
     ( "MINLPBND.ELIMGSBND",     opt::value<bool>(&MINLPBND.ELIMGSBND),                  "bound the eliminated variables and check invertibility with interval Gauss-Seidel: eliminate only where the inverse is unique over the variable ranges" )
@@ -2680,19 +2691,22 @@ MINLGO<T>::Options::_set_keys
     }
   }
 
-  if( map.count( "MINLPBND.MONOPTIM" ) )
-    switch( _MINLPBND_QUADOPTIM ){
-      case 2:  MINLPBND.QUADOPTIM = 1; MINLPBND.SQUAD.MIPFIXEDBASIS = 0; break;
-      case 1:  MINLPBND.QUADOPTIM = 1; MINLPBND.SQUAD.MIPFIXEDBASIS = 1; break;
-      default: MINLPBND.QUADOPTIM = 0; break;
+  if( map.count( "MINLPBND.POLYOPTIM" ) )
+    switch( _MINLPBND_POLYOPTIM ){
+      case 2:  MINLPBND.POLY.SQUADOPTIM = 1; MINLPBND.POLY.SQUAD.MIPFIXEDBASIS = 0; break;
+      case 1:  MINLPBND.POLY.SQUADOPTIM = 1; MINLPBND.POLY.SQUAD.MIPFIXEDBASIS = 1; break;
+      default: MINLPBND.POLY.SQUADOPTIM = 0; break;
     }
+
+  if( map.count( "MINLPBND.SCPOLYPRODUCT" ) )
+    MINLPBND.SCPOLY.PRODUCT = ( _MINLPBND_SCPOLYPRODUCT? MINLPBND.SCPOLY.MULTILINEAR: MINLPBND.SCPOLY.BILINEAR );
 
   // Keys of the bounder that also apply during presolve
   if( map.count( "MINLPBND.CPMAX"        ) ) MINLPPRE.CPMAX                  = MINLPBND.CPMAX;
   if( map.count( "MINLPBND.CPTHRES"      ) ) MINLPPRE.CPTHRES                = MINLPBND.CPTHRES;
   if( map.count( "MINLPBND.NCOCUTS"      ) ) MINLPPRE.NCOCUTS                = MINLPBND.NCOCUTS;
-  if( map.count( "MINLPBND.MONORDER"     ) ) MINLPPRE.SQUAD.ORDER            = MINLPBND.SQUAD.ORDER;
-  if( map.count( "MINLPBND.MONOPTIM"     ) ) MINLPPRE.QUADOPTIM              = MINLPBND.QUADOPTIM;
+  if( map.count( "MINLPBND.POLYORDER"    ) ) MINLPPRE.POLY.SQUAD.ORDER       = MINLPBND.POLY.SQUAD.ORDER;
+  if( map.count( "MINLPBND.POLYOPTIM"    ) ) MINLPPRE.POLY.SQUADOPTIM        = MINLPBND.POLY.SQUADOPTIM;
   if( map.count( "MINLPBND.LINCTRSEP"    ) ) MINLPPRE.LINCTRSEP              = MINLPBND.LINCTRSEP;
   if( map.count( "MINLPBND.AGGREGLQ"     ) ) MINLPPRE.POLIMG.AGGREG_LQ       = MINLPBND.POLIMG.AGGREG_LQ;
   if( map.count( "MINLPBND.SANDWICHRTOL" ) ) MINLPPRE.POLIMG.SANDWICH_RTOL   = MINLPBND.POLIMG.SANDWICH_RTOL;

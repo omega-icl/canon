@@ -338,7 +338,7 @@ int main( int argc, char** argv )
     solve( haverly2, OPT::RSBB, []( GO& M ){ M.options.MINLPBND.ELIMVARKEEP = { "V0" }; }, " with A kept from elimination" );
   }
   if( ( only < 0 || only == OPT::NCVX ) && solver == MIP::GUROBI )
-    solve( probs[0], OPT::NCVX, []( GO& M ){ M.options.MINLPBND.DCQUADCUTS = true; }, " with DCQUADCUTS" );
+    solve( probs[0], OPT::NCVX, []( GO& M ){ M.options.MINLPBND.POLY.DCCUTS = M.options.MINLPBND.SCPOLY.DCCUTS = 1; }, " with DC cuts" );
 
   // One object for several searches: options reset to another strategy, then setup again
   if( only < 0 ){
@@ -624,8 +624,8 @@ int main( int argc, char** argv )
       auto const slv = (MIP::SOLVER_TYPE)s;
       O.set_mip_solver( slv );
       MINLGO_CHECK( O.MINLPBND.MIPSLV.SOLVER == slv && O.MINLPPRE.MIPSLV.SOLVER == slv && O.MINLPSLV.MIPSLV.SOLVER == slv
-          && (int)O.MINLPBND.SQUAD.MIPSLV.SOLVER == s && (int)O.MINLPBND.SRED.MIPSLV.SOLVER == s && (int)O.MINLPBND.SELIM.MIPSLV.SOLVER == s
-          && (int)O.MINLPPRE.SQUAD.MIPSLV.SOLVER == s,
+          && (int)O.MINLPBND.POLY.SQUAD.MIPSLV.SOLVER == s && (int)O.MINLPBND.SRED.MIPSLV.SOLVER == s && (int)O.MINLPBND.SELIM.MIPSLV.SOLVER == s
+          && (int)O.MINLPBND.SCPOLY.SQUAD.MIPSLV.SOLVER == s && (int)O.MINLPPRE.POLY.SQUAD.MIPSLV.SOLVER == s,
              "set_mip_solver( " << MIP::name( slv ) << " ): bounders, local solver and reformulations" );
     }
     for( int s=mc::NLPSLV::SNOPT; s<=mc::NLPSLV::TORCH; ++s ){
@@ -648,8 +648,8 @@ int main( int argc, char** argv )
       "OBBTTHRES        = 7e-2\nOBBTBKOFF        = 3e-7\nOBBTMIG          = 3e-6\nMIPPRESOLVE      = 0\nMIPRELGAP        = 4e-5\nMIPABSGAP        = 5e-5\n"
       "MIPOBBT          = 1\nMIPQCPEQFACTOR   = 0\nMIPFUNCNONLINEAR = 0\nMIPFUNCMAXVAL    = 1e5\nMIPPWLRELGAP     = 1e-4\nMIPHEURISTICS    = 2e-1\n"
       "MIPNUMERIC       = 1\nMIPSCALE         = 2\nMIPDISPLEVEL     = 1\nMIPOUTPUTFILE    = canon.lp\nMIPMAXTHREAD     = 3\n"
-      "BCHPRIM          = 1\nCPMAX            = 5\nCPTHRES          = 1e-3\nMONORDER         = 0\nMONOPTIM         = 1\nREDQUADCUTS      = 1\n"
-      "PSDQUADCUTS      = 2\nLINCTRSEP        = 0\nAGGREGLQ         = 0\nSANDWICHRTOL     = 1e-2\nSANDWICHMAX      = 7\n\n[MINLPSLV]\n"
+      "BCHPRIM          = 1\nCPMAX            = 5\nCPTHRES          = 1e-3\nPOLYORDER        = 0\nPOLYOPTIM        = 1\nPOLYREDUC        = 1\n"
+      "POLYPSDCUTS      = 2\nLINCTRSEP        = 0\nAGGREGLQ         = 0\nSANDWICHRTOL     = 1e-2\nSANDWICHMAX      = 7\n\n[MINLPSLV]\n"
       "MAXITER          = 21\nCPMAX            = 11\nCPTHRES          = 1e-2\nMSLOC            = 5\nDISPLEVEL        = 0\n"
       "NLPFEASTOL       = 1e-8\nNLPOPTIMTOL      = 1e-6\nNLPMAXITER       = 150\nNLPDISPLEVEL     = 1\nNLPMAXTHREAD     = 2\n"
       "MIPRELGAP        = 1e-2\nMIPABSGAP        = 1e-4\nMIPHEURISTICS    = 3e-1\nMIPNUMERIC       = 2\nMIPSCALE         = 0\n"
@@ -664,13 +664,13 @@ int main( int argc, char** argv )
     MINLGO_CHECK( P.OBBTLIN == 0 && !P.OBBTCONT && P.OBBTMAX == 4 && P.OBBTTHRES == 6e-2 && P.OBBTBKOFF == 2e-7 && P.OBBTMIG == 2e-6
         && P.MIPSLV.MIPRELGAP == 2e-5 && P.MIPSLV.MIPABSGAP == 3e-5 && P.MIPSLV.DISPLEVEL == 1 && P.MIPSLV.OUTPUTFILE == "pre.lp" && P.MIPSLV.THREADS == 2
         && P.CPMAX == 5 && P.CPTHRES == 1e-3 && !P.LINCTRSEP && !P.POLIMG.AGGREG_LQ && P.POLIMG.SANDWICH_RTOL == 1e-2 && P.POLIMG.SANDWICH_MAXCUT == 7
-        && P.SQUAD.ORDER == 0 && P.QUADOPTIM,
+        && P.POLY.SQUAD.ORDER == 0 && P.POLY.SQUADOPTIM,
            "earlier option file: presolve keys, and the keys of the bounder that also apply in presolve" );
     MINLGO_CHECK( !B.POLIMG.ALLOW_QUAD && B.POLIMG.ALLOW_DISJ.empty() && B.POLIMG.ALLOW_NLIN.count( mc::FFOp::FABS ) && B.POLIMG.ALLOW_NLIN.count( mc::FFOp::EXP )
         && B.OBBTLIN == 1 && !B.OBBTCONT && B.OBBTMAX == 6 && B.OBBTTHRES == 7e-2 && B.OBBTBKOFF == 3e-7 && B.OBBTMIG == 3e-6
         && B.MIPSLV.MIPRELGAP == 4e-5 && B.MIPSLV.MIPABSGAP == 5e-5 && B.MIPSLV.DISPLEVEL == 1 && B.MIPSLV.OUTPUTFILE == "canon.lp" && B.MIPSLV.THREADS == 3
-        && B.BCHPRIM == 1 && B.CPMAX == 5 && B.CPTHRES == 1e-3 && B.SQUAD.ORDER == 0 && B.QUADOPTIM && B.SQUAD.MIPFIXEDBASIS && B.SQUAD.REDUC
-        && B.PSDQUADCUTS == 2 && !B.LINCTRSEP && !B.POLIMG.AGGREG_LQ && B.POLIMG.SANDWICH_RTOL == 1e-2 && B.POLIMG.SANDWICH_MAXCUT == 7
+        && B.BCHPRIM == 1 && B.CPMAX == 5 && B.CPTHRES == 1e-3 && B.POLY.SQUAD.ORDER == 0 && B.POLY.SQUADOPTIM && B.POLY.SQUAD.MIPFIXEDBASIS
+        && B.POLY.SQUAD.REDUC && B.POLY.PSDCUTS == 2 && !B.LINCTRSEP && !B.POLIMG.AGGREG_LQ && B.POLIMG.SANDWICH_RTOL == 1e-2 && B.POLIMG.SANDWICH_MAXCUT == 7
         && B.SRED.ORDER == 2 && !B.SRED.NODIV,
            "earlier option file: bounder keys, incl. REDCUTS = -2 (order 2 with divisions)" );
     MINLGO_CHECK( L.MAXITER == 21 && L.CPMAX == 11 && L.CPTHRES == 1e-2 && L.MSLOC == 5 && L.DISPLEVEL == 0 && L.NLPSLV.FEASTOL == 1e-8
@@ -701,7 +701,9 @@ int main( int argc, char** argv )
     O.CVRTOL = 0.5; O.MINLPBND.OBBTMAX = 17;
     bool const ok = O.read( optfile( "check_MINLGO_new.opt",
       "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nSBBTHREADS = 3\nSBBMINDIAM = 1e-6\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nPREMIPSAFEBND = 0\n"
-      "RELAXMETH = DRL, scdrl\nDCQUADCUTS = 1\nDCQUADTOL = 1e-9\nNCOCUTS = 1\nREDELIM = 1\nREDDIVCHK = 0\nMIPFEASTOL = 1e-8\n"
+      "RELAXMETH = DRL, scdrl\nPOLYDCCUTS = 1\nPOLYDCTOL = 1e-9\nPOLYDCMAXRATIO = 20\nSCPOLYBASIS = 0\nSCPOLYSCALE = 0\nSCPOLYPRODUCT = 1\n"
+      "SCPOLYQUADBASIS = 0\nSCPOLYORDER = 1\nSCPOLYREDUC = 1\nSCPOLYPSDCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYDCTOL = 1e-8\nSCPOLYDCMAXRATIO = 5\n"
+      "NCOCUTS = 1\nREDELIM = 1\nREDDIVCHK = 0\nMIPFEASTOL = 1e-8\n"
       "BKPTDELTA = 8\nBKPTVARS = 2\nELIMGSBND = 1\nELIMLINPREF = 0\n"
       "[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nMIPOPTIMTOL = 1e-8\nNLPFEASREL = 1e-6\n" ), err );
     auto const& B = O.MINLPBND;
@@ -710,12 +712,20 @@ int main( int argc, char** argv )
            "new option file: STRATEGY = fsbb resets the options (CVRTOL, OBBTMAX back to defaults), then the other keys apply (MAXITER = 44)"
            << ( ok? "": " -- " + err.str() ) );
     MINLGO_CHECK( B.MIPSLV.SOLVER == MIP::HIGHS && O.MINLPPRE.MIPSLV.SOLVER == MIP::CPLEX && O.MINLPSLV.MIPSLV.SOLVER == MIP::GUROBI
-        && (int)B.SQUAD.MIPSLV.SOLVER == (int)MIP::HIGHS && O.MINLPSLV.NLPSLV.SOLVER == mc::NLPSLV::SLSQP,
+        && (int)B.POLY.SQUAD.MIPSLV.SOLVER == (int)MIP::HIGHS && O.MINLPSLV.NLPSLV.SOLVER == mc::NLPSLV::SLSQP,
            "new option file: MIPSOLVER in all places, overridden for presolve and for the local solver; NLP solver" );
     MINLGO_CHECK( B.MIPSLV.SAFEBND == MIP::SAFEALL && O.MINLPPRE.MIPSLV.SAFEBND == MIP::NOSAFE && B.MIPSLV.FEASTOL == 1e-8 && O.MINLPSLV.MIPSLV.OPTIMTOL == 1e-8
-        && B.RELAXMETH.size() == 2 && B.RELAXMETH.count( B.DRL ) && B.RELAXMETH.count( B.SCDRL ) && B.DCQUADCUTS && B.DCQUADTOL == 1e-9
+        && B.RELAXMETH.size() == 2 && B.RELAXMETH.count( B.DRL ) && B.RELAXMETH.count( B.SCDRL )
         && B.NCOCUTS && O.MINLPPRE.NCOCUTS && B.REDELIM && !B.REDDIVCHK,
-           "new option file: safe bounds, tolerances, relaxation methods, DC cuts, NCO cuts, reduction constraints" );
+           "new option file: safe bounds, tolerances, relaxation methods, NCO cuts, reduction constraints" );
+    auto const& DB = OPT().MINLPBND; // defaults of the strategy
+    MINLGO_CHECK( B.POLY.DCCUTS == 1 && B.POLY.DCTOL == 1e-9 && B.POLY.DCMAXRATIO == 20. && B.POLY.PSDCUTS == DB.POLY.PSDCUTS
+        && B.SCPOLY.BASIS == B.SCPOLY.MONOM && !B.SCPOLY.SCALE && B.SCPOLY.PRODUCT == B.SCPOLY.MULTILINEAR
+        && B.SCPOLY.SQUAD.BASIS == B.SCPOLY.SQUAD.MONOM && B.SCPOLY.SQUAD.ORDER == 1 && B.SCPOLY.SQUAD.REDUC && B.SCPOLY.PSDCUTS == 1
+        && B.SCPOLY.DCCUTS == 2 && B.SCPOLY.DCTOL == 1e-8 && B.SCPOLY.DCMAXRATIO == 5.
+        && DB.POLY.DCCUTS == 0 && DB.SCPOLY.DCCUTS == 0 && DB.SCPOLY.BASIS == DB.SCPOLY.CHEB && DB.SCPOLY.SQUAD.BASIS == DB.SCPOLY.SQUAD.CHEB
+        && DB.SCPOLY.PRODUCT == DB.SCPOLY.BILINEAR,
+           "new option file: keys of the polynomial relaxations, POLY... for the polynomial functions and SCPOLY... for the Chebyshev models, apart" );
     MINLGO_CHECK( B.BKPTDELTA == 8. && B.BKPTVARS == B.ORIGVARS && O.MINLPSLV.NLPSLV.FEASREL == 1e-6,
            "new option file: refinement keys BKPTDELTA, BKPTVARS, relative feasibility tolerance NLPFEASREL" );
 
@@ -769,7 +779,8 @@ int main( int argc, char** argv )
       { "[MINLPSLV]\nNLPSOLVER = XYZ\n", "unknown NLP solver" }, { "NLPSOLVER = XYZ\n", "unknown NLP solver in all places" },
       { "[MINLPBND]\nMIPSAFEBND = 5\n", "invalid safe bounds" },
       { "[MINLPBND]\nRELAXMETH = DRL,XYZ\n", "unknown relaxation method" }, { "MAXITER = abc\n", "invalid value" },
-      { "[MINLPBND]\nBKPTVARS = 3\n", "invalid breakpoint variables" } };
+      { "[MINLPBND]\nBKPTVARS = 3\n", "invalid breakpoint variables" },
+      { "[MINLPBND]\nMONORDER = 1\n", "former key MONORDER" }, { "[MINLPBND]\nDCQUADCUTS = 1\n", "former key DCQUADCUTS" } };
     bool allbad = true; std::string which;
     for( auto const& [text,what] : bad ){
       OPT E; std::ostringstream e;
@@ -777,7 +788,7 @@ int main( int argc, char** argv )
     }
     OPT E; std::ostringstream e;
     MINLGO_CHECK( allbad && !E.read( "/nonexistent/check_MINLGO.opt", e ) && e.str().find( "cannot open" ) != std::string::npos,
-           "option file errors reported: missing file, unknown key, strategy, solvers, safe bounds, relaxation method, value, breakpoint variables" << which );
+           "option file errors reported: missing file, unknown key, strategy, solvers, safe bounds, relaxation method, value, breakpoint variables, former keys of the polynomial relaxations" << which );
 
     // Display
     std::ostringstream disp; O.display( disp );

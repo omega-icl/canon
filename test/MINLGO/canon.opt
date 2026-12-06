@@ -125,14 +125,42 @@ BCHPRIM          = 0
 CPMAX            = 0
 # Threshold for constraint propagation repeats - minimum relative reduction in any variable
 CPTHRES          = 0e0
-# Monomial processing order in sparse quadratic form - 0: increasing order; 1: decreasing order
-MONORDER         = 1
-# Monomial minimisation in sparse quadratic form - 0: none; 1: fixed basis; 2: full basis
-MONOPTIM         = 0
+# Polynomial functions of the model (quadratisation, relaxation DRLQ)
+# Monomial processing order in the quadratisation - 0: increasing order; 1: decreasing order
+POLYORDER        = 1
+# Monomial minimisation in the quadratisation - 0: none; 1: fixed basis; 2: full basis
+POLYOPTIM        = 0
 # Add redundant cuts within quadratisation
-REDQUADCUTS      = 0
-# Add PSD cuts within quadratisation - 0: none; 1: 2-by-2 cuts; >2: 3-by-3 cuts
-PSDQUADCUTS      = 0
+POLYREDUC        = 0
+# Add PSD cuts within quadratisation - 0: none; 1: 2-by-2 cuts; >1: 3-by-3 cuts
+POLYPSDCUTS      = 0
+# Cuts of the quadratic forms - 0: products of two monomials separately; 1: eigenvalue decomposition (DC cuts); 2: both
+POLYDCCUTS       = 0
+# Relative tolerance below which an eigenvalue is neglected in the DC cuts
+POLYDCTOL        = 1e-12
+# Maximal width of an eigen-term relative to its quadratic form for DC cuts
+POLYDCMAXRATIO   = 1e1
+# Polynomial parts of the Chebyshev models (relaxations SCDRL and SCQ)
+# Basis of the monomials of SCDRL - 0: monomial; 1: Chebyshev
+SCPOLYBASIS      = 1
+# Monomials of the monomial basis in the variables scaled to [-1,1]
+SCPOLYSCALE      = 0
+# Products of three basis functions or more in SCDRL - 0: chains of bilinear terms; 1: multilinear terms
+SCPOLYPRODUCT    = 0
+# Basis of the quadratic forms of SCQ - 0: monomial; 1: Chebyshev
+SCPOLYQUADBASIS  = 1
+# Monomial processing order in the quadratisation - 0: increasing order; 1: decreasing order
+SCPOLYORDER      = 0
+# Add redundant cuts within quadratisation
+SCPOLYREDUC      = 0
+# Add PSD cuts within quadratisation - 0: none; 1: 2-by-2 cuts; >1: 3-by-3 cuts
+SCPOLYPSDCUTS    = 0
+# Cuts of the quadratic forms - 0: products of two monomials separately; 1: eigenvalue decomposition (DC cuts); 2: both
+SCPOLYDCCUTS     = 0
+# Relative tolerance below which an eigenvalue is neglected in the DC cuts
+SCPOLYDCTOL      = 1e-12
+# Maximal width of an eigen-term relative to its quadratic form for DC cuts
+SCPOLYDCMAXRATIO = 1e1
 # Separate linear constraints prior to relaxation
 LINCTRSEP        = 1
 # Keep linear and quadratic expressions aggregated

@@ -378,17 +378,8 @@ public:
         SLIFT.LIFTIPOW         = 0;
         SLIFT.KEEPFACT         = 1;
 
-        QUADOPTIM              = false;
-        PSDQUADCUTS            = 0;
-        DCQUADCUTS             = false;
-        DCQUADTOL              = 1e-12;
-        DCQUADMAXRATIO         = 1e1;
-        SQUAD.reset();
-        SQUAD.BASIS            = t_quad::Options::MONOM;
-        SQUAD.ORDER            = t_quad::Options::INC;
-        SQUAD.REDUC            = 0;
-        SQUAD.MIPSLV.DISPLEVEL = 0;
-        SQUAD.MIPSLV.TIMELIMIT = TIMELIMIT;
+        POLY.reset();
+        POLY.SQUAD.MIPSLV.TIMELIMIT = TIMELIMIT;
 
         REDELIM                = false;
         REDDIVCHK              = true;
@@ -421,11 +412,6 @@ public:
         ELIMVARKEEP   = opt.ELIMVARKEEP;
         REDELIM       = opt.REDELIM;
         REDDIVCHK     = opt.REDDIVCHK;
-	QUADOPTIM     = opt.QUADOPTIM;
-        PSDQUADCUTS   = opt.PSDQUADCUTS;
-        DCQUADCUTS    = opt.DCQUADCUTS;
-        DCQUADTOL     = opt.DCQUADTOL;
-        DCQUADMAXRATIO= opt.DCQUADMAXRATIO;
         NCOCUTS       = opt.NCOCUTS;
         NCOADIFF      = opt.NCOADIFF;
         TIMELIMIT     = opt.TIMELIMIT;
@@ -433,7 +419,7 @@ public:
         SELIM         = opt.SELIM;
         OPELIM        = opt.OPELIM;
         SLIFT         = opt.SLIFT;
-        SQUAD         = opt.SQUAD;
+        POLY          = opt.POLY;
         SRED          = opt.SRED;
         AEBND         = opt.AEBND;
         return *this ;
@@ -443,6 +429,60 @@ public:
     enum SENS{
       FSA=0,      //!< Forward sensitivity analysis
       ASA         //!< Adjoint sensitivity analysis
+    };
+
+    //! @brief Options of a relaxation of polynomials as quadratic forms in a vector of monomials (mc::SQuad), with the names of mc::FFSPoly::Options: the part that the polynomial functions of the model (POLY) and the polynomial parts of the Chebyshev models (mc::MINLPBND::Options::SCPOLY) have in common
+    struct POLYREL
+    {
+      //! @brief Reset options
+      void reset
+        ()
+        {
+          SQUAD.reset();
+          DCCUTS     = 0;
+          DCTOL      = 1e-12;
+          DCMAXRATIO = 1e1;
+          PSDCUTS    = 0;
+        }
+
+      //! @brief Constructor
+      POLYREL()
+        { reset(); }
+
+      //! @brief Options of the decomposition into quadratic forms (mc::SQuadOpt::Options: BASIS, ORDER, PREPROC, REDUC, ...; MIPSLV for its optimization)
+      typename t_quad::Options SQUAD;
+      //! @brief Cuts of the quadratic forms. 0: the products of two monomials separately; 1: each separable part of a form with several terms decomposed, by the eigenvalues of its matrix, into a combination of squares of linear terms in the monomials (difference of convex terms), in place of its separate products; 2: both [Default: 0]
+      unsigned DCCUTS;
+      //! @brief Relative tolerance on the eigenvalues in the DC cuts: an eigen-term whose eigenvalue is smaller in magnitude than this tolerance times the largest eigenvalue magnitude of its quadratic form is not given an auxiliary variable and cuts for its square; the range of the term goes into the right-hand side of the DC cut instead, which remains valid. All the eigen-terms are kept with 0 [Default: 1e-12]
+      double DCTOL;
+      //! @brief Maximal width of the terms of the DC cuts relative to the quadratic form: a quadratic form gets no DC cuts if one of its retained eigen-terms, its eigenvalue times its square, varies over a range wider than this ratio times the range of the form. Such a decomposition cancels out widely varying terms: its cuts are hardly tighter than the bounds of the form, while their auxiliary variables, with ranges up to the square of those of the monomials, make the relaxation badly scaled. No limit with BASE_OPT::INF [Default: 10]
+      double DCMAXRATIO;
+      //! @brief Positive semi-definite conditions on the vector of monomials, as cuts. 0: none; 1: on pairs of monomials (2-by-2); >1: on triplets too (3-by-3) [Default: 0]
+      unsigned PSDCUTS;
+    };
+
+    //! @brief Options for the polynomial functions of the model: their quadratisation (quadratize_polynomial_functions) and the cuts of their quadratic forms (relaxation DRLQ of mc::MINLPBND)
+    struct POLY_OPTIONS
+    : public POLYREL
+    {
+      //! @brief Reset options
+      void reset
+        ()
+        {
+          POLYREL::reset();
+          this->SQUAD.BASIS            = t_quad::Options::MONOM;
+          this->SQUAD.ORDER            = t_quad::Options::INC;
+          this->SQUAD.REDUC            = 0;
+          this->SQUAD.MIPSLV.DISPLEVEL = 0;
+          SQUADOPTIM                   = false;
+        }
+
+      //! @brief Constructor
+      POLY_OPTIONS()
+        { reset(); }
+
+      //! @brief Whether to minimize the number of auxiliary monomials of the quadratisation with a MIP (mc::SQuadOpt::optimize, solver in SQUAD.MIPSLV) [Default: false]
+      bool SQUADOPTIM;
     };
 
     //! @brief Maximum rounds of constraint propagation
@@ -463,16 +503,6 @@ public:
     bool REDELIM;
     //! @brief Whether to exclude the variables whose range contains zero from the dividers in the search for reduction constraints, when divisions are enabled with SRED.NODIV false. A reduction constraint obtained with a division is only implied by the constraints where the divider does not vanish; without this check, the solutions where a divider is zero may be lost. The range of a variable is given by its bounds, tightened by the last bound propagation if any
     bool REDDIVCHK;
-    //! @brief Whether to minimize the number of auxiliary variables in quadratisation using MIP
-    bool QUADOPTIM;
-    //! @brief Whether to add PSD cuts within quadratisation (0: none; 1: 2-by-2; >1: 3-by-3)
-    unsigned PSDQUADCUTS;
-    //! @brief Whether to add DC cuts within quadratisation, from the eigenvalue decomposition of the quadratic forms
-    bool DCQUADCUTS;
-    //! @brief Relative tolerance on the eigenvalues in the DC cuts: an eigen-term whose eigenvalue is smaller in magnitude than this tolerance times the largest eigenvalue magnitude of its quadratic form is not given an auxiliary variable and cuts for its square; the range of the term goes into the right-hand side of the DC cut instead, which remains valid. All the eigen-terms are kept with 0
-    double DCQUADTOL;
-    //! @brief Maximal width of the terms of the DC cuts relative to the quadratic form: a quadratic form gets no DC cuts if one of its retained eigen-terms, its eigenvalue times its square, varies over a range wider than this ratio times the range of the form. Such a decomposition cancels out widely varying terms: its cuts are hardly tighter than the bounds of the form, while their auxiliary variables, with ranges up to the square of those of the monomials, make the relaxation badly scaled. No limit with BASE_OPT::INF
-    double DCQUADMAXRATIO;
     //! @brief Whether to add NCO cuts
     bool NCOCUTS;
     //! @brief NCO method
@@ -487,8 +517,8 @@ public:
     typename t_dagext::Options OPELIM;
     //! @brief SLiftEnv options for expression lifting
     typename t_lift::Options SLIFT;
-    //! @brief SQuad options for quadratization of sparse polynomial expressions
-    typename t_quad::Options SQUAD;
+    //! @brief Options for the polynomial functions of the model: quadratisation (POLY.SQUAD, in the monomial basis; POLY.SQUADOPTIM) and cuts of the quadratic forms (POLY.DCCUTS, POLY.DCTOL, POLY.DCMAXRATIO, POLY.PSDCUTS)
+    POLY_OPTIONS POLY;
     //! @brief RLTRed options for reduced RLT search
     typename t_red::Options  SRED;
     //! @brief AEBND options for implicit equation bounds
@@ -1485,13 +1515,13 @@ MINLPREF<T>::quadratize_polynomial_functions
 
   // Apply quadratisation to polynomial expressions
   _SQenv.reset();
-  _SQenv.options = options.SQUAD;
+  _SQenv.options = options.POLY.SQUAD;
   _SQenv.set_parameter( Pkey );
   if( options.DISPLEVEL )
     os << "# PERFORMING QUADRATIC DECOMPOSITION" << std::endl;
   _SQenv.process( SPol.size(), SPol.data(), &t_poly::mapmon, t_quad::Options::MONOM );
   _Fsquad = Ftpol;
-  if( options.QUADOPTIM ){
+  if( options.POLY.SQUADOPTIM ){
     if( options.DISPLEVEL )
       os << "# OPTIMIZING QUADRATIC DECOMPOSITION" << std::endl;
     _SQenv.options.MIPSLV.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
@@ -1514,12 +1544,12 @@ MINLPREF<T>::quadratize_polynomial_functions
   for( auto const& mon : _SQenv.SetMon() ){
     if( mon.tord == 1 ) mapmon[mon] = _Xvar[mon.expr.cbegin()->first];
     if( mon.tord <= 1 ) continue;
-    FFVar const* pAux = _insert_monexpr( mon, options.SQUAD.BASIS );
+    FFVar const* pAux = _insert_monexpr( mon, options.POLY.SQUAD.BASIS );
     auto itlift = Xliftexpr.find( pAux->id() );
     if( itlift != Xliftexpr.end() ){
       mapmon[mon] = _Xvar[itlift->second];
 #ifdef CANON__MINLPBND_DEBUG_LIFT
-      std::cout << "Monomial " << mon.display(options.SQUAD.BASIS) << " is lifted variable " << _Xvar[itlift->second] << std::endl;
+      std::cout << "Monomial " << mon.display(options.POLY.SQUAD.BASIS) << " is lifted variable " << _Xvar[itlift->second] << std::endl;
 #endif
       continue;
     }
@@ -1533,7 +1563,7 @@ MINLPREF<T>::quadratize_polynomial_functions
     _Xtyp.push_back( 0 );
     mapmon[mon] = *pVar;
 #ifdef CANON__MINLPBND_DEBUG_LIFT
-    std::cout << "Lifted monomial " << *pVar << " := " << mon.display(options.SQUAD.BASIS) << std::endl;
+    std::cout << "Lifted monomial " << *pVar << " := " << mon.display(options.POLY.SQUAD.BASIS) << std::endl;
     _dag->output( _dag->subgraph( 1, pAux ) );
 #endif
   }
@@ -1603,8 +1633,8 @@ MINLPREF<T>::quadratize_polynomial_functions
   }
 
   // Append positive semi-definite cuts
-  if( options.PSDQUADCUTS ){
-    _SQenv.tighten( options.PSDQUADCUTS>1? true: false );
+  if( options.POLY.PSDCUTS ){
+    _SQenv.tighten( options.POLY.PSDCUTS>1? true: false );
     for( auto const& psd : _SQenv.MatPSD() ){
       if( _terms_quad( psd, mapmon, terms, cst ) && terms.empty() && cst >= 0. ) continue;
       _Fvar.push_back( _insert_quad( psd, mapmon ) );

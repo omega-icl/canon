@@ -344,10 +344,8 @@ public:
   {
     using MINLPREF<T>::Options::TIMELIMIT;
     using MINLPREF<T>::Options::DISPLEVEL;
-    using MINLPREF<T>::Options::PSDQUADCUTS;
-    using MINLPREF<T>::Options::DCQUADCUTS;
-    using MINLPREF<T>::Options::DCQUADTOL;
-    using MINLPREF<T>::Options::DCQUADMAXRATIO;
+    using MINLPREF<T>::Options::POLY;
+    using typename MINLPREF<T>::Options::POLYREL;
 
     //! @brief Reset to the default options of a bounder in a complete search (mc::MINLGO, mc::MINLCP): the bounder of the presolve if <a>presolve</a>, else that of the search; with <a>reduced</a>, for a reduced-space search where variables are eliminated through invertible equality constraints; with <a>nonconvex</a>, for a relaxation that retains quadratic, nonlinear and disjunctive terms for the MIP solver
     void reset_search
@@ -376,7 +374,6 @@ public:
         LINCTRSEP               = false;
         BCHPRIM                 = 0;
 
-        MONSCALE                = true;
         SCMODPROP               = 3;
         SCMODCUTS               = 0;
         SCMODDMAX               = BASE_OPT::INF;
@@ -395,10 +392,7 @@ public:
         //MIPSLV.PRESOLVE       = 1;
         MIPSLV.TIMELIMIT        = TIMELIMIT;
         
-        SCQUAD.reset();
-        SCQUAD.BASIS            = t_quad::Options::CHEB;
-        SCQUAD.ORDER            = t_quad::Options::INC;
-        SCQUAD.REDUC            = false;
+        SCPOLY.reset();
       }
 
     //! @brief Constructor
@@ -423,13 +417,12 @@ public:
         BKPTVARS      = options.BKPTVARS;
         LINCTRSEP     = options.LINCTRSEP;
         BCHPRIM       = options.BCHPRIM;
-        MONSCALE      = options.MONSCALE;
         SCMODPROP     = options.SCMODPROP;
         SCMODCUTS     = options.SCMODCUTS;
         SCMODDMAX     = options.SCMODDMAX;
         SCMODEL       = options.SCMODEL;
         POLIMG        = options.POLIMG;
-        SCQUAD        = options.SCQUAD;
+        SCPOLY        = options.SCPOLY;
         MIPSLV        = options.MIPSLV;
         return *this ;
       }
@@ -440,6 +433,43 @@ public:
       DRLQ,   //!< McCormick-derived polyhedral and quadratic cuts
       SCDRL,  //!< Chebyshev-derived polyhedral cuts (controlled by parameters SCMODPROP and SCMODCUT)
       SCQ     //!< Chebyshev-derived polyhedral and quadratic cuts (controlled by parameters SCMODPROP and SCMODCUT)
+    };
+
+    //! @brief Options for the polynomial parts of the sparse Chebyshev models of the functions (relaxations SCDRL and SCQ): their monomials and the cuts of their quadratic forms
+    struct SCPOLY_OPTIONS
+    : public POLYREL
+    {
+      //! @brief Products of the basis functions of a monomial (see mc::SPolyBnd::monomial)
+      typedef typename t_bnd::PRODUCT_TYPE PRODUCT_TYPE;
+      static constexpr PRODUCT_TYPE BILINEAR    = t_bnd::BILINEAR;
+      static constexpr PRODUCT_TYPE MULTILINEAR = t_bnd::MULTILINEAR;
+      //! @brief Bases of the monomials (see mc::SPoly::Options)
+      static constexpr int MONOM = t_poly::Options::MONOM;
+      static constexpr int CHEB  = t_poly::Options::CHEB;
+
+      //! @brief Reset options
+      void reset
+        ()
+        {
+          POLYREL::reset();
+          this->SQUAD.BASIS = t_quad::Options::CHEB;
+          this->SQUAD.ORDER = t_quad::Options::INC;
+          this->SQUAD.REDUC = false;
+          BASIS             = CHEB;
+          SCALE             = true;
+          PRODUCT           = BILINEAR;
+        }
+
+      //! @brief Constructor
+      SCPOLY_OPTIONS()
+        { reset(); }
+
+      //! @brief Basis of the monomials that the cuts of SCDRL are linear in: CHEB, products of Chebyshev polynomials in the scaled variables of the models; MONOM, monomials, in the scaled variables with SCALE and in the model variables otherwise. The models are always propagated in the Chebyshev basis (SCMODEL) and converted afterwards; the basis of the quadratic forms of SCQ is SQUAD.BASIS, with the same meaning [Default: CHEB]
+      int BASIS;
+      //! @brief Whether the monomials of the monomial basis (BASIS for SCDRL, SQUAD.BASIS for SCQ) are in the variables scaled to [-1,1], rather than in the model variables [Default: true]
+      bool SCALE;
+      //! @brief How a monomial with three basis functions or more is relaxed by SCDRL. BILINEAR: a chain of binary products, each with its bilinear envelopes and a variable; the monomials share the partial products that they have in common, and these take breakpoints in refine_polrelax. MULTILINEAR: the envelopes of the multilinear term, where the ranges of the basis functions are all centred at zero, as those of the Chebyshev polynomials are, and the chain otherwise (see mc::FFSPoly::Options::PRODUCT). The monomials in the model variables (BASIS = MONOM without SCALE) are chains whatever this option: they are the expressions of the DAG, shared with the factors of the model [Default: BILINEAR]
+      PRODUCT_TYPE PRODUCT;
     };
 
     //! @brief Relaxation methods
@@ -474,8 +504,6 @@ public:
     bool     LINCTRSEP;
     //! @brief Set higher branch priority to primary variables (e.g. over auxiliary variables in quadratization)
     unsigned BCHPRIM;
-    //! @brief Whether to scale monomials in sparse quadratic form
-    bool     MONSCALE;
     //! @brief Chebyhev model propagation order (0: no propag.)
     unsigned SCMODPROP;
     //! @brief Chebyhev model cut order (0: same as propag.)
@@ -486,8 +514,8 @@ public:
     typename SCModel<T>::Options SCMODEL;
     //! @brief PolImg (polyhedral relaxation) options
     typename PolImg<T>::Options POLIMG;
-    //! @brief SQuad options for quadratization of sparse Chebyshev models
-    typename t_quad::Options SCQUAD;
+    //! @brief Options for the polynomial parts of the Chebyshev models: monomials of SCDRL (SCPOLY.BASIS, SCPOLY.SCALE, SCPOLY.PRODUCT), quadratisation of SCQ (SCPOLY.SQUAD, incl. its basis SCPOLY.SQUAD.BASIS) and cuts of its quadratic forms (SCPOLY.DCCUTS, SCPOLY.DCTOL, SCPOLY.DCMAXRATIO, SCPOLY.PSDCUTS)
+    SCPOLY_OPTIONS SCPOLY;
     //! @brief MIPSLV (mixed-integer optimization) options, incl. the solver in MIPSLV.SOLVER -- with safe bounds MIPSLV.SAFEBND = SAFELP by default (proven bounds of the LP relaxations and of the bound tightening LPs, backed-off bounds of the MIP relaxations), see mc::MIPSLV
     typename MIP::Options MIPSLV;
 
@@ -674,7 +702,8 @@ private:
 
   //! @brief Append cuts for quadratic form in polynomial image
   void _set_cuts_SQ
-    ( t_quad& SQenv, std::set<unsigned> const& ndxF, bool const chkrem );
+    ( t_quad& SQenv, std::set<unsigned> const& ndxF, bool const chkrem,
+      typename Options::POLYREL const& POLYOPT );
 
   //! @brief Append cuts for Chebyshev models in polynomial image
   void _set_cuts_SCDRL
@@ -693,9 +722,9 @@ private:
     ( std::pair<t_mon const,C> const& moncoef )
     { return moncoef.first; }
 
-  //! @brief Options of the cuts for quadratic forms in the monomials (mc::SPolyBnd), from those of the relaxation
+  //! @brief Options of the cuts for quadratic forms in the monomials (mc::SPolyBnd), from those of a polynomial relaxation
   typename t_bnd::QuadOptions _quadcuts_options
-    ( bool const DC )
+    ( typename Options::POLYREL const& POLYOPT, bool const DC )
     const;
 
   //! @brief Function computing Hausdorff distance between intervals
@@ -876,18 +905,20 @@ MINLPBND<T>::Options::reset_search
   O.REDELIM                   = 0;
   O.SRED.ORDER                = 1;
 
-  O.MONSCALE                  = 0;
+  O.SCPOLY.SCALE              = 0;
   O.SCMODPROP                 = 15;
   O.SCMODEL.MIG_ATOL          = 1e-10;
   O.SCMODEL.MIG_RTOL          = 1e-10;
 
-  O.SQUAD.BASIS               = O.SQUAD.MONOM;
-  O.SQUAD.ORDER               = O.SQUAD.DEC;
-  O.SQUAD.PREPROC             = 1;
-  O.SQUAD.REDUC               = 0;
-  O.QUADOPTIM                 = 0;
-  O.PSDQUADCUTS               = 0;
-  O.DCQUADCUTS                = 0;
+  O.POLY.SQUAD.BASIS          = O.POLY.SQUAD.MONOM;
+  O.POLY.SQUAD.ORDER          = O.POLY.SQUAD.DEC;
+  O.POLY.SQUAD.PREPROC        = 1;
+  O.POLY.SQUAD.REDUC          = 0;
+  O.POLY.SQUADOPTIM           = 0;
+  O.POLY.PSDCUTS              = 0;
+  O.POLY.DCCUTS               = 0;
+  O.SCPOLY.PSDCUTS            = 0;
+  O.SCPOLY.DCCUTS             = 0;
 
   // The common options of the MIP solver (safe bounds: the default, SAFELP),
   // Then those of each MIP solver
@@ -1946,13 +1977,13 @@ MINLPBND<T>::_set_cuts_DRL
       throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
 
     // Options of the quadratic forms, which may have changed since they were computed
-    _SQenv.options = options.SQUAD;
+    _SQenv.options = options.POLY.SQUAD;
 
     // Set monomial vector from quadratic form into polyhedral image: variables with their ranges
     _set_mon( _SQenv.SetMon(), t_quad::Options::MONOM, false, false );
 
     // Add cuts for quadratic form into polynomial image
-    _set_cuts_SQ( _SQenv, Fsalg, false );
+    _set_cuts_SQ( _SQenv, Fsalg, false, options.POLY );
     _record_mon();
   }
 
@@ -1967,6 +1998,10 @@ inline void
 MINLPBND<T>::_set_cuts_SCM
 ( bool const SQuadCuts )
 {
+  // Basis that the models are converted to: that of the quadratic forms (SCQ), or that of the
+  // monomials of the linear cuts (SCDRL)
+  int const BASIS = ( SQuadCuts? options.SCPOLY.SQUAD.BASIS: options.SCPOLY.BASIS );
+
   // Subset of functions to be relaxed
   std::set<unsigned> ndxF;
   for( unsigned j=0; j<_nF; j++ ){
@@ -2007,10 +2042,10 @@ MINLPBND<T>::_set_cuts_SCM
       if( !(Op<SCVar<T>>::diam(_SCMFvar[j]) <= options.SCMODDMAX) ) throw(0);
 
       // Convert and simplify sparse Chebyshev model
-      switch( options.SCQUAD.BASIS ){
+      switch( BASIS ){
        case t_quad::Options::MONOM:
        {
-        auto&& [coefmon,bndrem] = _SCMFvar[j].to_monomial( options.MONSCALE, options.SCMODEL.MIG_ATOL, options.SCMODEL.MIG_RTOL, MAXORD );
+        auto&& [coefmon,bndrem] = _SCMFvar[j].to_monomial( options.SCPOLY.SCALE, options.SCMODEL.MIG_ATOL, options.SCMODEL.MIG_RTOL, MAXORD );
         _SCMFvar[j].set( coefmon );
         _SCMFvar[j].R() += bndrem;
         break;
@@ -2047,14 +2082,14 @@ MINLPBND<T>::_set_cuts_SCM
  
   // The monomials are in the scaled variables of the models, except in the monomial basis without
   // scaling
-  bool const scaled = ( options.SCQUAD.BASIS == t_quad::Options::CHEB || options.MONSCALE );
+  bool const scaled = ( BASIS == t_quad::Options::CHEB || options.SCPOLY.SCALE );
 
   // Apply decomposition-linearization-relaxation to Chebyshev-derived cuts
   if( !SQuadCuts ){
     // Set monomials from Chebyshev models into polyhedral image, with the cuts of their basis
     // functions and products; the models share them
     for( unsigned j : ndxF )
-      _set_mon( _SCMFvar[j].coefmon(), options.SCQUAD.BASIS, scaled, true );
+      _set_mon( _SCMFvar[j].coefmon(), BASIS, scaled, true );
 
     // Add Chebyshev-derived cuts to polynomial image
     _set_cuts_SCDRL( ndxF );
@@ -2065,19 +2100,19 @@ MINLPBND<T>::_set_cuts_SCM
   else{
     // Perform quadratisation of polynomial part of sparse Chebyshev models
     _SCQenv.reset();
-    _SCQenv.options = options.SCQUAD;
-    _SCQenv.process( ndxF, _SCMFvar.data(), &SCVar<T>::coefmon, options.SCQUAD.BASIS ); // basis of the models, set above
+    _SCQenv.options = options.SCPOLY.SQUAD;
+    _SCQenv.process( ndxF, _SCMFvar.data(), &SCVar<T>::coefmon, BASIS ); // basis of the models, set above
 #ifdef CANON__MINLPBND_DEBUG_SCM
-    double viol = _SCQenv.check( ndxF, _SCMFvar.data(), &SCVar<T>::coefmon, options.SCQUAD.BASIS );
+    double viol = _SCQenv.check( ndxF, _SCMFvar.data(), &SCVar<T>::coefmon, BASIS );
     std::cout << "violation: " << viol << std::endl << _SCQenv << std::endl;
     {std::cout << "PAUSED, ENTER <1> TO CONTINUE "; int dum; std::cin >> dum; }
 #endif
 
     // Set monomial vector from quadratic forms into polyhedral image: variables with their ranges
-    _set_mon( _SCQenv.SetMon(), options.SCQUAD.BASIS, scaled, false );
+    _set_mon( _SCQenv.SetMon(), BASIS, scaled, false );
 
     // Add quadratic cuts into polynomial image
-    _set_cuts_SQ( _SCQenv, ndxF, true );
+    _set_cuts_SQ( _SCQenv, ndxF, true, options.SCPOLY );
     _record_mon();
   }
 
@@ -2147,14 +2182,14 @@ MINLPBND<T>::_set_mon
   }
 
   // Variables of the monomials (mc::SPolyBnd::add_monomial_variables). With relax, each is the
-  // product of the basis functions of its variables with their cuts: a chain of bilinear terms in
-  // the monomial basis, a multilinear term in the Chebyshev basis, whose envelopes need the ranges
-  // centred at zero that the Chebyshev polynomials have. Otherwise, variables with their ranges
-  // for the quadratic forms to define. They are variables of the DAG rather than auxiliary
-  // variables of the image, so that they keep their breakpoints from a relaxation to the next
-  // (see refine_polrelax)
+  // product of the basis functions of its variables with their cuts: a chain of bilinear terms,
+  // or a multilinear term (options.SCPOLY.PRODUCT), whose envelopes need the ranges centred at
+  // zero that the Chebyshev polynomials have; a chain for the expressions of the DAG, which are
+  // built as chains. Otherwise, variables with their ranges for the quadratic forms to define.
+  // They are variables of the DAG rather than auxiliary variables of the image, so that they keep
+  // their breakpoints from a relaxation to the next (see refine_polrelax)
   t_bnd::add_monomial_variables( &_POLenv, monomials, BASIS, _POLXop, _POLXmon,
-    BASIS == t_poly::Options::CHEB? t_bnd::MULTILINEAR: t_bnd::BILINEAR, relax,
+    indag? t_bnd::BILINEAR: options.SCPOLY.PRODUCT, relax,
     [this,indag]( t_mon const& mon, T const& range ){ return PolVar<T>( &_POLenv, _get_mon( mon, indag ), range, true ); } );
 
   // The expressions relaxed here have their cuts: another method does not make them again
@@ -2214,7 +2249,8 @@ MINLPBND<T>::_get_mon
 template <typename T>
 inline void
 MINLPBND<T>::_set_cuts_SQ
-( t_quad& SQenv, std::set<unsigned> const& ndxF, bool const chkrem )
+( t_quad& SQenv, std::set<unsigned> const& ndxF, bool const chkrem,
+  typename MINLPBND<T>::Options::POLYREL const& POLYOPT )
 {
   // Add cuts for entries in MatFct. A function whose coefficients hold parameters has one
   // quadratic form for each parameter monomial in its coefficients, at consecutive positions
@@ -2223,7 +2259,13 @@ MINLPBND<T>::_set_cuts_SQ
   auto const& ParFct = SQenv.ParFct();
   unsigned const nquad = SQenv.MatFct().size();
   t_quad::map_SQuad matpar;
-  auto const qopt = _quadcuts_options( options.DCQUADCUTS );
+  // Products of two monomials separately (DCCUTS 0 or 2) and parts of the forms decomposed into
+  // squares (DCCUTS 1 or 2), as mc::FFSPoly does
+  std::vector<typename t_bnd::QuadOptions> vqopt;
+  for( bool const DC : { false, true } ){
+    if( DC? !POLYOPT.DCCUTS: POLYOPT.DCCUTS == 1 ) continue;
+    vqopt.push_back( _quadcuts_options( POLYOPT, DC ) );
+  }
   for( unsigned iquad=0; iquad<nquad; ){
     if( itF == ndxF.cend() )
       throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::INTERN );
@@ -2238,9 +2280,10 @@ MINLPBND<T>::_set_cuts_SQ
       }
     }
     auto const& mat = ( single? SQenv.MatFct()[iquad0]: matpar );
-    // Cuts of the function within the remainder of its quadratic form, with separate quadratic terms
-    t_bnd::add_quadratic_cuts( &_POLenv, nullptr, _POLFvar[*itF], chkrem? _SCMFvar[*itF].R(): T(0.), mat,
-                               _POLXmon, _POLXprodmon, qopt );
+    // Cuts of the function within the remainder of its quadratic form
+    for( auto const& qopt : vqopt )
+      t_bnd::add_quadratic_cuts( &_POLenv, nullptr, _POLFvar[*itF], chkrem? _SCMFvar[*itF].R(): T(0.), mat,
+                                 _POLXmon, _POLXprodmon, qopt );
     ++itF;
   }
 
@@ -2249,19 +2292,20 @@ MINLPBND<T>::_set_cuts_SQ
   unsigned ired = 0;
 #endif
   for( auto const& mat : SQenv.MatRed() ){
-    t_bnd::add_quadratic_cuts( &_POLenv, nullptr, PolCut<T>::EQ, mat, _POLXmon, _POLXprodmon, qopt );
+    for( auto const& qopt : vqopt )
+      t_bnd::add_quadratic_cuts( &_POLenv, nullptr, PolCut<T>::EQ, mat, _POLXmon, _POLXprodmon, qopt );
 #ifdef CANON__MINLPBND_DEBUG_SQ
     std::cout << "Reduction cuts #" << ++ired << std::endl;
 #endif
   }
 
   // Check entries in MatPSD
-  if( options.PSDQUADCUTS ){
+  if( POLYOPT.PSDCUTS ){
 #ifdef CANON__MINLPBND_DEBUG_SQ
     unsigned ipsd = 0;
 #endif
-    SQenv.tighten( options.PSDQUADCUTS>1? true: false );
-    auto const qoptpsd = _quadcuts_options( false );
+    SQenv.tighten( POLYOPT.PSDCUTS>1? true: false );
+    auto const qoptpsd = _quadcuts_options( POLYOPT, false );
     for( auto const& mat : SQenv.MatPSD() ){
       t_bnd::add_quadratic_cuts( &_POLenv, nullptr, PolCut<T>::GE, mat, _POLXmon, _POLXprodmon, qoptpsd );
 #ifdef CANON__MINLPBND_DEBUG_SQ
@@ -2274,13 +2318,13 @@ MINLPBND<T>::_set_cuts_SQ
 template <typename T>
 inline typename MINLPBND<T>::t_bnd::QuadOptions
 MINLPBND<T>::_quadcuts_options
-( bool const DC )
+( typename MINLPBND<T>::Options::POLYREL const& POLYOPT, bool const DC )
 const
 {
   typename t_bnd::QuadOptions qopt;
   qopt.DCCUTS     = DC;
-  qopt.DCTOL      = options.DCQUADTOL;
-  qopt.DCMAXRATIO = options.DCQUADMAXRATIO;
+  qopt.DCTOL      = POLYOPT.DCTOL;
+  qopt.DCMAXRATIO = POLYOPT.DCMAXRATIO;
   qopt.INF        = BASE_OPT::INF;
   return qopt;
 }

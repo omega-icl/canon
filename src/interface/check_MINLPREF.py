@@ -248,32 +248,34 @@ def main():
   M = MINLPREF()
   o = M.options
   check( o.CPMAX == 20 and near( o.CPTHRES, 1e-10 ) and not o.NCOCUTS and o.NCOADIFF == o.FSA and o.ELIMLINPREF
-         and not o.ELIMGSBND and o.SQUAD.BASIS == o.SQUAD.MONOM and o.SQUAD.ORDER == o.SQUAD.INC
+         and not o.ELIMGSBND and o.POLY.SQUAD.BASIS == o.POLY.SQUAD.MONOM and o.POLY.SQUAD.ORDER == o.POLY.SQUAD.INC
+         and not o.POLY.SQUADOPTIM and o.POLY.DCCUTS == 0 and o.POLY.DCTOL == 1e-12 and o.POLY.DCMAXRATIO == 10. and o.POLY.PSDCUTS == 0
          and o.SRED.ORDER == 1 and o.SRED.LINPRIO == o.SRED.COUNT and o.SRED.SELECT == o.SRED.MATCH and o.SRED.PRUNE
          and o.SRED.ALLMAX == 2000 and o.AEBND.BOUNDER == o.AEBND.ALGORITHM.GS
          and not o.SLIFT.LIFTDIV, "default options" )
-  o.CPMAX = 7; o.NCOADIFF = o.ASA; o.ELIMVARKEEP = { "x", "y" }; o.SQUAD.ORDER = o.SQUAD.DEC
-  o.SQUAD.REDUC = True; o.SRED.NODIV = True; o.AEBND.MAXIT = 3; o.AEBND.PRECOND = o.AEBND.PRECONDITIONING.QRMD
+  o.CPMAX = 7; o.NCOADIFF = o.ASA; o.ELIMVARKEEP = { "x", "y" }; o.POLY.SQUAD.ORDER = o.POLY.SQUAD.DEC
+  o.POLY.SQUAD.REDUC = True; o.POLY.PSDCUTS = 2; o.POLY.SQUADOPTIM = True; o.SRED.NODIV = True; o.AEBND.MAXIT = 3; o.AEBND.PRECOND = o.AEBND.PRECONDITIONING.QRMD
   o.SLIFT.LIFTDIV = True; o.SELIM.MULTMAX = 2; o.SRED.LINPRIO = o.SRED.DEGREE
   o.SELIM.ELIMNLIN = { pymc.FFInv.Options.IPOW }
   o = M.options
-  check( o.CPMAX == 7 and o.NCOADIFF == o.ASA and o.ELIMVARKEEP == { "x", "y" } and o.SQUAD.ORDER == o.SQUAD.DEC
-         and o.SQUAD.REDUC and o.SRED.NODIV and o.AEBND.MAXIT == 3 and o.AEBND.PRECOND == o.AEBND.PRECONDITIONING.QRMD
+  check( o.CPMAX == 7 and o.NCOADIFF == o.ASA and o.ELIMVARKEEP == { "x", "y" } and o.POLY.SQUAD.ORDER == o.POLY.SQUAD.DEC
+         and o.POLY.SQUAD.REDUC and o.POLY.PSDCUTS == 2 and o.POLY.SQUADOPTIM and o.SRED.NODIV and o.AEBND.MAXIT == 3 and o.AEBND.PRECOND == o.AEBND.PRECONDITIONING.QRMD
          and o.SLIFT.LIFTDIV and o.SELIM.MULTMAX == 2 and o.SELIM.ELIMNLIN == { pymc.FFInv.Options.IPOW }
          and o.SRED.LINPRIO == o.SRED.DEGREE,
          "options set and read back, nested options and sets included" )
   # options of the MIP solvers of the reformulations: set in place, and assigned from MIPSLV.Options
-  for name in ( "SELIM", "SQUAD", "SRED" ):
-    sub = getattr( M.options, name )
+  subopt = { "SELIM": lambda: M.options.SELIM, "POLY.SQUAD": lambda: M.options.POLY.SQUAD, "SRED": lambda: M.options.SRED }
+  for name, get in subopt.items():
+    sub = get()
     sub.MIPSLV.SOLVER = slv; sub.MIPSLV.TIMELIMIT = 12.5; sub.MIPSLV.SAFEBND = MIPSLV.SAFELP
     sub.MIPSLV.OUTPUTFILE = name + ".lp"
-    got = getattr( M.options, name ).MIPSLV
+    got = get().MIPSLV
     check( got.SOLVER == slv and got.TIMELIMIT == 12.5 and got.SAFEBND == MIPSLV.SAFELP and got.OUTPUTFILE == name + ".lp",
            name + ".MIPSLV options set in place (" + type( got ).__name__ + ")" )
     new = MIPSLV.Options(); new.SOLVER = slv; new.FEASTOL = 3e-8; new.MIPRELGAP = 0.25
     getattr( new, slv.name ).PRESOLVE = type( getattr( new, slv.name ).PRESOLVE )( 0 )
     sub.MIPSLV = new
-    got = getattr( M.options, name ).MIPSLV
+    got = get().MIPSLV
     check( got.SOLVER == slv and got.FEASTOL == 3e-8 and got.MIPRELGAP == 0.25 and got.TIMELIMIT == new.TIMELIMIT
            and getattr( got, slv.name ).PRESOLVE == 0,
            name + ".MIPSLV assigned from MIPSLV.Options, solver options included" )

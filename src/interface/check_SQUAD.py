@@ -230,8 +230,8 @@ test( canon.SQuadOpt,  pymc.SPoly,  "index" )
 test( canon.FFQuadOpt, pymc.FFPoly, "DAG" )
 
 print( "\n=== MINLPREF" )
-check( type( canon.MINLPREF().options.SQUAD ) is canon.SQuadOpt.Options and type( canon.MINLPBND().options.SCQUAD ) is canon.SQuadOpt.Options,
-       "the options SQUAD of MINLPREF and SCQUAD of MINLPBND are SQuadOpt.Options" )
+check( type( canon.MINLPREF().options.POLY.SQUAD ) is canon.SQuadOpt.Options and type( canon.MINLPBND().options.SCPOLY.SQUAD ) is canon.SQuadOpt.Options,
+       "the options POLY.SQUAD of MINLPREF and SCPOLY.SQUAD of MINLPBND are SQuadOpt.Options" )
 
 print( "\n%d check(s) failed" % nfail if nfail else "\nall checks passed" )
 sys.exit( nfail )

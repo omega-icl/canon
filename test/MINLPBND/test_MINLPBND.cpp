@@ -116,9 +116,9 @@ int main()
   MINLP.options.MIPSLV.GUROBI.FUNCMAXVAL = 1e12;
 #endif
   MINLP.options.MIPSLV.OUTPUTFILE   = "test_MINLPBND4.lp";
-  MINLP.options.QUADOPTIM           = 1;
-  MINLP.options.SQUAD.MIPFIXEDBASIS = 0;
-  MINLP.options.SQUAD.MIPSLV.DISPLEVEL = 1;
+  MINLP.options.POLY.SQUADOPTIM             = 1;
+  MINLP.options.POLY.SQUAD.MIPFIXEDBASIS    = 0;
+  MINLP.options.POLY.SQUAD.MIPSLV.DISPLEVEL = 1;
 
   MINLP.setup();
   MINLP.propagate_bounds();
