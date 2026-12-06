@@ -1,6 +1,8 @@
-# Tests for the Python binding of mc::SQuad, the reformulation of sparse polynomials as quadratic
-# forms in a basis of monomials: SQuad on polynomials in indexed variables (SPoly of the MC++
-# module) and FFQuad on polynomials in DAG variables (FFPoly).
+# Tests for the Python binding of mc::SQuadOpt, the reformulation of sparse polynomials as quadratic
+# forms in a basis of monomials (mc::SQuad of MC++, bound in pymcpp) with its optimization:
+# SQuadOpt, subclass of pymcpp.SQuad, on polynomials in indexed variables (SPoly of the MC++
+# module) and FFQuadOpt, subclass of pymcpp.FFQuad, on polynomials in DAG variables (FFPoly).
+#  - the classes derive from those of pymcpp, and so do their options
 #  - the quadratic forms reproduce the polynomials, and the auxiliary forms are zero
 #  - the options belong to the object and are copied with it
 #  - processing orders, reduction constraints, positive semi-definite cuts, Chebyshev basis
@@ -212,12 +214,24 @@ def test( QUAD, POLY, kind ):
     check( ( no or SQ.mip_failed ) and len( SQ.SetMon ) == n and SQ.check( [ P[1] ] ) < 1e-10,
            "optimal quadratization without GUROBI: refused or reported failed, forms unchanged" )
 
-test( canon.SQuad,  pymc.SPoly,  "index" )
-test( canon.FFQuad, pymc.FFPoly, "DAG" )
+print( "\n=== Classes" )
+check( issubclass( canon.SQuadOpt, pymc.SQuad ) and issubclass( canon.FFQuadOpt, pymc.FFQuad )
+       and issubclass( canon.SQuadOpt.Options, pymc.SQuad.Options ) and issubclass( canon.FFQuadOpt.Options, pymc.FFQuad.Options ),
+       "SQuadOpt and FFQuadOpt derive from SQuad and FFQuad of pymcpp, and their options from those of pymcpp" )
+SQ = canon.SQuadOpt()
+SQ.options.ORDER = SQ.options.INC; SQ.options.MIPSYMCUTS = 1
+check( type( SQ.options ) is canon.SQuadOpt.Options and pymc.SQuad.options.fget( SQ ).ORDER == SQ.options.INC,
+       "one set of options: those read by the methods of pymcpp.SQuad are the options of the object" )
+B = pymc.SQuad( SQ )
+check( type( B ) is pymc.SQuad and B.options.ORDER == B.options.INC and not hasattr( B.options, "MIPSLV" ),
+       "a pymcpp.SQuad copied from a SQuadOpt: the forms and the options of the reformulation" )
+
+test( canon.SQuadOpt,  pymc.SPoly,  "index" )
+test( canon.FFQuadOpt, pymc.FFPoly, "DAG" )
 
 print( "\n=== MINLPREF" )
-check( type( canon.MINLPREF().options.SQUAD ) is canon.SQuad.Options and type( canon.MINLPBND().options.SCQUAD ) is canon.SQuad.Options,
-       "the options SQUAD of MINLPREF and SCQUAD of MINLPBND are SQuad.Options" )
+check( type( canon.MINLPREF().options.SQUAD ) is canon.SQuadOpt.Options and type( canon.MINLPBND().options.SCQUAD ) is canon.SQuadOpt.Options,
+       "the options SQUAD of MINLPREF and SCQUAD of MINLPBND are SQuadOpt.Options" )
 
 print( "\n%d check(s) failed" % nfail if nfail else "\nall checks passed" )
 sys.exit( nfail )

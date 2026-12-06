@@ -5,7 +5,7 @@ include $(srcpath)/makeoptions.mk
 
 #####
 
-libobjs   = base.o reader.o mipslv.o nlpslv.o ffnlpslv.o minlpslv.o squad.o selim.o sred.o minlpref.o minlpbnd.o minlgo.o minlcp.o canon.o \
+libobjs   = base.o reader.o mipslv.o nlpslv.o ffnlpslv.o minlpslv.o squadopt.o selim.o sred.o minlpref.o minlpbnd.o minlgo.o minlcp.o canon.o \
             gmomcc.o gevmcc.o optcc.o palmcc.o
 libname   = canon.so
 libdep    = pymc.so cronos.so

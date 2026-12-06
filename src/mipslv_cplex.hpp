@@ -1010,7 +1010,7 @@ MIPSLV_CPLEX<T>::_add_cut
   }
 
   // A quadratic equality is nonconvex, which CPLEX does not support (bilinear terms, e.g. as
-  // in mc::SQuad, need GUROBI): refused here rather than by CPLEX at solve time
+  // in mc::SQuadOpt, need GUROBI): refused here rather than by CPLEX at solve time
   if( pCut->nqvar() && pCut->type() == PolCut<T>::EQ )
     throw std::runtime_error("MIPSLV_CPLEX - Error: Quadratic equality constraints are nonconvex and not supported by CPLEX. Use GUROBI instead.");
 

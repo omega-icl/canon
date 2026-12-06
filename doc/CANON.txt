@@ -60,7 +60,7 @@ A description of the main components of CANON can be found under <A HREF="pages.
   - \ref page_FFNLPSLV
   .
 - Reformulation and bounding
-  - \ref page_SQUAD
+  - \ref page_SQUADOPT
   - \ref page_SELIM
   - \ref page_SRED
   - \ref page_MINLPREF

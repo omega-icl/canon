@@ -36,7 +36,7 @@
 // (or MC__USE_GUROBI, MC__USE_CPLEX and MC__USE_HIGHS as before).
 // The options of mc::MIPSLV<T> are a distinct type for each interval type T. Classes that hold
 // a MIP solver over mc::Interval whatever the interval type of this module (mc::SElimEnv,
-// mc::SQuad, mc::SRed, hence the options SELIM.MIPSLV, SQUAD.MIPSLV and SRED.MIPSLV of MINLPREF)
+// mc::SQuadOpt, mc::SRed, hence the options SELIM.MIPSLV, SQUAD.MIPSLV and SRED.MIPSLV of MINLPREF)
 // have options of the type mc::MIPSLV<mc::Interval>::Options: if the interval type of this
 // module is another one, these are bound as MIPSLV.Options_Interval, with the same fields, the
 // same enumerations MIPSLV.SOLVER and MIPSLV.SAFE, and conversions from and to MIPSLV.Options

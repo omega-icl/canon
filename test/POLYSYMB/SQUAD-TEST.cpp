@@ -12,20 +12,20 @@
 
 #include "mctime.hpp"
 #include "spoly.hpp"
-#include "squad.hpp"
+#include "squadopt.hpp"
 #if defined( USE_REDUC )
   #include "sred.hpp"
 #endif
 #if defined( USE_DAG )
   #include "ffunc.hpp"
   typedef mc::SPoly<mc::FFVar const*,mc::lt_FFVar> t_SPoly;
-  typedef mc::SQuad<mc::FFVar const*,mc::lt_FFVar> t_SQuad;
+  typedef mc::SQuadOpt<mc::FFVar const*,mc::lt_FFVar> t_SQuad;
   #if defined( USE_REDUC )
     typedef mc::SRed<mc::FFVar const*,mc::lt_FFVar> t_SRed;
   #endif
 #else
   typedef mc::SPoly<> t_SPoly;
-  typedef mc::SQuad<> t_SQuad;
+  typedef mc::SQuadOpt<> t_SQuad;
   #if defined( USE_REDUC )
     typedef mc::SRed<> t_SRed;
   #endif
@@ -277,9 +277,17 @@ int main()
     return eObj.ierr();
   }
 
-  catch( t_SQuad::Exceptions &eObj ){
+  catch( t_SQuad::t_Base::Exceptions &eObj ){
     cerr << "Error " << eObj.ierr()
          << " in quadratization:" << endl
+	 << eObj.what() << endl
+         << "Aborts." << endl;
+    return eObj.ierr();
+  }
+
+  catch( t_SQuad::Exceptions &eObj ){
+    cerr << "Error " << eObj.ierr()
+         << " in the optimization of the quadratization:" << endl
 	 << eObj.what() << endl
          << "Aborts." << endl;
     return eObj.ierr();

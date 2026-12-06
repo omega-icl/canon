@@ -71,11 +71,21 @@ gaps.
   tightening; elimination of variables through invertible equality constraints, with uniqueness over the variable
   ranges proven by interval Gauss-Seidel on request (`ELIMGSBND`) and the variables that are linear in the whole
   model preferred (`ELIMLINPREF`); the reduced model held in one `mc::FFDAGEXT` operation.
-* **`mc::SQuad`**, **`mc::SElimEnv`**, **`mc::SRed`** (`squad.hpp`, `selim.hpp`, `sred.hpp`, now in CANON): the MIPs
-  they solve go through `MIPSLV` (`options.MIPSLV`, replacing the `LP*`/`MIP*` fields).  `SQuad` needs Gurobi (its
-  MIP has bilinear constraints; another solver is refused with `Exceptions::MIPQUAD`); `SElim` and `SRed` take any.
-  `SQuad`'s options are a member of each object, no longer static.  `SRed` searches products and divisions of the
-  constraints by monomials in one graph, with the redundant products removed first.
+* **`mc::SQuadOpt`**, **`mc::SElimEnv`**, **`mc::SRed`** (`squadopt.hpp`, `selim.hpp`, `sred.hpp`, in CANON): the
+  MIPs they solve go through `MIPSLV` (`options.MIPSLV`, replacing the `LP*`/`MIP*` fields).  `SQuadOpt` needs Gurobi
+  (its MIP has bilinear constraints; another solver is refused with `Exceptions::MIPQUAD`); `SElim` and `SRed` take
+  any.  `SRed` searches products and divisions of the constraints by monomials in one graph, with the redundant
+  products removed first.
+* **`mc::SQuad` is in MC++ again** (`squad.hpp` of MC++ 5.2): the decomposition of sparse polynomials into quadratic
+  forms -- `process`, `tighten`, `check`, the parameters, the reduction constraints -- needs no solver and serves
+  the relaxations of polynomials there (`mc::FFSPoly`).  CANON keeps the minimisation of the number of auxiliary
+  variables by MIP in **`mc::SQuadOpt<KEY,COMP>`** (`squadopt.hpp`, replacing CANON's `squad.hpp`), derived from
+  `mc::SQuad`: `optimize`, `mip_failed`, `release_mip`, and options that extend those of `mc::SQuad` with
+  `MIPFIXEDBASIS`, `MIPSYMCUTS` and `MIPSLV`.  The options are a member of each object, no longer static, and one
+  object for both classes: `mc::SQuad::options` refers to those of the `SQuadOpt` it belongs to.  `optimize` throws
+  `mc::SQuadOpt::Exceptions` (`MIPERR`, `MIPQUAD`); the inherited members throw `mc::SQuad::Exceptions`.  `MINLPREF`
+  and `MINLPBND` use `SQuadOpt`, with the same options `SQUAD` and `SCQUAD`.  The quadratic forms are unchanged: the
+  checks of `SQuad`, now run on `SQuadOpt`, and those of `MINLPBND` print what they printed.
 * **The basis of the sparse polynomials** (with MC++ 5.2, where an `mc::SPoly` carries its own basis): `SQuad`,
   `SElimEnv`, `SRed` and `MINLPREF` neither read nor write the default basis `mc::SPoly::options.BASIS`, a static
   shared by every environment and thread.  `SQuad` wrote it before each operation; `SElimEnv` and `MINLPREF` set it
@@ -131,7 +141,7 @@ gaps.
 
 ### Python: the module canon
 
-* Binders for every class above (14 binders): `canon.MIPSLV`, `NLPSLV`, `FFNLPSLV`, `MINLPSLV`, `SQuad`, `SElim`,
+* Binders for every class above (14 binders): `canon.MIPSLV`, `NLPSLV`, `FFNLPSLV`, `MINLPSLV`, `SQuadOpt`, `SElim`,
   `SRed`, `MINLPREF`, `MINLPBND`, `MINLGO`, `MINLCP`, `ModelReader`, with their options and documentation, and a
   `canon.pyi` type stub.  `canon.__version__`; `canon.build_info()` reports the solvers and readers compiled in, the
   interval library, and the MC++ and CRONOS releases compiled against.
@@ -200,7 +210,7 @@ gaps.
 
 ### Known gaps
 
-* Strategy `NCVX` of `MINLGO`, and `SQuad`, need Gurobi; with HiGHS or CPLEX alone, use `PWREF`, `FSBB` or `RSBB`.
+* Strategy `NCVX` of `MINLGO`, and `SQuadOpt::optimize`, need Gurobi; with HiGHS or CPLEX alone, use `PWREF`, `FSBB` or `RSBB`.
 * Gurobi 12 is supported but not tested at run time (only its expression tree for `tanh`); 13 and 14 are, also
   through the library of gurobipy with a licence of the user's own.  CPLEX is tested with the Community Edition of
   CPLEX 22.2 (package cplex) only, on models within its limits.  The loading of Gurobi and CPLEX is tested under Linux

@@ -17,7 +17,7 @@ void mc_mipslv( py::module_ & );
 void mc_nlpslv( py::module_ & );
 void mc_ffnlpslv( py::module_ & );
 void mc_minlpslv( py::module_ & );
-void mc_squad( py::module_ & );
+void mc_squadopt( py::module_ & );
 void mc_selim( py::module_ & );
 void mc_sred( py::module_ & );
 void mc_minlpref( py::module_ & );
@@ -108,7 +108,7 @@ PYBIND11_MODULE( canon, m )
   m.doc() = R"doc(
 Python interface of CANON: global optimization and constraint programming on the DAG of MC++ -- local and
 mixed-integer solvers selected at run time (``NLPSLV``, ``MIPSLV``, ``MINLPSLV``), sensitivities of nonlinear
-programs (``FFNLPSLV``), symbolic reformulations of polynomial models (``SQuad``, ``SElim``, ``SRed``), relaxation
+programs (``FFNLPSLV``), symbolic reformulations of polynomial models (``SQuadOpt``, ``SElim``, ``SRed``), relaxation
 and bounding (``MINLPREF``, ``MINLPBND``), complete search (``MINLGO``) and set enclosure (``MINLCP``). Models are
 built on a DAG, or read from a GAMS or AMPL file by these classes or by ``ModelReader`` on its own.
 
@@ -202,10 +202,10 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
   mc_nlpslv( m );
   mc_ffnlpslv( m );   // after mc_nlpslv: FFNLPSLV refers to NLPSLV
   mc_minlpslv( m );
-  mc_squad( m );      // after mc_mipslv: the options of SQuad, SElim and SRed hold MIPSLV options
+  mc_squadopt( m );   // after mc_mipslv: the options of SQuadOpt, SElim and SRed hold MIPSLV options; subclasses of pymcpp.SQuad
   mc_selim( m );
   mc_sred( m );
-  mc_minlpref( m );   // after mc_squad, mc_selim and mc_sred: its options hold theirs
+  mc_minlpref( m );   // after mc_squadopt, mc_selim and mc_sred: its options hold theirs
   mc_minlpbnd( m );   // after mc_minlpref: MINLPBND derives from MINLPREF
   mc_minlgo( m );     // after mc_minlpslv and mc_minlpbnd: its options hold theirs
   mc_minlcp( m );     // after mc_minlpbnd: its options hold MINLPBND options

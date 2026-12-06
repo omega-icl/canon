@@ -3,7 +3,9 @@
 // This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
 // SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
-// Checks of mc::SQuad:
+// Checks of mc::SQuadOpt, the class derived from mc::SQuad (MC++) with the optimization of the
+// quadratic forms: the checks of mc::SQuad (test/POLYSYMB/SQUAD-CHECK.cpp in MC++) through the
+// derived class, with the options of both --
 //  - the options belong to the object: setting those of one environment leaves another unchanged,
 //    and they are copied with the object
 //  - environments with different options run side by side in two threads, and give the quadratic
@@ -25,10 +27,10 @@
 #include <thread>
 #include <vector>
 #include "spoly.hpp"
-#include "squad.hpp"
+#include "squadopt.hpp"
 
 typedef mc::SPoly<> t_SPoly;
-typedef mc::SQuad<> t_SQuad;
+typedef mc::SQuadOpt<> t_SQuad;
 
 static int nfail = 0, nok = 0;
 #define CHECK(cond,msg) do{ if(cond){ ++nok; std::cout << "  ok   " << msg << std::endl; } \

@@ -244,7 +244,7 @@ public:
     void set_mip_solver
       ( typename MIP::SOLVER_TYPE const slv )
       {
-        typedef MIPSLV<Interval> MIPREF; // MIP solver of the reformulations (SElim, SQuad, SRed)
+        typedef MIPSLV<Interval> MIPREF; // MIP solver of the reformulations (SElim, SQuadOpt, SRed)
         MINLPBND.MIPSLV.SOLVER = MINLPPRE.MIPSLV.SOLVER = slv;
         for( auto* pOPT : { &MINLPBND, &MINLPPRE } )
           pOPT->SELIM.MIPSLV.SOLVER = pOPT->SQUAD.MIPSLV.SOLVER = pOPT->SCQUAD.MIPSLV.SOLVER

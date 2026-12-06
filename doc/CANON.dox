@@ -802,7 +802,7 @@ INPUT                  = CANON.txt \
                          ../src/nlpsens.hpp \
                          ../src/ffnlpslv.hpp \
                          ../src/minlpslv.hpp \
-                         ../src/squad.hpp \
+                         ../src/squadopt.hpp \
                          ../src/selim.hpp \
                          ../src/sred.hpp \
                          ../src/minlpref.hpp \

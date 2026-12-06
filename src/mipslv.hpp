@@ -129,7 +129,7 @@ mc::MIPSLV::gurobi, mc::MIPSLV::cplex and mc::MIPSLV::highs.
 
 \section sec_MIPSLV_terms Models built term by term
 
-A model that is not the relaxation of a DAG, e.g. in mc::SQuad, mc::SElim and mc::SRed, can be
+A model that is not the relaxation of a DAG, e.g. in mc::SQuadOpt, mc::SElim and mc::SRed, can be
 built variable by variable and constraint by constraint, after mc::MIPSLV::reset, instead of
 being set from a polyhedral image with mc::MIPSLV::set_cuts:
 

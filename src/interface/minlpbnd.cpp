@@ -176,7 +176,7 @@ pyMINLPBNDOptions
  .def_readwrite( "SCMODDMAX", &MINLPBND::Options::SCMODDMAX, "Maximum diameter of the Chebyshev models for cut generation [Default: BASEOPT.INF]" )
  .def_readwrite( "SCMODEL",   &MINLPBND::Options::SCMODEL,   "Options of the Chebyshev models (SCModel.Options of the MC++ module)" )
  .def_readwrite( "POLIMG",    &MINLPBND::Options::POLIMG,    "Options of the polyhedral relaxation (PolImg.Options of the MC++ module)" )
- .def_readwrite( "SCQUAD",    &MINLPBND::Options::SCQUAD,    "Options of the quadratization of the Chebyshev models (SQuad.Options)" )
+ .def_readwrite( "SCQUAD",    &MINLPBND::Options::SCQUAD,    "Options of the quadratization of the Chebyshev models (SQuadOpt.Options)" )
  .def_readwrite( "MIPSLV",    &MINLPBND::Options::MIPSLV,    "Options of the MIP solver of the relaxations (MIPSLV.Options), including the solver MIPSLV.SOLVER, and the safe bounds MIPSLV.SAFEBND [Default: SAFELP]" )
 ;
 

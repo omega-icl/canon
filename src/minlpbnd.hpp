@@ -138,7 +138,7 @@ class MINLPBND
   typedef std::map< t_mon, double, lt_mon > map_poly;
   typedef std::pair< t_mon const*, t_mon const* > t_prodmon;
 
-  typedef SQuad< unsigned, std::less<unsigned> > t_quad;
+  typedef SQuadOpt< unsigned, std::less<unsigned> > t_quad;
   typedef lt_SQuad< std::less<unsigned> > lt_quad;
 
   // Relaxations of polynomials in a polyhedral image, shared with MC++

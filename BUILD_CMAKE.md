@@ -15,7 +15,7 @@ that is taken when found, and the configuration ends with a table of what the bu
 <canonroot>/cmake/                         find modules of the solvers, helpers
 <canonroot>/src/*.hpp                      the CANON headers
 <canonroot>/src/minlgo.cpp                 the command-line solver
-<canonroot>/src/interface/*.cpp            the 14 binders (base reader mipslv nlpslv ffnlpslv minlpslv squad selim sred minlpref minlpbnd minlgo minlcp canon)
+<canonroot>/src/interface/*.cpp            the 14 binders (base reader mipslv nlpslv ffnlpslv minlpslv squadopt selim sred minlpref minlpbnd minlgo minlcp canon)
 <canonroot>/src/interface/check_*.py       the Python checks
 <canonroot>/test/<DIR>/check_*.cpp         the C++ check drivers
 <canonroot>/tools/                         the checks of `make check` on the sources (versions, licence headers, environment variables)

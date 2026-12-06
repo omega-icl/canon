@@ -36,7 +36,7 @@
 // in a DAG owned by the object, and is read through the properties variables, functions,
 // lifted_variables, eliminated_variables, reduced_variables, invertible_constraints and contains_dagext.
 // The options of the classes used by the reformulations are those of these classes: SElim.Options
-// (SELIM), SQuad.Options (SQUAD) and FFRed.Options (SRED), bound in selim.cpp, squad.cpp and
+// (SELIM), SQuadOpt.Options (SQUAD) and FFRed.Options (SRED), bound in selim.cpp, squadopt.cpp and
 // sred.cpp, which must be registered before this binder; SLIFT and OPELIM are bound in the MC++
 // module, which must be imported before the options are used
 #include "mipslv.hpp"
@@ -113,7 +113,7 @@ U const* values
 void mc_minlpref( py::module_ &m )
 {
 
-// Exceptions of MINLPREF, AEBND and the DAG raise RuntimeError, as do those of SElim, SQuad and
+// Exceptions of MINLPREF, AEBND and the DAG raise RuntimeError, as do those of SElim, SQuadOpt and
 // SRed through their own binders
 py::register_exception_translator(
   []( std::exception_ptr p ){
@@ -127,8 +127,8 @@ py::register_exception_translator(
 py::class_<MINLPREF,BASE> pyMINLPREF( m, "MINLPREF", py::multiple_inheritance() );
 
 // Options of the bounding of eliminated variables. The options of the other classes used in the
-// reformulations (SELIM, SQUAD, SRED) are those of SElim, SQuad and FFRed, bound in selim.cpp,
-// squad.cpp and sred.cpp
+// reformulations (SELIM, SQUAD, SRED) are those of SElim, SQuadOpt and FFRed, bound in selim.cpp,
+// squadopt.cpp and sred.cpp
 
 typedef MINLPREF::t_aebnd::Options OPTAEBND;
 py::class_<OPTAEBND> pyOptionsAEBND( pyMINLPREF, "OptionsAEBND" );
@@ -215,7 +215,7 @@ pyMINLPREFOptions
  .def_readwrite( "SELIM",        &MINLPREF::Options::SELIM,        "Options of the variable elimination (SElim.Options)" )
  .def_readwrite( "OPELIM",       &MINLPREF::Options::OPELIM,       "Options of the reduced-space operation that holds the functions of the model after an elimination (FFDAGEXT.Options of the MC++ module). Its relaxation methods RELAX are all valid; every one but AUX depends on the ranges of the variables only, and is narrowed by tighter bounds or branching, not by breakpoints" )
  .def_readwrite( "SLIFT",        &MINLPREF::Options::SLIFT,        "Options of the lifting of polynomial subexpressions (SLift.Options of the MC++ module)" )
- .def_readwrite( "SQUAD",        &MINLPREF::Options::SQUAD,        "Options of the quadratization (SQuad.Options)" )
+ .def_readwrite( "SQUAD",        &MINLPREF::Options::SQUAD,        "Options of the quadratization (SQuadOpt.Options)" )
  .def_readwrite( "SRED",         &MINLPREF::Options::SRED,         "Options of the search for reduction constraints (FFRed.Options)" )
  .def_readwrite( "AEBND",        &MINLPREF::Options::AEBND,        "Options of the bounding of eliminated variables (MINLPREF.OptionsAEBND)" )
 ;

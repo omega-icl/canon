@@ -106,7 +106,7 @@ Other options can be modified to tailor the relaxations, tune the MIP solver, se
 #include <limits>
 
 #include "ffdagext.hpp"
-#include "squad.hpp"
+#include "squadopt.hpp"
 #include "selim.hpp"
 #include "sred.hpp"
 
@@ -139,7 +139,7 @@ public:
   typedef std::map< t_mon, double, lt_mon > map_poly;
   typedef std::pair< t_mon const*, t_mon const* > t_prodmon;
 
-  typedef SQuad< unsigned, std::less<unsigned> > t_quad;
+  typedef SQuadOpt< unsigned, std::less<unsigned> > t_quad;
   typedef lt_SQuad< std::less<unsigned> > lt_quad;
 
   typedef SMon< mc::FFVar const*, mc::lt_FFVar > t_ffmon;

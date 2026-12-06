@@ -1058,7 +1058,7 @@ if(ENABLE_PYTHON)
       src/interface/nlpslv.cpp
       src/interface/ffnlpslv.cpp
       src/interface/minlpslv.cpp
-      src/interface/squad.cpp
+      src/interface/squadopt.cpp
       src/interface/selim.cpp
       src/interface/sred.cpp
       src/interface/minlpref.cpp
@@ -1338,7 +1338,7 @@ set(CANON_HEADERS
     sbbslv.hpp
     sbpslv.hpp
     selim.hpp
-    squad.hpp
+    squadopt.hpp
     sred.hpp)
 
 set(CANON_HEADERS_FULL "")
