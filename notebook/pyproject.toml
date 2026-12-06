@@ -1,0 +1,16 @@
+[project]
+name = "canon-notebooks"
+version = "0.1.0"
+description = "Environment of the CANON notebooks"
+readme = "README.md"
+requires-python = "==3.14.*"
+dependencies = [
+    "matplotlib>=3.11.0",
+    "numpy>=2.3",
+    "scipy>=1.17.1",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.3.0",
+]

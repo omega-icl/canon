@@ -737,6 +737,43 @@ int main( int argc, char** argv )
                name << " with BKPTVARS = MODELVARS: no breakpoint, the monomials being in the scaled variables of the models;"
                " bound " << mlb << " unchanged" );
     }
+
+    // The relaxation at a point (relax_eval) fixes the model variables there with these methods
+    // too: its value is at most the function at the point, and above the bound of the relaxation
+    // at a point away from the minimisers. The relaxations stay valid over the refinements: at the
+    // points of a grid and at minimisers, after each of four refinements, DRLQ included -- whose
+    // bound is not monotone here, the tangents of the squares moving with the breakpoints
+    for( auto const& [name,meth] : std::vector<std::pair<std::string,OPT::RELAX>>{ { "DRLQ", OPT::DRLQ }, { "SCDRL", OPT::SCDRL }, { "SCQ", OPT::SCQ } } ){
+      auto fct = []( double const x, double const y ){ return x*x*y*y - x*x - y*y + 0.5*x*x*x*x + 0.5*y*y*y*y; };
+      std::vector<std::pair<double,double>> pts;
+      for( int i=0; i<=4; i++ ) for( int j=0; j<=4; j++ ) pts.push_back( { -1.5 + 3.5*i/4., -2. + 3.5*j/4. } );
+      for( int k=0; k<4; k++ ) pts.push_back( { std::cos( 0.3 + k*1.5 ), std::sin( 0.3 + k*1.5 ) } );
+      unsigned nbad = 0, neval = 0; bool fixed = true; double lbfar = 0., lb0 = 0.;
+      for( unsigned stage=0; stage<=4; ++stage ){
+        mc::FFGraph DAG; TB B; setopt( B );
+        build( B, DAG );
+        B.options.RELAXMETH = { meth }; B.options.SCMODPROP = 4;
+        B.setup();
+        if( meth == OPT::DRLQ ){ B.propagate_bounds(); B.quadratize_polynomial_functions( false ); }
+        int stat = B.relax_model();
+        if( !stage ) lb0 = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): -1e30;
+        for( unsigned k=0; k<stage; ++k ){
+          B.refine_polrelax();
+          B.relax_model( nullptr, nullptr, nullptr, nullptr, 0, true, false );
+        }
+        for( auto const& [x,y] : pts ){
+          double X[2] = { x, y };
+          stat = B.relax_eval( X, nullptr, nullptr, nullptr, nullptr, 0, true, false );
+          double const val = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): 1e30;
+          ++neval;
+          if( val > fct( x, y ) + tol * ( 1. + std::fabs( fct( x, y ) ) ) ) ++nbad;
+          if( !stage && x == 2. && y == 1.5 ){ lbfar = val; fixed = ( val > lb0 + 1. ); }
+        }
+      }
+      CHECK( !nbad && fixed,
+             name << ": relaxation at a point, over 4 refinements: at most the function in " << neval << " evaluations; "
+             << lbfar << " at (2,1.5), where the function is " << fct( 2., 1.5 ) << " and the bound of the relaxation " << lb0 );
+    }
   }
 
   // Monomials in the model variables themselves (monomial basis, no scaling) relaxed with the

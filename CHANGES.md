@@ -206,6 +206,12 @@ gaps.
   other settings of `BKPTVARS`, DRLQ gets breakpoints on the model variables that its monomials are in; SCDRL and
   SCQ get none, their monomials being in the scaled variables of the Chebyshev models.  The default route of `PWREF`
   (quadratisation in the DAG, DRL) is unchanged.
+* **The relaxation at a point fixes the point with DRLQ, SCDRL and SCQ** (`MINLPBND::relax_eval`): it fixed the
+  model variables whose cuts come from an operation of the DAG, and left free those that only take part in the
+  cuts of the polynomial relaxations -- with these methods on their own it returned the bound of the relaxation over
+  the box.  On HS071 (`check_MINLPBND`, minimum 17.014) the value at the minimiser was 4 with SCDRL and SCQ, the
+  bound over the box, and is now 9.92 and 10.92.  The checks of the relaxation at a known minimiser passed with the
+  value over the box, which is lower; they still pass with the point fixed.
 * **Multilinear terms of the Chebyshev models in four or more variables** (SCDRL and SCQ in the Chebyshev basis,
   at a model order of four or more): their envelopes are those of the product operation of MC++'s polyhedral image,
   whose cuts were not valid for an even number of factors from four on, and incomplete from five on (fixed in MC++

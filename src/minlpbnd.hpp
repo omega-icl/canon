@@ -262,6 +262,9 @@ protected:
   //! @brief DAG variables of the monomials that take part in the cuts of the polyhedral image, and
   //!        of the model variables that these monomials are in
   std::set< FFVar::pt_idVar > _Xmonpart;
+  //! @brief Model variables that the cuts of the polyhedral image tie to the scaled variables of
+  //!        the Chebyshev models, which the monomials are in
+  std::set< FFVar::pt_idVar > _Xmonlink;
 
   //! @brief Polyhedral image environment
   PolImg<T>                 _POLenv;
@@ -728,6 +731,7 @@ MINLPBND<T>::deep_copy_from
   _Xmonmeth.clear();
   _pXmon = nullptr;
   _Xmonpart.clear();
+  _Xmonlink.clear();
 
   _POLenv.reset();
   _POLenv.options = options.POLIMG;
@@ -1229,8 +1233,11 @@ MINLPBND<T>::_solve_relax
     for( unsigned i=0; Xval && i<_nX; i++ ){
       // No constraint on a variable that has been eliminated or does not participate in the relaxation
       if( _Xelim.count( i ) ) continue;
+      // variables that take part in cuts: those of the polynomial relaxations are appended to the
+      // image without an operation of the DAG, which does not mark them
       auto itv = _POLenv.Vars().find( _Xvar[i].id() );
-      if( itv == _POLenv.Vars().end() || !itv->second->has_cuts() ) continue;
+      if( itv == _POLenv.Vars().end()
+       || !( itv->second->has_cuts() || _Xmonpart.count( itv->first ) || _Xmonlink.count( itv->first ) ) ) continue;
       _MIPSLV->add_constraint( *(itv->second), EQ, Xval[i] );
 #ifdef CANON__MINLPBND_DEBUG
       std::cout << "Add constraint: " << _Xvar[i] << " = " << Xval[i] << std::endl;
@@ -1563,6 +1570,7 @@ MINLPBND<T>::init_polrelax
   _POLenv.reset();
   _POLenv.options = options.POLIMG;
   _Xmonpart.clear();
+  _Xmonlink.clear();
 
   // Set polyhedral dependent variables
   _POLFvar.clear();
@@ -1632,6 +1640,7 @@ MINLPBND<T>::update_polrelax
   if( resetcuts ){
     _POLenv.reset_cuts();
     _Xmonpart.clear();
+    _Xmonlink.clear();
   }
 
   // Reset monomial vectors
@@ -1815,6 +1824,7 @@ MINLPBND<T>::refine_polrelax
   if( resetcuts ){
     _POLenv.reset_cuts();
     _Xmonpart.clear();
+    _Xmonlink.clear();
   }
   stats.walltime_polimg += stats.walltime( tstart );
   return nadd;
@@ -2109,6 +2119,7 @@ MINLPBND<T>::_set_mon
       auto const itop = _POLXop.emplace( ivar, PolVar<T>( &_POLenv, _get_mon( t_mon( ivar ), false ), T(-1e0,1e0), true ) ).first;
       _POLenv.add_cut( nullptr, PolCut<T>::EQ, _SCMenv->refvar().at(ivar), _POLXvar[ivar],  1.,
                        itop->second, -_SCMenv->scalvar().at(ivar) );
+      _Xmonlink.insert( _Xvar[ivar].id() );
     }
   };
   for( auto const& entry : monomials ) addvar( _mon_of( entry ) );
