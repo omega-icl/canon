@@ -141,6 +141,8 @@ AGGREGLQ         = 1
 SANDWICHRTOL     = 1e-3
 # Maximal number of cuts during outer-approximation in convexification of univariate terms" )
 SANDWICHMAX      = 5
+# Whether the cuts at breakpoints are added to those of the outer-approximation of univariate terms, instead of counting in SANDWICHMAX
+SANDWICHBKPT     = 1
 
 [MINLPSLV]
 

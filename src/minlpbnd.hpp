@@ -821,7 +821,7 @@ MINLPBND<T>::Options::reset_search
   O.POLIMG.AGGREG_LQ          = 1;
   O.POLIMG.SANDWICH_RTOL      = 1e-3;
   O.POLIMG.SANDWICH_MAXCUT    = 5;
-  O.POLIMG.SANDWICH_ADDBKPT   = 0;
+  O.POLIMG.SANDWICH_ADDBKPT   = 1;
   O.BCHPRIM                   = 0;
 
   // Bound tightening and constraint propagation

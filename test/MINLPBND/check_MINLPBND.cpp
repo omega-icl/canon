@@ -777,9 +777,10 @@ int main( int argc, char** argv )
   }
 
   // Cuts at the breakpoints added to those of the outer approximation of the univariate terms
-  // (POLIMG.SANDWICH_ADDBKPT): the relaxation only tightens from a refinement to the next over
-  // the same box, whichever points the MIP solver returns. By default the cuts at the breakpoints
-  // take the place of others, and the bound of a refinement can be lower than the one before
+  // (POLIMG.SANDWICH_ADDBKPT, the default): the relaxation only tightens from a refinement to the
+  // next over the same box, whichever points the MIP solver returns. Without the option the cuts
+  // at the breakpoints take the place of others, and the bound of a refinement can be lower than
+  // the one before
   if( only.empty() || only == "DRL" || only == "REFINEPOL" ){
     std::cout << "\n=== REFINEMENT WITH THE CUTS AT BREAKPOINTS ADDED" << std::endl;
     typedef mc::MINLPBND<I>::Options OPT;
@@ -804,7 +805,7 @@ int main( int argc, char** argv )
       ncut = B.relax_size().second;
       return lb;
     };
-    CHECK( !OPT().POLIMG.SANDWICH_ADDBKPT, "POLIMG.SANDWICH_ADDBKPT is off by default" );
+    CHECK( OPT().POLIMG.SANDWICH_ADDBKPT, "POLIMG.SANDWICH_ADDBKPT is on by default" );
     for( auto const& [name,meth] : std::vector<std::pair<std::string,OPT::RELAX>>{ { "DRL", OPT::DRL }, { "DRLQ", OPT::DRLQ }, { "SCQ", OPT::SCQ } } ){
       size_t nc0, nc1;
       auto const lb0 = sequence( meth, false, nc0 ), lb1 = sequence( meth, true, nc1 );
@@ -816,7 +817,7 @@ int main( int argc, char** argv )
       }
       CHECK( monotone && valid && lb1.back() > lb1.front(),
              name << " with the cuts at breakpoints added: bound " << lb1.front() << " to " << lb1.back() << " over 5 refinements, never"
-             " lower than the one before, " << nc1 << " cuts (by default: " << lb0.front() << " to " << lb0.back() << ", "
+             " lower than the one before, " << nc1 << " cuts (without the option: " << lb0.front() << " to " << lb0.back() << ", "
              << nc0 << " cuts, largest fall " << drop0 << "); <= f* = " << fstar );
     }
   }
