@@ -2275,17 +2275,28 @@ MINLPREF<T>::eliminate_invertible_constraints
       Felim.insert( j );
     }
 
-    // Enforce eliminated variable bound through min/max
-    if( _Xlow[i] > -0.999*BASE_OPT::INF ){
-      Xaux[0] = max( Xaux[0], _Xlow[i] ); 
+    // Enforce eliminated variable bound through min/max. An expression that is a constant of the
+    // DAG -- a variable fixed by its constraint -- is clamped as a number: MC++ folds the min or
+    // max of two numbers, not of a number and a constant of the DAG, and the operation left
+    // between two constants has no variable in the polyhedral image to stand on
+    if( Xaux[0].cst() ){
+      double const val = Xaux[0].num().val(), clamped = std::min( std::max( val, _Xlow[i] ), _Xupp[i] );
+      if( clamped != val ) Xaux[0] = *_dag->add_constant( clamped );
     }
-    if( _Xupp[i] <  0.999*BASE_OPT::INF ){
-      Xaux[0] = min( Xaux[0], _Xupp[i] );
+    else{
+      if( _Xlow[i] > -0.999*BASE_OPT::INF )
+        Xaux[0] = max( Xaux[0], _Xlow[i] );
+      if( _Xupp[i] <  0.999*BASE_OPT::INF )
+        Xaux[0] = min( Xaux[0], _Xupp[i] );
     }
 
     _Xelim[i] = Xaux[0];
     VarEl.push_back( _Xvar[i] );
-    VarElExpr.push_back( Xaux[0] );
+    // A constant is substituted as a plain number: MC++ folds the operations on numbers, not
+    // those on the constants of the DAG, which it would keep as operations between constants --
+    // sqr(0) for a variable fixed at 0 -- and such an operation has no variable in the
+    // polyhedral image to stand on
+    VarElExpr.push_back( Xaux[0].cst()? FFVar( Xaux[0].num().val() ): Xaux[0] );
 #ifdef CANON__MINLPREF_DEBUG_ELIM
     std::ostringstream ostr;
     ostr << " OF DEPENDENT VARIABLE " << _Xvar[i];
@@ -2322,6 +2333,10 @@ MINLPREF<T>::eliminate_invertible_constraints
 #endif
 
   _Fvar = _dag->compose( _Fvar, VarEl, VarElExpr );
+  // a function that the substitutions make a number is kept as a constant of the DAG, as the
+  // other constant functions are
+  for( auto& Fj : _Fvar )
+    if( !Fj.dag() ) Fj = *_dag->add_constant( Fj.num().val() );
   _update_model(); // To reflect nonlinearity in refomulated constraints
 
   // Update reduced variables

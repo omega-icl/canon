@@ -179,6 +179,13 @@ def sgm(values, shift):
     return math.exp(sum(math.log(max(v, 0.) + shift) for v in values) / len(values)) - shift
 
 
+def median(values):
+    v = sorted(x for x in values if x is not None)
+    if not v:
+        return None
+    return v[len(v) // 2] if len(v) % 2 else 0.5 * (v[len(v) // 2 - 1] + v[len(v) // 2])
+
+
 def mean(values):
     values = [v for v in values if v is not None]
     return sum(values) / len(values) if values else None
@@ -237,7 +244,7 @@ def report(rows, opts, flags):
     out.append("## 2. Summary by configuration\n")
     common = [m for m in models if all((m, c) in by for c in configs)]
     out.append("Times: shifted geometric means (shift %g s) of the time to solve, the time limit for a run that is "
-               "not solved, over the %d models that every configuration ran.  Gap: mean relative gap of the runs "
+               "not solved, over the %d models that every configuration ran.  Gap: median relative gap of the runs "
                "left with an incumbent and a bound.\n" % (opts["shift"], len(common)))
     lines = []
     for c in configs:
@@ -250,7 +257,7 @@ def report(rows, opts, flags):
                       sum(1 for r in group if any(f in SERIOUS for f in r["flags"])),
                       cell(sgm([run_time(by[(m, c)]) for m in common], opts["shift"]), "%.2f"),
                       cell(mean([r["t_presolve"] for r in group]), "%.2f"),
-                      cell(mean([gap(r)[1] for r in unsolved]), "%.2g"),
+                      cell(median([gap(r)[1] for r in unsolved]), "%.2g"),
                       cell(mean([r["nodes"] for r in group if r["strategy"] in ("FSBB", "RSBB")]), "%.0f"),
                       cell(mean([r["iterations"] for r in group if r["strategy"] in ("NCVX", "PWREF")]), "%.1f")])
     out.append(table(["configuration", "strategy", "runs", "solved", "at limit", "infeas./unb.", "failed", "checks",
