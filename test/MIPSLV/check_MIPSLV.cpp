@@ -511,10 +511,11 @@ static void test_solver( SLV slv )
              "bilinear equality in the image: refused at set_cuts (FAILURE), no model left" );
   }
 
-  // Polyhedral image with a value that is not a number: refused without an exception -- no model,
-  // status OTHER, and the calls that build or solve the model do nothing
+  // Polyhedral image with a variable range that is not a number: refused without an exception --
+  // no model, status OTHER, and the calls that build or solve the model do nothing. A cut with a
+  // coefficient or a right-hand side that is not finite is left out, and the rest is solved
   {
-    double const NaN = std::numeric_limits<double>::quiet_NaN();
+    double const NaN = std::numeric_limits<double>::quiet_NaN(), Inf = std::numeric_limits<double>::infinity();
     auto const LE = mc::BASE_OPT::LE;
     auto refused_image = [&]( IMAGE& G, std::string const& what ){
       MIP M;
@@ -542,10 +543,30 @@ static void test_solver( SLV slv )
       check( !M.refused() && M.get_status() == MIP::OPTIMAL && near( M.get_objective(), 10. ),
              what + ": next image accepted, optimum " + str( M.get_objective() ) + " (10)" );
     };
+    // the cut left out: the model is that of the image without it, optimum 10 as for the next image
+    auto dropped_cut = [&]( IMAGE& G, std::string const& what ){
+      MIP M;
+      configure( M, slv );
+      bool ok = !throws( EXC::FAILURE, [&]{ M.set_cuts( &G.Env ); } ) && !M.refused() && M.has_model() && M.dropped() == 1;
+      try{
+        M.set_objective( G.PF[0], MAX );
+        M.add_constraint( G.PF[1], LE, 5. );
+        M.solve();
+      }
+      catch( ... ){ ok = false; }
+      check( ok && M.get_status() == MIP::OPTIMAL && near( M.get_objective(), 10. ),
+             what + ": cut left out (" + std::to_string( M.dropped() ) + "), the others solved, optimum "
+             + ( ok && M.has_solution()? str( M.get_objective() ): std::string( "-" ) ) + " (10)" );
+      IMAGE H; image_lp( H );
+      M.set_cuts( &H.Env );
+      check( !M.refused() && M.dropped() == 0, what + ": next image, no cut left out" );
+    };
     { IMAGE G; image_lp( G ); G.Env.add_cut( nullptr, mc::PolCut<I>::LE, 3., G.PX[0], NaN );
-      refused_image( G, "cut coefficient that is not a number" ); }
+      dropped_cut( G, "cut coefficient that is not a number" ); }
     { IMAGE G; image_lp( G ); G.Env.add_cut( nullptr, mc::PolCut<I>::LE, NaN, G.PX[0], 1. );
-      refused_image( G, "right-hand side that is not a number" ); }
+      dropped_cut( G, "right-hand side that is not a number" ); }
+    { IMAGE G; image_lp( G ); G.Env.add_cut( nullptr, mc::PolCut<I>::LE, 3., G.PX[0], -Inf );
+      dropped_cut( G, "cut coefficient that is infinite" ); }
     { IMAGE G; image_lp( G );
       mc::FFVar Z( &G.DAG ); mc::PolVar<I> PZ( &G.Env, Z, I(NaN,NaN) );
       G.Env.add_cut( nullptr, mc::PolCut<I>::LE, 3., PZ, 1. );

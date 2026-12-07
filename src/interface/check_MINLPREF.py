@@ -517,6 +517,33 @@ def main():
          "p = (3A+B)/q with ELIMGSBND: elimination refused with q in [0,100] (%s), made with q in [1,100] (%s); made with q in [0,100] without ELIMGSBND (%s)"
          % ( e0, e1, e2 ) )
 
+  print( "\n=== ELIMINATION WITH A VARIABLE WITHOUT BOUND" )
+  # c >= x^2*y - 20 after the elimination of z = x*y: c, without upper bound, is in a function that the
+  # reduced-space operation would hold, whose McCormick cuts at the mid-point of the ranges lose their
+  # constants to rounding -- no elimination unless c is bounded, the test is moved (ELIMMAXDIAM) or
+  # the operation is relaxed through its expression tree (AUX)
+  def wide( cup, maxdiam=None, aux=False ):
+    DAG = pymc.FFGraph()
+    x, y, z, c = [ pymc.FFVar( DAG, n ) for n in "x y z c".split() ]
+    M = MINLPREF(); M.set_dag( DAG )
+    M.add_decision( [x], 1., 2., 0 ); M.add_decision( [y], 1., 2., 0 )
+    M.add_decision( [z], 1., 4., 0 ); M.add_decision( [c], 0., cup, 0 )
+    M.set_objective( M.MIN, c )
+    M.add_constraint( M.EQ, z - x*y ); M.add_constraint( M.GE, c - z*x + 20. )
+    M.options.DISPLEVEL = 0; M.options.SELIM.MIPSLV.SOLVER = slv
+    M.options.ELIMVARKEEP = { "x", "y", "c" }
+    if maxdiam is not None: M.options.ELIMMAXDIAM = maxdiam
+    if aux: M.options.OPELIM.RELAX = { M.options.OPELIM.AUX }
+    M.setup(); M.propagate_bounds()
+    ok = M.eliminate_invertible_constraints( True )
+    return ok, sorted( M.eliminated_variables ), M.contains_dagext
+  w0, w1, w2, w3 = wide( INF ), wide( 100. ), wide( 100., 10. ), wide( INF, None, True )
+  check( MINLPREF().options.ELIMMAXDIAM == 1e10 and w0 == ( False, [], False ) and w1 == ( True, [ 2 ], True )
+         and w2 == ( False, [], False ) and w3 == ( True, [ 2 ], True ),
+         "ELIMMAXDIAM 1e10 by default: no elimination with c unbounded %s, z eliminated with c <= 100 %s, "
+         "none with ELIMMAXDIAM = 10 %s, z eliminated with c unbounded and AUX %s"
+         % ( w0, w1, w2, w3 ) )
+
   print( "\n=== OUTCOME OF THE ELIMINATION" )
   # The same model: the elimination returns whether a variable was eliminated, and leaves the model as it is
   # otherwise -- its functions are then not held in a reduced-space operation (DAGEXT) over all the variables

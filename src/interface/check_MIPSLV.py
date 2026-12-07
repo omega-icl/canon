@@ -132,6 +132,7 @@ def test_solver( solver ):
   MIP.set_cuts( G.IMG )
   MIP.set_objective( G.PF[0], MIP.MAX )
   check( MIP.solver == solver and refused( lambda: MIP.val_objective(), True ), "model set, before a solve: solution refused" )
+  check( not MIP.refused and MIP.dropped == 0, "image taken whole: not refused, no cut left out" )
   ctr = MIP.add_constraint( G.PF[1], MIP.LE, 5. )
   MIP.solve()
   check( MIP.status == MIPSLV.OPTIMAL and near( MIP.val_objective(), 10. ) and near( MIP.bnd_objective(), 10. ),

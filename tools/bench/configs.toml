@@ -232,6 +232,15 @@ baseline = "RSBB"
 [config.RSBB-nolinpref.keys]
 "MINLPBND.ELIMLINPREF" = 0
 
+# Selection of the eliminations stopped after 5 s with the best one found: its MIP can take the whole time limit
+# to prove a selection optimal
+[config.RSBB-selim5s]
+strategy = "RSBB"
+stage = 2
+baseline = "RSBB"
+[config.RSBB-selim5s.set]
+"MINLPBND.SELIM.MIPSLV.TIMELIMIT" = 5
+
 # --------------------------------------------------------------------------------------------------------------
 # Stage 2: piecewise-linear refinement
 # --------------------------------------------------------------------------------------------------------------

@@ -91,14 +91,20 @@ as mc::MIPSLV::Exceptions::FAILURE, with the solver's message; if this happens i
 mc::MIPSLV::reset or mc::MIPSLV::set_cuts (e.g. no licence, or cuts that the solver does not
 support), no model is left.
 
-A polyhedral image with a variable range, a cut coefficient or a right-hand side that is not a
-number (NaN) is refused, since a solver may accept such a model and report it infeasible: the
-arithmetic <a>T</a> failed on some operation, which says nothing of the relaxed model.
+A cut of the polyhedral image whose coefficients or right-hand side are not finite -- the tangent
+of a function at a point where its slope is not bounded, say -- is left out of the model: without
+it, the image is still a relaxation, and a weaker one. mc::MIPSLV::dropped returns the number of
+cuts left out of the last image.
+
+A polyhedral image with a variable range that is not a number (NaN) is refused, since a solver may
+accept such a model and report it infeasible: the arithmetic <a>T</a> failed on some operation,
+which says nothing of the relaxed model, and a range cannot be left out as a cut can.
 mc::MIPSLV::set_cuts then leaves no model in the solver and mc::MIPSLV::refused returns true;
 until the next mc::MIPSLV::reset or mc::MIPSLV::set_cuts, the calls that set the objective, add
 or change constraints, set a variable or solve do nothing, mc::MIPSLV::get_status returns
 <tt>OTHER</tt> and there is no solution. The same holds from an objective or a constraint with
-such a range or coefficient. No exception is thrown, so that a relaxation that cannot be built
+such a range, or with a coefficient or right-hand side that is not a number: these are asked for,
+and are not left out. No exception is thrown, so that a relaxation that cannot be built
 is a failure of the relaxation, not of the program.
 
 A solver discards the coefficients under a threshold when it receives a row (1e-13 in GUROBI,
@@ -269,6 +275,7 @@ rounding errors is not known to have the right sign.
 #include <iomanip>
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <limits>
 #include <stdexcept>
 
@@ -742,14 +749,21 @@ public:
     const
     { return _active >= 0; }
 
-  //! @brief Whether the polyhedral image passed to set_cuts, or an objective or constraint added
-  //!        since, was refused for a variable range, a coefficient or a right-hand side that is
-  //!        not a number: there is then no model, the calls that build or solve it do nothing
-  //!        and get_status returns OTHER
+  //! @brief Whether the polyhedral image passed to set_cuts was refused for a variable range that
+  //!        is not a number, or an objective or constraint added since for such a range, coefficient
+  //!        or right-hand side: there is then no model, the calls that build or solve it do
+  //!        nothing and get_status returns OTHER
   bool refused
     ()
     const
     { return _refused; }
+
+  //! @brief Number of cuts of the polyhedral image last passed to set_cuts that were left out of
+  //!        the model, for a coefficient or a right-hand side that is not finite
+  unsigned dropped
+    ()
+    const
+    { return _ndropped; }
 
   //! @brief Start an empty MIP model with the solver options.SOLVER, e.g. to build a model term
   //!        by term -- throws UNAVAILABLE if that solver is not compiled in, in which case no
@@ -1049,6 +1063,8 @@ private:
 
   //! @brief Whether the polyhedral image of the model was refused for a value that is not a number
   bool _refused = false;
+  //! @brief Number of cuts left out of the last polyhedral image
+  unsigned _ndropped = 0;
 
   //! @brief Outcome of the safe bounds after the last solve
   struct t_Safe
@@ -1209,9 +1225,14 @@ private:
     ( PolImg<T> const* env, unsigned const n, PolVar<T> const* pVar, double const* pCoef=nullptr )
     const;
 
-  //! @brief Whether a variable range, a cut coefficient or a right-hand side of the polyhedral
-  //!        image is not a number
+  //! @brief Whether a variable range of the polyhedral image is not a number, among those of its
+  //!        auxiliary variables and of the variables of the cuts that are not in <a>drop</a>
   bool _nan
+    ( PolImg<T> const* env, std::set<PolCut<T> const*> const& drop )
+    const;
+
+  //! @brief Cuts of the polyhedral image with a coefficient or a right-hand side that is not finite
+  std::set<PolCut<T> const*> _nonfinite
     ( PolImg<T> const* env )
     const;
 
@@ -1337,6 +1358,7 @@ MIPSLV<T>::_release
   _model  = 0;
   _solved = false;
   _refused = false;
+  _ndropped = 0;
   _POLenv = nullptr;
 #ifdef CANON__USE_GUROBI
   _gurobi.reset();
@@ -1391,6 +1413,7 @@ MIPSLV<T>::_start
   _model  = _new_model();
   _solved = false;
   _refused = false;
+  _ndropped = 0;
   _POLenv = nullptr;
   _set_options();
 }
@@ -1417,17 +1440,33 @@ const
 template <typename T>
 inline bool
 MIPSLV<T>::_nan
-( PolImg<T> const* env )
+( PolImg<T> const* env, std::set<PolCut<T> const*> const& drop )
 const
 {
   for( auto const* paux : env->Aux() )
     if( _nan( paux->range() ) ) return true;
   for( auto const* pcut : env->Cuts() ){
-    if( _nan( pcut->rhs() ) || _nan( env, pcut->nvar(), pcut->var(), pcut->coef() )
-     || _nan( env, pcut->nqvar(), pcut->qvar1(), pcut->qcoef() )
+    if( drop.count( pcut ) ) continue;
+    if( _nan( env, pcut->nvar(), pcut->var() ) || _nan( env, pcut->nqvar(), pcut->qvar1() )
      || _nan( env, pcut->nqvar(), pcut->qvar2() ) ) return true;
   }
   return false;
+}
+
+template <typename T>
+inline std::set<PolCut<T> const*>
+MIPSLV<T>::_nonfinite
+( PolImg<T> const* env )
+const
+{
+  std::set<PolCut<T> const*> drop;
+  for( auto const* pcut : env->Cuts() ){
+    bool finite = std::isfinite( pcut->rhs() );
+    for( unsigned k=0; finite && k<pcut->nvar(); k++ )  finite = std::isfinite( pcut->coef()[k] );
+    for( unsigned k=0; finite && k<pcut->nqvar(); k++ ) finite = std::isfinite( pcut->qcoef()[k] );
+    if( !finite ) drop.insert( pcut );
+  }
+  return drop;
 }
 
 template <typename T>
@@ -1566,12 +1605,16 @@ MIPSLV<T>::set_cuts
     _set_options();
   }
   _solved = false;
-  // An image with a value that is not a number is refused: no model, and no exception
-  if( _nan( env ) ){ _refuse(); return; }
+  // A cut with a coefficient or a right-hand side that is not finite is left out: the image
+  // without it is still a relaxation. An image with a variable range that is not a number is
+  // refused: no model, and no exception
+  auto const drop = _nonfinite( env );
+  _ndropped = drop.size();
+  if( _nan( env, drop ) ){ _refuse(); return; }
   _POLenv = env;
   try{
     // the model was reset above, where needed
-    _apply<void>( [&]( auto& slv ){ slv.set_cuts( env, false ); } );
+    _apply<void>( [&]( auto& slv ){ slv.set_cuts( env, false, drop.empty()? nullptr: &drop ); } );
   }
   catch( ... ){
     // e.g. cuts that the solver does not support: leave no half-built model behind

@@ -1238,6 +1238,9 @@ MINLPBND<T>::_solve_relax
   std::vector<double> Xfull;
   if( Xinc ) Xfull = _lifted_values( Xinc, Pval );
   auto set_start = [&](){
+    // An image that the MIP solver refused -- a variable range that is not a number -- leaves no
+    // model to set: the relaxation fails with status OTHER below, without an exception
+    if( _MIPSLV->refused() ) return;
     for( unsigned i=0; i<_nX0; i++ ){
 #ifdef CANON__MINLPBND_DEBUG_INITIALS
       std::cout << "Initialize " << _POLXvar[i] << "(DAG: " << _POLXvar[i].var() << ")" << std::endl;

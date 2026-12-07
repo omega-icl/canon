@@ -15,6 +15,7 @@
 #include <iostream>
 #include <vector>
 #include <cmath>
+#include <set>
 
 #include "base_opt.hpp"
 #include "polimage.hpp"
@@ -218,7 +219,7 @@ public:
 
   //! @brief Set variables and cuts in MIP
   void set_cuts
-    ( PolImg<T>* env, bool const reset_=true );
+    ( PolImg<T>* env, bool const reset_=true, std::set<PolCut<T> const*> const* drop_=nullptr );
 
   //! @brief Set objective in MIP
   void set_objective
@@ -305,7 +306,6 @@ public:
       if( itp == _POLenv->Vars().end() )
         throw std::runtime_error("MIPSLV_HIGHS - Error: Querying variable not registered in polyhedral image");
       auto itv = _MIPvar.find( itp->second );
-      if( itv == _MIPvar.end() ) std::cerr << X << " " << *itp->second << std::endl;
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_HIGHS - Error: Querying non-partipating variable");
       return _HGSmodel->getSolution().col_value[itv->second];
@@ -540,7 +540,7 @@ MIPSLV_HIGHS<T>::reset
 template <typename T>
 inline void
 MIPSLV_HIGHS<T>::set_cuts
-( PolImg<T>* env, bool const reset_ )
+( PolImg<T>* env, bool const reset_, std::set<PolCut<T> const*> const* drop_ )
 {
   if( reset_ ) reset();
   _POLenv = env;
@@ -556,6 +556,8 @@ MIPSLV_HIGHS<T>::set_cuts
 
   // Add cuts into HiGHS model
   for( auto const& pcut : _POLenv->Cuts() ){
+    // cuts that the caller leaves out: a coefficient or right-hand side that is not finite
+    if( drop_ && drop_->count( pcut ) ) continue;
 #ifdef CANON__MIPSLV_DEBUG
     std::cout << *pcut << std::endl;
 #endif

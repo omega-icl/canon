@@ -38,6 +38,10 @@ gaps.
   arithmetic and certifies an infeasible LP by a Farkas ray (status `INFORUNBND` where it cannot); the bound of a MIP
   or QCP is backed off (`SAFEBKOFF`).  `SAFEALL` returns proven bounds only.  Default: `NOSAFE` in `MIPSLV`, `SAFELP`
   in `MINLPBND`.
+* **Cuts that are not finite** (`MIPSLV::set_cuts`): a cut with a coefficient or right-hand side that is NaN or
+  infinite -- the tangent of `x^0.6` or `x*log(x)` at `x = 0` in MC++ 5.2 -- is left out of the model, which stays a
+  relaxation, and counted (`dropped()`); a variable whose range is NaN still refuses the image (`refused()`), with
+  status `OTHER`.
 * **`mc::NLPSLV`** (`nlpslv.hpp`, new): one interface to Ipopt (`NLPSLV_IPOPT`), SNOPT (`NLPSLV_SNOPT`), SLSQP
   (`NLPSLV_SLSQP`, new, from `extern/slsqp`) and the optimizers of PyTorch (`NLPSLV_TORCH`, new, bound constraints
   only), selected at run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over interval bounds; an
@@ -70,12 +74,16 @@ gaps.
   refinement of the relaxation with breakpoints (`nref > 0`); constraint propagation and optimisation-based bound
   tightening; elimination of variables through invertible equality constraints, with uniqueness over the variable
   ranges proven by interval Gauss-Seidel on request (`ELIMGSBND`) and the variables that are linear in the whole
-  model preferred (`ELIMLINPREF`); the reduced model held in one `mc::FFDAGEXT` operation.
+  model preferred (`ELIMLINPREF`); the reduced model held in one `mc::FFDAGEXT` operation.  No variable is eliminated
+  where a variable of the functions held by that operation has no bound, or a range wider than `ELIMMAXDIAM` (1e10):
+  the operation is relaxed by cuts at the mid-point of the ranges, whose constants are lost to rounding with such a
+  range -- including for a variable in a linear term, which needs no bound in the full space.
 * **`mc::SQuadOpt`**, **`mc::SElimEnv`**, **`mc::SRed`** (`squadopt.hpp`, `selim.hpp`, `sred.hpp`, in CANON): the
   MIPs they solve go through `MIPSLV` (`options.MIPSLV`, replacing the `LP*`/`MIP*` fields).  `SQuadOpt` needs Gurobi
   (its MIP has bilinear constraints; another solver is refused with `Exceptions::MIPQUAD`); `SElim` and `SRed` take
   any.  `SRed` searches products and divisions of the constraints by monomials in one graph, with the redundant
-  products removed first.
+  products removed first.  In `MINLPREF`, each of these MIPs runs in the time left and within its own
+  `MIPSLV.TIMELIMIT` (600 s), and returns its best selection at that limit.
 * **`mc::SQuad` is in MC++ again** (`squad.hpp` of MC++ 5.2): the decomposition of sparse polynomials into quadratic
   forms -- `process`, `tighten`, `check`, the parameters, the reduction constraints -- needs no solver and serves
   the relaxations of polynomials there (`mc::FFSPoly`).  CANON keeps the minimisation of the number of auxiliary
@@ -164,6 +172,8 @@ gaps.
   `extern/gams-api`, taken when no GAMS installation is found: the reader of GAMS files is compiled without one.
 * The reader of GAMS files no longer leaves `gams.gms` and `dict.txt` where it runs: recent GAMS releases read the
   options of CONVERT from `convert.opt` (not `convertd.opt`), and the files go to the scratch directory.
+* A variable of a GAMS model keeps its name where an equation is that variable alone (`e2.. x3 =E= 0;`): it was
+  given the name of the equation.
 
 ### Python: the module canon
 

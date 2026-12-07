@@ -677,23 +677,31 @@ GAMSIO::_populate
       ex_ctr = FFExpr::subgraph( _dag, sg_ctr );
     }
 
+    // The expression of the constraint takes the name of the equation -- unless it is a variable of
+    // the model itself, as for an equation in one variable with coefficient 1 and no right-hand
+    // side (x3 =E= 0), which would then be displayed under the equation's name
+    auto name_ctr = [&](){
+      FFVar& Fctr = std::get<1>(_ctr).back();
+      if( Fctr.id().first == FFVar::AUX ) Fctr.set( _format_name( buffer ) );
+    };
+
     switch( gmoGetEquTypeOne( _gmo, j ) )
     {
       case gmoequ_E:
         add_ctr( BASE_OPT::EQ, ctrvar - gmoGetRhsOne( _gmo, j ) );
-        std::get<1>(_ctr).back().set( _format_name( buffer ) );
+        name_ctr();
         if( disp ) std::cout << std::get<1>(_ctr).back() << ": " << ex_ctr.front()
                              << " = " << gmoGetRhsOne( _gmo, j ) << std::endl;
         break;
       case gmoequ_L:
         add_ctr( BASE_OPT::LE, ctrvar - gmoGetRhsOne( _gmo, j ) );
-        std::get<1>(_ctr).back().set( _format_name( buffer ) );
+        name_ctr();
         if( disp ) std::cout << std::get<1>(_ctr).back() << ": " << ex_ctr.front()
                              << " <= " << gmoGetRhsOne( _gmo, j ) << std::endl;
         break;
       case gmoequ_G:
         add_ctr( BASE_OPT::GE, ctrvar - gmoGetRhsOne( _gmo, j ) );
-        std::get<1>(_ctr).back().set( _format_name( buffer ) );
+        name_ctr();
         if( disp ) std::cout << std::get<1>(_ctr).back() << ": " << ex_ctr.front()
                              << " >= " << gmoGetRhsOne( _gmo, j ) << std::endl;
         break;

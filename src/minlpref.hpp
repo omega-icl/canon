@@ -367,6 +367,7 @@ public:
         ELIMGSBND              = false;
         ELIMLINCTR             = false;
         ELIMLINPREF            = true;
+        ELIMMAXDIAM            = 1e10;
         ELIMVARKEEP.clear();
         SELIM.reset();
         SELIM.MIPSLV.DISPLEVEL = 0;
@@ -409,6 +410,7 @@ public:
         ELIMLINCTR    = opt.ELIMLINCTR;
         ELIMLINPREF   = opt.ELIMLINPREF;
         ELIMGSBND     = opt.ELIMGSBND;
+        ELIMMAXDIAM   = opt.ELIMMAXDIAM;
         ELIMVARKEEP   = opt.ELIMVARKEEP;
         REDELIM       = opt.REDELIM;
         REDDIVCHK     = opt.REDDIVCHK;
@@ -497,6 +499,8 @@ public:
     bool ELIMLINPREF;
     //! @brief Whether to bound eliminated variables and check invertibility using interval Gauss-Siedel method. A variable is eliminated only if its inverted constraint has a unique solution over the variable ranges; this refuses the inverses that are not unique, and those through a divider whose range contains zero (e.g. p = (3A+B)/(Px+Py) with Px, Py >= 0), which would lose the points where the divider vanishes and whose relaxation fails in every box that holds them
     bool ELIMGSBND;
+    //! @brief Widest range of a variable in the functions held by the reduced-space operation, for an elimination to be made. The operation is relaxed from the ranges of its variables -- with McCormick relaxations (OPELIM.RELAX), by cuts at the mid-point of the ranges -- whereas a variable in a linear term of the full-space model needs no range: with a range that is unbounded, or so wide that the mid-point takes up the digits of the cuts, the constants of the cuts are lost to rounding and the cuts are not valid. With a wider range, no variable is eliminated and the model is unchanged. No test where the operation is relaxed by interval bounds or through its expression tree only (INT, AUX)
+    double ELIMMAXDIAM;
     //! @brief Set of DAG variable names to exclude from elimination
     std::set<std::string> ELIMVARKEEP;
     //! @brief Whether to eliminate monomials through exact linearization from reduction constraints
@@ -507,7 +511,7 @@ public:
     bool NCOCUTS;
     //! @brief NCO method
     unsigned NCOADIFF;
-    //! @brief Maximum run time (seconds)
+    //! @brief Maximum run time (seconds). The MIPs of the reformulations -- selection of the eliminations (SELIM), optimisation of the quadratic forms (POLY.SQUAD), search for reduction constraints (SRED) -- run in the time left, within their own limit <tt>MIPSLV.TIMELIMIT</tt>: such a MIP can find its selection long before proving it optimal, and returns the best one found at its limit
     double TIMELIMIT;
     //! @brief Display level for solver
     int DISPLEVEL;
@@ -1524,7 +1528,9 @@ MINLPREF<T>::quadratize_polynomial_functions
   if( options.POLY.SQUADOPTIM ){
     if( options.DISPLEVEL )
       os << "# OPTIMIZING QUADRATIC DECOMPOSITION" << std::endl;
-    _SQenv.options.MIPSLV.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
+    // the time left, within the limit set for this MIP
+    _SQenv.options.MIPSLV.TIMELIMIT = std::min( options.POLY.SQUAD.MIPSLV.TIMELIMIT,
+                                                options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) ) );
     _SQenv.optimize( true );
   }
 #ifdef CANON__MINLPREF_DEBUG_LIFT
@@ -2097,7 +2103,10 @@ MINLPREF<T>::_search_invertible_constraints
   // Selection of the eliminations, all inversion types together, by a single MIP
   _SEenv.set( _dag );
   _SEenv.options = options.SELIM;
-  _SEenv.options.MIPSLV.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
+  // The time left, within the limit set for this MIP (SELIM.MIPSLV.TIMELIMIT): its best selection
+  // is taken when the limit is reached, which can come long before the optimal one is proven
+  _SEenv.options.MIPSLV.TIMELIMIT = std::min( options.SELIM.MIPSLV.TIMELIMIT,
+                                              options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) ) );
   _SEenv.process( _Fctreq, _Fvar.data(), weiVar, std::map<FFVar,FFVar,lt_FFVar>(), true, weiCtr );
 
   if( options.DISPLEVEL )
@@ -2236,6 +2245,13 @@ MINLPREF<T>::eliminate_invertible_constraints
   VarEl.reserve( _SEenv.VarElim().size() );
   VarElExpr.reserve( _SEenv.VarElim().size() );
 
+  // State of the functions and of the eliminated variables, restored if the elimination is refused
+  // after the substitutions
+  auto const Fvar0 = _Fvar;
+  auto const Flow0 = _Flow, Fupp0 = _Fupp;
+  auto const Fbnd0 = _Fbnd;
+  auto const Xelim0 = _Xelim;
+
   std::set<unsigned> Felim;
   std::ostringstream orefused; // variables whose elimination is refused by the uniqueness test
 
@@ -2315,8 +2331,6 @@ MINLPREF<T>::eliminate_invertible_constraints
     return false;
   }
 
-  _erase_functions( Felim );
-
 #ifdef CANON__MINLPREF_DEBUG_ELIM
   for( unsigned j=0; j<VarEl.size(); ++j )
     std::cout << VarEl[j] << " >> " << VarElExpr[j] << std::endl;
@@ -2332,7 +2346,48 @@ MINLPREF<T>::eliminate_invertible_constraints
   }
 #endif
 
-  _Fvar = _dag->compose( _Fvar, VarEl, VarElExpr );
+  auto Fred = _dag->compose( _Fvar, VarEl, VarElExpr );
+
+  // The functions held by the reduced-space operation are relaxed from the ranges of their
+  // variables -- McCormick relaxations by default, as cuts at the mid-point of the ranges -- including
+  // the variables in their linear terms, which need no range in the full-space model. With a range
+  // that is unbounded, or so wide that the mid-point takes up the digits of the cuts, the constants
+  // of the cuts are lost to rounding and the cuts are not valid: no elimination then
+  bool rngrelax = false;
+  for( auto const& meth : options.OPELIM.RELAX )
+    if( meth != options.OPELIM.INT && meth != options.OPELIM.AUX ) rngrelax = true;
+  if( rngrelax ){
+    std::set<unsigned> Xwide;
+    std::vector<FFDep> Xdep( _nX ), Pdep( _nP, FFDep( 0. ) );
+    for( unsigned i=0; i<_nX; ++i ) Xdep[i].indep( _Xvar[i].id().second );
+    for( unsigned j=0; j<Fred.size(); ++j ){
+      if( Felim.count( j ) || !Fred[j].dag() ) continue;
+      FFDep Fdep;
+      if( _nP ) _dag->eval( 1, &Fred[j], &Fdep, _nX, _Xvar.data(), Xdep.data(), _nP, _Pvar.data(), Pdep.data() );
+      else      _dag->eval( 1, &Fred[j], &Fdep, _nX, _Xvar.data(), Xdep.data() );
+      if( !options.ELIMLINCTR && Fdep.worst() <= FFDep::L ) continue; // not held by the operation
+      for( unsigned i=0; i<_nX; ++i )
+        if( Fdep.dep().count( _Xvar[i].id().second ) && !( Op<T>::diam( _Xbnd[i] ) < options.ELIMMAXDIAM ) )
+          Xwide.insert( i );
+    }
+    if( !Xwide.empty() ){
+      _Fvar = Fvar0;
+      _Flow = Flow0;
+      _Fupp = Fupp0;
+      _Fbnd = Fbnd0;
+      _Xelim = Xelim0;
+      if( options.DISPLEVEL ){
+        os << "# NONE ELIMINATED: RANGE TOO WIDE FOR THE RELAXATION OF THE REDUCED FUNCTIONS:";
+        for( unsigned const& i : Xwide ) os << " " << _Xvar[i];
+        os << std::endl;
+      }
+      return false;
+    }
+  }
+
+  _erase_functions( Felim );
+  for( unsigned j=0, k=0; j<Fred.size(); ++j )
+    if( !Felim.count( j ) ) _Fvar[k++] = Fred[j];
   // a function that the substitutions make a number is kept as a constant of the DAG, as the
   // other constant functions are
   for( auto& Fj : _Fvar )
@@ -2423,7 +2478,9 @@ MINLPREF<T>::_search_reduction_constraints
 
   // Populate polynomial reduction problem and search
   _SRenv.options = options.SRED;
-  _SRenv.options.MIPSLV.TIMELIMIT = options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) );
+  // the time left, within the limit set for this MIP
+  _SRenv.options.MIPSLV.TIMELIMIT = std::min( options.SRED.MIPSLV.TIMELIMIT,
+                                              options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) ) );
 
   // A reduction constraint obtained with a division is only implied where the divider does not
   // vanish: the variables whose range contains zero are excluded from the dividers. The range is

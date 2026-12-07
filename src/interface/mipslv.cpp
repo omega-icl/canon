@@ -320,7 +320,12 @@ pyMIPSLV
  .def_property_readonly(
    "refused",
    []( MIPSLV const& self ){ return self.refused(); },
-   "whether the polyhedral image passed to set_cuts, or an objective or constraint added since, was refused for a variable range, a coefficient or a right-hand side that is not a number: no model, status OTHER"
+   "whether the polyhedral image passed to set_cuts was refused for a variable range that is not a number, or an objective or constraint added since for such a range, coefficient or right-hand side: no model, status OTHER"
+ )
+ .def_property_readonly(
+   "dropped",
+   []( MIPSLV const& self ){ return self.dropped(); },
+   "number of cuts of the polyhedral image last passed to set_cuts that were left out of the model, for a coefficient or a right-hand side that is not finite"
  )
  .def(
    "reset",

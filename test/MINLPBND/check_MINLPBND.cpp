@@ -407,6 +407,46 @@ int main( int argc, char** argv )
         B.set_obj( mc::BASE_OPT::MIN, F[0] ); B.add_ctr( mc::BASE_OPT::LE, F[1] );
         B.setup();
         CHECK( B.contains_dagext(), "model given with an FFDAGEXT operation: contains_dagext" ); }
+      // a variable without bound in a function held by the reduced-space operation: c >= x^2*y - 20
+      // after the elimination of z = x*y, with minimum c = 0. The operation is relaxed by McCormick
+      // cuts at the mid-point of the ranges, whose constants are lost to rounding at the mid-point of
+      // an unbounded range -- the cut then reads c >= s.(x,y), which leaves out c = 0: no elimination
+      // then, and a valid relaxation in each case
+      { auto const wide = []( TB& B, mc::FFGraph& DAG, double const cup, std::ostream& os ){
+          mc::FFVar x( &DAG ), y( &DAG ), z( &DAG ), c( &DAG );
+          B.set_dag( &DAG ); B.add_var( x, 1, 2 ); B.add_var( y, 1, 2 ); B.add_var( z, 1, 4 ); B.add_var( c, 0, cup );
+          B.set_obj( mc::BASE_OPT::MIN, c );
+          B.add_ctr( mc::BASE_OPT::EQ, z - x*y );
+          B.add_ctr( mc::BASE_OPT::GE, c - z*x + 20. );
+          B.options.DISPLEVEL = 1;
+          B.options.SELIM.MIPSLV.SOLVER = (mc::MIPSLV<mc::Interval>::SOLVER_TYPE)(int)solver;
+          B.options.ELIMVARKEEP = { "V0", "V1", "V3" };
+          B.setup( os ); B.propagate_bounds( nullptr, nullptr, nullptr, true, os );
+          return B.eliminate_invertible_constraints( true, os );
+        };
+        { mc::FFGraph DAG; TB B; setopt( B );
+          std::ostringstream os;
+          bool const ok = wide( B, DAG, mc::BASE_OPT::INF, os );
+          CHECK( !ok && B.eliminated_variables().empty() && B.reduced_variables().empty() && !B.contains_dagext()
+              && os.str().find( "# NONE ELIMINATED: RANGE TOO WIDE FOR THE RELAXATION OF THE REDUCED FUNCTIONS: V3" ) != std::string::npos,
+                 "unbounded variable in a reduced function: returns false, model unchanged, displayed" );
+          relax( B, "unbounded variable, no elimination", 0. ); }
+        { mc::FFGraph DAG; TB B; setopt( B );
+          std::ostringstream os;
+          bool const ok = wide( B, DAG, 100., os );
+          CHECK( ok && B.eliminated_variables().size() == 1 && B.eliminated_variables().count( 2 ) && B.contains_dagext(),
+                 "same model with c <= 100: z eliminated" );
+          relax( B, "bounded variable, z eliminated", 0. ); }
+        { mc::FFGraph DAG; TB B; setopt( B ); B.options.ELIMMAXDIAM = 10.;
+          std::ostringstream os;
+          bool const ok = wide( B, DAG, 100., os );
+          CHECK( !ok && B.eliminated_variables().empty() && !B.contains_dagext(), "c <= 100 with ELIMMAXDIAM = 10: no elimination" ); }
+        { mc::FFGraph DAG; TB B; setopt( B ); B.options.OPELIM.RELAX = { B.options.OPELIM.AUX };
+          std::ostringstream os;
+          bool const ok = wide( B, DAG, mc::BASE_OPT::INF, os );
+          CHECK( ok && B.eliminated_variables().count( 2 ) && B.contains_dagext(),
+                 "unbounded variable with the operation relaxed through its expression tree (AUX): no test, z eliminated" );
+          relax( B, "unbounded variable, z eliminated, AUX", 0. ); } }
       // no invertible constraint
       { mc::FFGraph DAG; TB B; setopt( B );
         mc::FFVar x( &DAG ), y( &DAG );
