@@ -247,17 +247,22 @@ def main():
     check( stat == MINLGO.INTERRUPTED and M.status == MINLGO.INTERRUPTED and len( M.incumbent.x ) == 4
            and M.best_bound < M.incumbent_value - 1e-3,
            "HS071, PWREF with MAXITER = 0: status INTERRUPTED with an incumbent, bound %.6g" % M.best_bound )
+    check( M.iterations == 1 and M.nodes == 0, "and its counters: %d iteration (1 with MAXITER = 0), %d node" % ( M.iterations, M.nodes ) )
     # Refinement options, and the pooling problem
     def obbtmip( M ): M.options.BKPTINC = False; M.options.MINLPBND.OBBTCONT = False
     solve( "HS071", "PWREF", obbtmip, " without BKPTINC, bound tightening on the relaxation with partitions" )
     def delta( M ): M.options.MINLPBND.BKPTDELTA = 10.; M.options.MINLPBND.BKPTVARS = M.options.MINLPBND.MODELVARS
     solve( "HS071", "PWREF", delta, " with BKPTDELTA = 10, BKPTVARS = MODELVARS" )
     def it20( M ): M.options.MAXITER = 20
-    solve( "HAVERLY2", "PWREF", it20 )
+    M = solve( "HAVERLY2", "PWREF", it20 )
+    check( M is not None and 1 <= M.iterations <= 20 and M.nodes == 0,
+           "and its counters: relaxations solved %s, nodes %s" % ( ( M.iterations, M.nodes ) if M is not None else ( "-", "-" ) ) )
   if only in ( None, "FSBB" ):
     # Elimination of variables before a search in the space of the remaining ones: with FSBB, through the linear constraints only
     def reduce2( M ): M.options.REDUCE = 2
-    solve( "HAVERLY2", "FSBB", reduce2, " with REDUCE = 2" )
+    M = solve( "HAVERLY2", "FSBB", reduce2, " with REDUCE = 2" )
+    check( M is not None and M.nodes >= 1 and M.iterations == 0,
+           "and its counters: nodes explored %s, relaxations of a refinement %s" % ( ( M.nodes, M.iterations ) if M is not None else ( "-", "-" ) ) )
     # One object for several solves: the statistics are those of one solve, from which the time limit is counted.
     # setup starts them anew, and presolve starts from the time of the setup
     M = MINLGO(); build_hs071( M ); setopt( M, OPT.FSBB )
@@ -287,6 +292,7 @@ def main():
            and M.best_bound < M.incumbent_value - 1e-3,
            "HS071, FSBB with SBBMINDIAM = 1 (no branching): status %s, %d unresolved node, incumbent %.8g, bound %.6g"
            % ( stat, M.unresolved_nodes, M.incumbent_value, M.best_bound ) )
+    check( M.nodes == 1 and M.iterations == 0, "and one node explored: %d" % M.nodes )
 
   print( "\n=== REFUSALS AND INFEASIBLE MODEL" )
   for s in ( MIPSLV.CPLEX, MIPSLV.HIGHS ):

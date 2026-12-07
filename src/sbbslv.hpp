@@ -254,6 +254,9 @@ public:
   //! @brief Structure holding solve statistics
   struct Stats
   {
+    //! @brief Constructor: statistics of no search yet
+    Stats()
+      { reset(); }
     //! @brief Reset statistics
     void reset()
       { walltime_all = walltime_ubd = walltime_lbd = std::chrono::microseconds(0);

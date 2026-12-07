@@ -344,11 +344,14 @@ int main( int argc, char** argv )
   if( only < 0 ){
     mc::FFGraph DAG; GO M; std::ostringstream os;
     probs[0].build( M, DAG );
-    bool ok = true; std::ostringstream res;
+    bool ok = true, counted = true; std::ostringstream res, cnt;
     for( int strategy : { OPT::PWREF, OPT::FSBB, OPT::PWREF } ){
       setopt( M, strategy ); M.setup();
       int stat = M.presolve( nullptr, nullptr, nullptr, os );
       if( stat == GO::SUCCESSFUL ) stat = M.optimize( os );
+      // relaxations counted with PWREF, nodes with FSBB, and nothing left of the search before
+      cnt << " " << OPT::name( strategy ) << " " << M.iterations() << "/" << M.nodes();
+      if( strategy == OPT::PWREF? ( M.iterations() < 1 || M.nodes() != 0 ): ( M.iterations() != 0 || M.nodes() < 1 ) ) counted = false;
       res << " " << OPT::name( strategy ) << " " << M.get_incumbent_value() << "/" << M.get_best_bound();
       if( stat != GO::SUCCESSFUL || std::fabs( M.get_incumbent_value() - probs[0].fstar ) > 1e-4
        || M.get_best_bound() > probs[0].fstar + 1e-4 || M.get_best_bound() < probs[0].fstar - 5e-3 ) ok = false;
@@ -362,6 +365,8 @@ int main( int argc, char** argv )
     MINLGO_CHECK( ok && clean && M.get_best_bound() <= probs[0].fstar + 1e-4,
            "HS071, one object for PWREF, FSBB, PWREF (incumbent/bound):" << res.str() << "; then with a local solver stopped at once: status "
            << stat << ", incumbent " << M.get_incumbent_value() << ( M.get_incumbent().x.empty()? " (none)": "" ) );
+    MINLGO_CHECK( counted && M.iterations() == 1 && M.nodes() == 0,
+           "and their counters (relaxations/nodes):" << cnt.str() << "; then PWREF with MAXITER = 1: " << M.iterations() << "/" << M.nodes() );
 
     // The statistics are those of one solve, not of the four above: setup starts them anew, and
     // presolve starts from the time of the setup. The time limit is counted from them
@@ -563,6 +568,7 @@ int main( int argc, char** argv )
           && M.get_best_bound() < M.get_incumbent_value() - 1e-3,
              "HS071, FSBB with SBBMINDIAM = 1 (no branching): status " << stat << ", " << M.unresolved_nodes()
              << " unresolved node, incumbent " << M.get_incumbent_value() << ", bound " << M.get_best_bound() );
+      MINLGO_CHECK( M.nodes() == 1 && M.iterations() == 0, "and one node explored: " << M.nodes() );
     }
 
     // Interruption by the iteration limit: an incumbent and a valid bound

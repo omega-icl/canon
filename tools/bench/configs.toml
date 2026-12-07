@@ -1,0 +1,351 @@
+# Configurations of the MINLGO benchmark (tools/bench/bench.py; see README.md here).
+#
+# [defaults] applies to every configuration.  A configuration is a table [config.NAME] with:
+#   strategy    NCVX, PWREF, FSBB or RSBB (required): the options start from the defaults of the strategy
+#   stage       1: the strategies as they are; 2: one option changed against a baseline; 3: combinations
+#   baseline    the configuration it is compared with in the report
+#   classes     only run on the models of these classes (see select_models.py), e.g. ["polynomial", "mi-polynomial"]
+#   mip_solver, nlp_solver, time_limit    for this configuration only
+#   [config.NAME.keys]   keys of the option file of MINLGO, as in test/MINLGO/canon.opt: "KEY" for a general key,
+#                        "MINLPBND.KEY" and "MINLPSLV.KEY" for those of the sections
+#   [config.NAME.set]    options by path under MINLGO.options, for those that have no key: an enumeration by the
+#                        name of its value, a set as a list
+# A name is made of letters, digits, - and _ .  Adding a variant is adding a table.
+
+[defaults]
+time_limit = 300          # seconds: presolve and search (--time-limit overrides)
+mip_solver = "GUROBI"     # "" for the first MIP solver that can be used (--mip-solver overrides)
+nlp_solver = ""           # "" for the default of the build (--nlp-solver overrides)
+
+# One thread everywhere, so that the times of two configurations compare
+[defaults.keys]
+"SBBTHREADS" = 1
+"MINLPBND.MIPMAXTHREAD" = 1
+"MINLPBND.PREMIPMAXTHREAD" = 1
+"MINLPSLV.MIPMAXTHREAD" = 1
+"MINLPSLV.NLPMAXTHREAD" = 1
+
+# --------------------------------------------------------------------------------------------------------------
+# Stage 1: the four strategies with their defaults
+# --------------------------------------------------------------------------------------------------------------
+
+[config.FSBB]
+strategy = "FSBB"
+stage = 1
+
+[config.RSBB]
+strategy = "RSBB"
+stage = 1
+
+[config.PWREF]
+strategy = "PWREF"
+stage = 1
+[config.PWREF.keys]
+"MAXITER" = 1000          # the default of 10 refinements ends most runs before the time limit
+
+[config.NCVX]
+strategy = "NCVX"
+stage = 1
+mip_solver = "GUROBI"     # the only MIP solver that solves the nonconvex relaxation
+
+# --------------------------------------------------------------------------------------------------------------
+# Stage 2: one option changed.  Full-space branch-and-bound
+# --------------------------------------------------------------------------------------------------------------
+
+# Reformulation: lifting of the polynomial subexpressions (1), with quadratisation (2)
+[config.FSBB-reform1]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-reform1.keys]
+"REFORM" = 1
+
+[config.FSBB-reform2]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-reform2.keys]
+"REFORM" = 2
+
+# Reduction constraints
+[config.FSBB-redcuts]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-redcuts.keys]
+"REFORM" = 1
+"REDCUTS" = 1
+
+# Presolve with a first relaxation
+[config.FSBB-presolve2]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-presolve2.keys]
+"PRESOLVE" = 2
+
+# Bound tightening: none; on the linear constraints first
+[config.FSBB-obbt0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-obbt0.keys]
+"MINLPBND.OBBTMAX" = 0
+
+[config.FSBB-obbtlin1]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-obbtlin1.keys]
+"MINLPBND.OBBTLIN" = 1
+
+# Cuts of the necessary conditions of optimality
+[config.FSBB-nco]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-nco.keys]
+"MINLPBND.NCOCUTS" = 1
+
+# Chebyshev-derived cuts beside the McCormick-derived ones, at order 3: products as chains (default) and as
+# multilinear terms; monomial basis in the scaled variables
+[config.FSBB-scdrl3]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-scdrl3.keys]
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+[config.FSBB-scdrl3.set]
+"MINLPBND.SCMODPROP" = 3
+
+[config.FSBB-scdrl3-multilin]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-scdrl3"
+[config.FSBB-scdrl3-multilin.keys]
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+"MINLPBND.SCPOLYPRODUCT" = 1
+[config.FSBB-scdrl3-multilin.set]
+"MINLPBND.SCMODPROP" = 3
+
+[config.FSBB-scdrl3-monom]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-scdrl3"
+[config.FSBB-scdrl3-monom.keys]
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+"MINLPBND.SCPOLYBASIS" = 0
+"MINLPBND.SCPOLYSCALE" = 1
+[config.FSBB-scdrl3-monom.set]
+"MINLPBND.SCMODPROP" = 3
+
+[config.FSBB-scdrl5]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-scdrl3"
+[config.FSBB-scdrl5.keys]
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+[config.FSBB-scdrl5.set]
+"MINLPBND.SCMODPROP" = 5
+
+# Quadratic forms of the Chebyshev models, at order 3: products of monomials, with the decomposition into
+# squares, with positive semi-definite conditions
+[config.FSBB-scq3]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-scq3.keys]
+"MINLPBND.RELAXMETH" = "DRL,SCQ"
+[config.FSBB-scq3.set]
+"MINLPBND.SCMODPROP" = 3
+
+[config.FSBB-scq3-dc]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-scq3"
+[config.FSBB-scq3-dc.keys]
+"MINLPBND.RELAXMETH" = "DRL,SCQ"
+"MINLPBND.SCPOLYDCCUTS" = 2
+[config.FSBB-scq3-dc.set]
+"MINLPBND.SCMODPROP" = 3
+
+[config.FSBB-scq3-psd]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-scq3"
+[config.FSBB-scq3-psd.keys]
+"MINLPBND.RELAXMETH" = "DRL,SCQ"
+"MINLPBND.SCPOLYPSDCUTS" = 1
+[config.FSBB-scq3-psd.set]
+"MINLPBND.SCMODPROP" = 3
+
+# Quadratic forms of the polynomial functions (quadratisation, then cuts of the forms): products, with the
+# decomposition into squares, with positive semi-definite conditions
+[config.FSBB-drlq]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reform2"
+[config.FSBB-drlq.keys]
+"REFORM" = 2
+"MINLPBND.RELAXMETH" = "DRLQ"
+
+[config.FSBB-drlq-dc]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-drlq"
+[config.FSBB-drlq-dc.keys]
+"REFORM" = 2
+"MINLPBND.RELAXMETH" = "DRLQ"
+"MINLPBND.POLYDCCUTS" = 2
+
+[config.FSBB-drlq-psd]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-drlq"
+[config.FSBB-drlq-psd.keys]
+"REFORM" = 2
+"MINLPBND.RELAXMETH" = "DRLQ"
+"MINLPBND.POLYPSDCUTS" = 1
+
+# --------------------------------------------------------------------------------------------------------------
+# Stage 2: reduced-space branch-and-bound
+# --------------------------------------------------------------------------------------------------------------
+
+[config.RSBB-reduce1]
+strategy = "RSBB"
+stage = 2
+baseline = "RSBB"
+[config.RSBB-reduce1.keys]
+"REDUCE" = 1
+
+[config.RSBB-elimgs]
+strategy = "RSBB"
+stage = 2
+baseline = "RSBB"
+[config.RSBB-elimgs.keys]
+"MINLPBND.ELIMGSBND" = 1
+
+[config.RSBB-nolinpref]
+strategy = "RSBB"
+stage = 2
+baseline = "RSBB"
+[config.RSBB-nolinpref.keys]
+"MINLPBND.ELIMLINPREF" = 0
+
+# --------------------------------------------------------------------------------------------------------------
+# Stage 2: piecewise-linear refinement
+# --------------------------------------------------------------------------------------------------------------
+
+# Cuts at the breakpoints counted among those of the outer approximation (the rule before MC++ 5.2)
+[config.PWREF-bkptcount]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-bkptcount.keys]
+"MAXITER" = 1000
+"MINLPBND.SANDWICHBKPT" = 0
+
+# Breakpoints around the point of the relaxation too
+[config.PWREF-delta8]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-delta8.keys]
+"MAXITER" = 1000
+"MINLPBND.BKPTDELTA" = 8
+
+# Breakpoints on the variables of the reformulated model only
+[config.PWREF-modelvars]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-modelvars.keys]
+"MAXITER" = 1000
+"MINLPBND.BKPTVARS" = 1
+
+# No breakpoint at the incumbent
+[config.PWREF-nobkptinc]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-nobkptinc.keys]
+"MAXITER" = 1000
+"BKPTINC" = 0
+
+# Lifting without quadratisation; reduction constraints
+[config.PWREF-reform1]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-reform1.keys]
+"MAXITER" = 1000
+"REFORM" = 1
+
+[config.PWREF-redcuts]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-redcuts.keys]
+"MAXITER" = 1000
+"REDCUTS" = 1
+
+# Chebyshev-derived cuts on the model without reformulation, refined with breakpoints: chains and multilinear terms
+[config.PWREF-scdrl4]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-scdrl4.keys]
+"MAXITER" = 1000
+"REFORM" = 0
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+[config.PWREF-scdrl4.set]
+"MINLPBND.SCMODPROP" = 4
+
+[config.PWREF-scdrl4-multilin]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF-scdrl4"
+[config.PWREF-scdrl4-multilin.keys]
+"MAXITER" = 1000
+"REFORM" = 0
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+"MINLPBND.SCPOLYPRODUCT" = 1
+[config.PWREF-scdrl4-multilin.set]
+"MINLPBND.SCMODPROP" = 4
+
+# Positive semi-definite conditions in the quadratisation
+[config.PWREF-psd]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-psd.keys]
+"MAXITER" = 1000
+"MINLPBND.POLYPSDCUTS" = 1
+
+# --------------------------------------------------------------------------------------------------------------
+# Stage 2: nonconvex relaxation solved by the MIP solver
+# --------------------------------------------------------------------------------------------------------------
+
+[config.NCVX-redcuts]
+strategy = "NCVX"
+stage = 2
+baseline = "NCVX"
+mip_solver = "GUROBI"
+[config.NCVX-redcuts.keys]
+"REDCUTS" = 1
+
+[config.NCVX-psd]
+strategy = "NCVX"
+stage = 2
+baseline = "NCVX"
+mip_solver = "GUROBI"
+[config.NCVX-psd.keys]
+"MINLPBND.POLYPSDCUTS" = 1
+
+[config.NCVX-reform4]
+strategy = "NCVX"
+stage = 2
+baseline = "NCVX"
+mip_solver = "GUROBI"
+[config.NCVX-reform4.keys]
+"REFORM" = 4

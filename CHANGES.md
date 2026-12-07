@@ -141,7 +141,9 @@ gaps.
   relaxations refined with breakpoints), `FSBB` (spatial branch-and-bound in the full space, with `mc::SBBSLV`) and
   `RSBB` (new: in the reduced space, after elimination of variables).  The default strategy is `FSBB`, which any MIP
   solver serves.  New accessors `get_incumbent_value()`,
-  `get_best_bound()`, `variable_bounds()`.
+  `get_best_bound()`, `variable_bounds()`, and the counters of the last search: `iterations()` (relaxations solved
+  by `NCVX` and `PWREF`) and `nodes()` (nodes explored by `FSBB` and `RSBB`), `MINLGO.iterations` and `MINLGO.nodes`
+  in Python.
 * **Command-line solver `canon`** (`minlgo.cpp`): strategy and solvers from the option file or the command line
   (`--STRATEGY FSBB --MIPSOLVER HIGHS`), every key of the option file as `--KEY VALUE`; new keys `STRATEGY`,
   `MIPSOLVER`, `MINLPSLV.NLPSOLVER`, the safe bounds and the relaxation methods.
@@ -186,6 +188,13 @@ gaps.
   the twelve Python check scripts, those that take a MIP solver once per MIP solver compiled in.
 * **CTest** (`ENABLE_EXAMPLES`): the C++ check drivers of `test/`, per MIP solver where they take one, the reader
   tests of `test/Reader` and `test/AMPLIO`; labels by directory and solver, `slow` for the two longest.
+* **Benchmark of `MINLGO`** (`tools/bench`, with its `README.md`): the strategies and their options --
+  reformulations, relaxation methods, cuts, bound tightening -- compared on a set of models with the Python module.
+  `select_models.py` draws instances of MINLPLib by class and size, with their best known bounds; `configs.toml`
+  holds the configurations (the four strategies, then variants that change one option against a baseline);
+  `bench.py` runs each model and configuration in its own process with a time limit, into `results.csv`;
+  `report.py` checks the bounds and incumbents against the reference values and against one another before it
+  compares times, gaps and bounds.  Not part of the build or of the checks.
 * **Licence**: EPL-2.0 with GPL-2.0-or-later as a Secondary License (`LICENSE`, `LICENSES/`), stated with an SPDX line
   in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `doc/CANON.dox` documents
   every header.

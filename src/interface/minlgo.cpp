@@ -240,6 +240,16 @@ pyMINLGO
    "number of nodes left unresolved by the last branch-and-bound search (FSBB, RSBB): not fathomed, with no variable left to branch on (see options.SBBMINDIAM)"
  )
  .def_property_readonly(
+   "iterations",
+   []( MINLGO const& self ){ return self.iterations(); },
+   "number of relaxations solved by the last search with strategy NCVX or PWREF: the first one and its refinements (1 as well where MAXITER is 0 and none is solved); 0 with the branch-and-bound strategies, and where the presolve settles the model"
+ )
+ .def_property_readonly(
+   "nodes",
+   []( MINLGO const& self ){ return self.nodes(); },
+   "number of nodes explored by the last search with strategy FSBB or RSBB; 0 with the other strategies, and where the presolve settles the model"
+ )
+ .def_property_readonly(
    "variable_bounds",
    []( MINLGO const& self ){ return self.variable_bounds(); },
    "bounds of the variables after presolve, as tightened with the incumbent value if any: they enclose the points that improve on the incumbent, not all the feasible points"

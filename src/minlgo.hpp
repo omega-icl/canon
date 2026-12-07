@@ -883,6 +883,18 @@ public:
     const
     { return SBBSLV<T>::unresolved_nodes(); }
 
+  //! @brief Get the number of relaxations solved by the last search with strategy NCVX or PWREF: the first one and its refinements (1 as well where mc::MINLGO::Options::MAXITER is 0 and none is solved); 0 with the branch-and-bound strategies, and where the presolve settles the model
+  unsigned iterations
+    ()
+    const
+    { return _iter; }
+
+  //! @brief Get the number of nodes explored by the last search with strategy FSBB or RSBB; 0 with the other strategies, and where the presolve settles the model
+  unsigned nodes
+    ()
+    const
+    { return SBBSLV<T>::stats.node_tot; }
+
   //! @brief Get the bounds of the variables after presolve, as tightened with the incumbent value if any: they enclose the points that improve on the incumbent, not all the feasible points
   std::vector<T> const& variable_bounds
     () 
@@ -1020,9 +1032,12 @@ MINLGO<T>::presolve
   _ispresolved = false;
   _isopt = false;
 
-  // A solve starts here: the statistics keep the time of the setup only
+  // A solve starts here: the statistics keep the time of the setup only, and no relaxation or
+  // node of a search is counted yet
   stats.reset_solve();
   _tstart = stats.start();
+  _iter = 0;
+  SBBSLV<T>::stats.reset();
   if( options.PRETIMELIMIT > options.TIMELIMIT ) options.PRETIMELIMIT = options.TIMELIMIT; 
 
   // Reset incumbent
@@ -1336,11 +1351,12 @@ MINLGO<T>::optimize
   if( options.DISPLEVEL )
     os << "\n# PERFORMING GLOBAL SEARCH" << std::endl;
 
-  // Initialize solve
+  // Initialize solve: no relaxation solved, no node explored yet
   _tstart = stats.start();
   _iter = 0;
   _nred = 0;
-  
+  SBBSLV<T>::stats.reset();
+
   // NEED TO PASS PRESOLVE BOUNDS / TO GLOBAL SOLVER?
   
   // Set bounder options

@@ -56,6 +56,11 @@ first.lp
 gams.gms
 dict.txt
 
+# Benchmark of MINLGO (tools/bench): the instances downloaded from MINLPLib, the lists of models, the results
+/tools/bench/minlplib/
+/tools/bench/models*.csv
+/bench-out/
+
 # Local notes, patches waiting to be applied, archives
 /MYINSTALL.txt
 /*.patch

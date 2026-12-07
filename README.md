@@ -91,6 +91,7 @@ notebook/            tutorials and applications (Jupyter notebooks)
 doc/                 the Doxygen configuration (CANON.dox) and main page (CANON.txt); ENVIRONMENT.md
 cmake/               the find modules of the solvers, and the helpers of the CMake build
 tools/               the checks of the sources run by `make check` (versions, licence headers, environment variables)
+tools/bench          a benchmark of MINLGO: strategies and options compared on models of MINLPLib (see its README.md)
 extern/slsqp         SLSQP, built with CANON when no SLSQP library is given
 ```
 
