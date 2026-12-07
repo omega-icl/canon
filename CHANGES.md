@@ -42,7 +42,8 @@ gaps.
   (`NLPSLV_SLSQP`, new, from `extern/slsqp`) and the optimizers of PyTorch (`NLPSLV_TORCH`, new, bound constraints
   only), selected at run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over interval bounds; an
   initial point stored with the model (`set_varini`).  Ipopt's linear solver is chosen at run time among MA57, MA27
-  and MUMPS (`LINMETH = AUTO`), the HSL library loaded from `options.IPOPT.HSLLIB` or `CANON_HSLLIB`.
+  and MUMPS (`LINMETH = AUTO`), the HSL library loaded from `options.IPOPT.HSLLIB` or `CANON_HSLLIB`.  SNOPT's
+  "Scale option" is set with `options.SNOPT.SCALING` (0, 1 or 2; negative for SNOPT's default).
 * **`NLPSLV_TORCH` without LibTorch** (`extern/torch/torch_optim.hpp`): the six optimizers it uses (SGD, Adam, AdamW,
   Adagrad, RMSprop, L-BFGS with or without the strong-Wolfe line search) are ported from the C++ frontend of PyTorch
   2.15.0 (BSD-3-Clause), on one vector of doubles, so that `NLPSLV_TORCH` is always compiled in, the wheels
