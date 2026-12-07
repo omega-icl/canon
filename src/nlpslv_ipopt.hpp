@@ -1598,6 +1598,16 @@ WORKER_IPOPT::finalize_solution
   solution.uf.assign( 1, -1. );
   solution.uf.resize( m+1 );
   for( int j=0; j<m; j++ ) solution.uf[1+j] = - ug[j];
+
+  // A run that is stopped before Ipopt has evaluated the model -- a time limit reached at the
+  // starting point -- passes zero for the objective and the constraints: unless the run ended
+  // at a solution, they are evaluated at the point returned, and no solution is left where
+  // they cannot be
+  if( status != Ipopt::SUCCESS && status != Ipopt::STOP_AT_ACCEPTABLE_POINT
+   && status != Ipopt::FEASIBLE_POINT_FOUND
+   && ( !eval_f( n, p, true, solution.f[0] )
+     || ( m && !eval_g( n, p, true, m, solution.f.data()+1 ) ) ) )
+    solution.reset();
 }
 
 inline

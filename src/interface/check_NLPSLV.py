@@ -174,6 +174,17 @@ for solver in all_solvers:
     NLP.setup()
     NLP.solve( [5.,1.], [4.] )
     check( NLP.status == NLPSLV.SUCCESSFUL and near( NLP.solution.x[1], 2./3. ), "options.IPOPT.HESSMETH = EXACT: optimum in 15 iterations" )
+    # A run stopped at its time limit before Ipopt has evaluated the model: the values left with the point are those
+    # of the model there, not the zeros that Ipopt passes.  Where the clock is too coarse for the limit to stop the
+    # run, the solve completes and the check holds too
+    NLP.options.TIMELIMIT = 1e-9
+    NLP.setup()
+    NLP.solve( [3.,1.], [4.] )
+    sol = NLP.solution
+    left = len( sol.x ) == 2 and len( sol.f ) == 2
+    check( len( sol.x ) == 0 or ( left and near( sol.f[0], sol.x[0]+sol.x[1], 1e-9 ) and near( sol.f[1], sol.x[0]*sol.x[1]-4., 1e-9 ) ),
+           "time limit reached at the starting point: values of the point left, f = %s for %s, g = %s for %s, status %s"
+           % ( ( ( sol.f[0], sol.x[0]+sol.x[1], sol.f[1], sol.x[0]*sol.x[1]-4. ) if left else ( "-", "-", "-", "-" ) ) + ( NLP.status.name, ) ) )
 
 # One model, every usable solver in turn
 if usable:

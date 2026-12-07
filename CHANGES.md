@@ -260,6 +260,11 @@ gaps.
 * **`NLPSLV` warm start**: with `warm`, a solve restarts from the previous solution, which now takes precedence over
   the initial point stored with the model (a model read from file never restarted from it); Ipopt is given that point
   too.
+* **`NLPSLV_IPOPT`, a solve stopped before Ipopt has evaluated the model** (a time limit reached at the starting
+  point): the objective and constraint values left with the point are those of the model there; they were the zeros
+  that Ipopt passes -- seen with Ipopt 3.11 -- so that a feasible starting point came with the value 0.  `MINLGO`,
+  which gives each local search of a node the time that remains, could take that value for an incumbent's and end
+  `SUCCESSFUL` on it.  The values of a run that does not end at a solution are now evaluated at the point returned.
 * **`MINLPSLV`**: a variable absent from the master MIP (in no cut with a nonzero coefficient) takes the value 0
   projected on its bounds, rounded if integer; it was set to 0, possibly outside its bounds.
 * **MIPs of `SQuad`, `SElim`, `SRed`**: their cuts are in another order, so a degenerate MIP may return another of its

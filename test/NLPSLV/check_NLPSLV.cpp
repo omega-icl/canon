@@ -510,6 +510,26 @@ static void test_specific( SLV slv )
              && P.is_stationary( 1e-6 ), std::string( hm == mc::NLPSLV_IPOPT::Options::EXACT? "EXACT, 15 iterations": "LBFGS" )
              + ": optimum (0.78642, 0.61770), " + status( P ) );
     }
+
+    // A run stopped at its time limit before Ipopt has evaluated the model: the values left with the point are
+    // those of the model there, not the zeros that Ipopt passes (the point is feasible: zero is below the optimum).
+    // Where the clock is too coarse for the limit to stop the run, the solve completes and the check holds too
+    std::cout << sname << ": time limit reached at the starting point\n";
+    configure( P, slv );
+    P.options.TIMELIMIT = 1e-9;
+    P.setup();
+    double xf[2] = { 0.5, 0.5 };
+    P.solve( xf );
+    auto const& sol = P.solution();
+    double fx[2] = { 0., 0. };
+    if( !sol.x.empty() ){
+      mc::FFVar F[2] = { rosenbrock( X ), sqr(X[0])+sqr(X[1])-1. };
+      DAG.eval( 2, F, fx, 2, X.data(), sol.x.data() );
+    }
+    check( sol.x.empty() || ( sol.f.size() == 2 && near( sol.f[0], fx[0], 1e-9 ) && near( sol.f[1], fx[1], 1e-9 ) ),
+           "values of the point left: " + ( sol.x.empty() || sol.f.size() < 2? std::string( "no point" ):
+           "f " + std::to_string( sol.f[0] ) + " for " + std::to_string( fx[0] ) + ", g " + std::to_string( sol.f[1] )
+           + " for " + std::to_string( fx[1] ) ) + ", " + status( P ) );
   }
 #endif
 
