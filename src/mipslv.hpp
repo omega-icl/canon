@@ -1462,7 +1462,9 @@ const
   std::set<PolCut<T> const*> drop;
   for( auto const* pcut : env->Cuts() ){
     bool finite = std::isfinite( pcut->rhs() );
-    for( unsigned k=0; finite && k<pcut->nvar(); k++ )  finite = std::isfinite( pcut->coef()[k] );
+    // a nonlinear cut holds its variables without coefficients
+    if( pcut->type() != PolCut<T>::NLIN )
+      for( unsigned k=0; finite && k<pcut->nvar(); k++ ) finite = std::isfinite( pcut->coef()[k] );
     for( unsigned k=0; finite && k<pcut->nqvar(); k++ ) finite = std::isfinite( pcut->qcoef()[k] );
     if( !finite ) drop.insert( pcut );
   }

@@ -511,6 +511,31 @@ static void test_solver( SLV slv )
              "bilinear equality in the image: refused at set_cuts (FAILURE), no model left" );
   }
 
+  // Nonlinear cut in the image, y = exp(x) kept as a function: min exp(x) - 2x over [0,2] is
+  // 2 - 2 log(2) at x = log(2) with GUROBI; not supported by CPLEX or HIGHS. A nonlinear cut holds
+  // its variables without coefficients, which the test for cuts that are not finite must not read
+  {
+    IMAGE G;
+    G.Env.options.ALLOW_NLIN.insert( mc::FFOp::EXP );
+    G.variables( { I(0.,2.) } );
+    G.F = { exp( G.X[0] ) - 2.*G.X[0] };
+    G.relax();
+    unsigned nlin = 0;
+    for( auto const* pcut : G.Env.Cuts() ) if( pcut->type() == mc::PolCut<I>::NLIN ) ++nlin;
+    MIP M;
+    configure( M, slv );
+    if( slv == MIP::GUROBI ){
+      M.set_cuts( &G.Env );
+      M.set_objective( G.PF[0], MIN );
+      M.solve();
+      check( nlin == 1 && M.get_status() == MIP::OPTIMAL && near( M.get_objective(), 2.-2.*std::log(2.), 5e-3 ),
+             "nonlinear cut in the image: optimum " + str( M.get_objective() ) + " (0.613706)" );
+    }
+    else
+      check( nlin == 1 && throws( EXC::FAILURE, [&]{ M.set_cuts( &G.Env ); }, true ) && !M.has_model(),
+             "nonlinear cut in the image: refused at set_cuts (FAILURE), no model left" );
+  }
+
   // Polyhedral image with a variable range that is not a number: refused without an exception --
   // no model, status OTHER, and the calls that build or solve the model do nothing. A cut with a
   // coefficient or a right-hand side that is not finite is left out, and the rest is solved
