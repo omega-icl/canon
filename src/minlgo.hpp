@@ -294,7 +294,7 @@ public:
     int         REFORM;
     //! @brief Level of search-space reduction. 0: none; 1 or 2: bound propagation followed by the elimination of variables through invertible equality constraints. The reduced model is held in an mc::FFDAGEXT operation, whose relaxation branching narrows (FSBB, RSBB) but NCVX and PWREF do not refine: with these, the gap may not close
     int         REDUCE;
-    //! @brief Search and append redundant polynomial cuts
+    //! @brief Reduction constraints. 0: none; k > 0: search and append the reduction constraints of order k (products of the polynomial equality constraints by monomials of degree up to k, see mc::SRed); k < 0: of order |k|, with divisions by monomials too. Sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search, also when set in the code
     int         REDCUTS;
     //! @brief Correct the incumbent for feasibility using multipliers
     bool        CORRINC;
@@ -2339,7 +2339,7 @@ MINLGO<T>::Options::_add_keys
     ( "PRESOLVE",         opt::value<int>(&PRESOLVE),             "level of preprocessing" )
     ( "REDUCE",           opt::value<int>(&REDUCE),               "level of reduced-space elimination (0: none; 1 or 2: bound propagation and elimination; with strategies NCVX and PWREF the gap of a model with eliminated variables may not close)" )
     ( "REFORM",           opt::value<int>(&REFORM),               "level of reformulation" )
-    ( "REDCUTS",          opt::value<int>(&REDCUTS),              "level of redundant polynomial cuts" )
+    ( "REDCUTS",          opt::value<int>(&REDCUTS),              "reduction constraints (0: none; k > 0: of order k; k < 0: of order |k|, with divisions)" )
     ( "CVATOL",           opt::value<double>(&CVATOL),            "convergence absolute tolerance" )
     ( "CVRTOL",           opt::value<double>(&CVRTOL),            "convergence relative tolerance" )
     ( "FEASTOL",          opt::value<double>(&FEASTOL),           "feasibility tolerance" )
@@ -2662,6 +2662,7 @@ MINLGO<T>::Options::_set_keys
 #endif
   }
 
+  // as MINLPBND::reformulate_model sets them for the search, whether REDCUTS is read or set in the code
   if( map.count( "REDCUTS" ) ){
     MINLPBND.SRED.ORDER = (REDCUTS>=0? REDCUTS: -REDCUTS);
     MINLPBND.SRED.NODIV = (REDCUTS>=0? 1: 0 );

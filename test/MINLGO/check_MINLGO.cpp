@@ -545,6 +545,56 @@ int main( int argc, char** argv )
              "1.5 <= x^2+y^2 <= 1.2, " << OPT::name( strategy ) << ": status INFEASIBLE, no incumbent" );
     }
 
+    // Reduction constraints: REDCUTS set in the code gives the order of the search and its sign the
+    // divisions, as when it is read from an option file. Model 1 has one reduction constraint at
+    // order 2, x1*y*(x1 + x2 - 1), and none at order 1; model 2 has one with a division,
+    // (FT*x1 + FT*x2 - FT)/FT, and none without. The optimum is the same with and without them
+    if( only < 0 || only == OPT::FSBB ){
+      // found: 1 reduction constraint, 0 none detected, -1 no search
+      struct RED { int stat, found; double finc, fbnd; };
+      auto run = [&]( int const model, int const redcuts ){
+        mc::FFGraph DAG; GO M; std::ostringstream os;
+        if( model == 1 ){
+          mc::FFVar x1( &DAG ), x2( &DAG ), y( &DAG );
+          M.set_dag( &DAG ); M.add_var( x1, 0.1, 2 ); M.add_var( x2, 0.1, 2 ); M.add_var( y, 0.1, 2 );
+          M.set_obj( mc::BASE_OPT::MIN, y - x1 );
+          M.add_ctr( mc::BASE_OPT::EQ, x1 + x2 - 1 );
+          M.add_ctr( mc::BASE_OPT::GE, x1*x1*y + 2*x1*x2*y - x1*y - 0.2 );
+        }
+        else{
+          mc::FFVar FT( &DAG ), F1( &DAG ), F2( &DAG ), x1( &DAG ), x2( &DAG );
+          M.set_dag( &DAG );
+          for( auto const& v : { FT, F1, F2, x1, x2 } ) M.add_var( v, 0.1, 10 );
+          M.set_obj( mc::BASE_OPT::MIN, F1 + F2 - 2*FT );
+          M.add_ctr( mc::BASE_OPT::EQ, x1*FT - F1 ); M.add_ctr( mc::BASE_OPT::EQ, x2*FT - F2 );
+          M.add_ctr( mc::BASE_OPT::EQ, x1*FT + x2*FT - FT );
+        }
+        setopt( M, OPT::FSBB ); M.options.REDCUTS = redcuts; M.options.MINLPBND.DISPLEVEL = 1; M.setup();
+        int stat = M.presolve( nullptr, nullptr, nullptr, os );
+        if( stat == GO::SUCCESSFUL ) stat = M.optimize( os );
+        std::string const out = os.str();
+        int const found = out.find( "# 1 REDUCTION CONSTRAINT\n" ) != std::string::npos? 1:
+                          out.find( "# SEARCHING REDUCTION CONSTRAINTS\n# NONE DETECTED\n" ) != std::string::npos? 0: -1;
+        return RED{ stat, found, M.get_incumbent_value(), M.get_best_bound() };
+      };
+      auto solved = [&]( RED const& r, double const fopt ){
+        return r.stat == GO::SUCCESSFUL && std::fabs( r.finc - fopt ) <= 2e-4*( 1. + std::fabs( fopt ) ) && r.fbnd <= fopt + 1e-5*( 1. + std::fabs( fopt ) ); };
+      // model 1: y = 0.2/(x1 (1-x1)) at the optimum
+      double fopt1 = 1e30;
+      for( int k=0; k<=80000; ++k ){
+        double const x = 0.1 + 1e-5*k, y = 0.2/(x*(1.-x));
+        if( y <= 2. ) fopt1 = std::min( fopt1, y - x );
+      }
+      RED const r10 = run( 1, 0 ), r11 = run( 1, 1 ), r12 = run( 1, 2 );
+      MINLGO_CHECK( r10.found == -1 && r11.found == 0 && r12.found == 1 && solved( r10, fopt1 ) && solved( r11, fopt1 ) && solved( r12, fopt1 ),
+             "REDCUTS set in the code, model 1: no search with 0, none found with 1, one reduction constraint with 2; incumbents "
+             << r10.finc << ", " << r11.finc << ", " << r12.finc << " for the optimum " << fopt1 );
+      RED const r20 = run( 2, 0 ), r21 = run( 2, 1 ), r2m1 = run( 2, -1 );
+      MINLGO_CHECK( r20.found == -1 && r21.found == 0 && r2m1.found == 1 && solved( r20, -10. ) && solved( r21, -10. ) && solved( r2m1, -10. ),
+             "REDCUTS set in the code, model 2: none found with 1, one reduction constraint with -1 (divisions); incumbents "
+             << r20.finc << ", " << r21.finc << ", " << r2m1.finc << " for the optimum -10" );
+    }
+
     // Bound of the nodes fathomed within the tolerances: the reported bound is below the incumbent
     if( only < 0 || only == OPT::FSBB ){
       mc::FFGraph DAG; GO M; std::ostringstream os;

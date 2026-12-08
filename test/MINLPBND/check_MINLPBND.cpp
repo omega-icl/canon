@@ -509,6 +509,54 @@ int main( int argc, char** argv )
     }
   }
 
+  // Reduction constraints in the reformulation: redcuts gives the order of the search, and its sign
+  // the divisions. Model 1 has one reduction constraint at order 2, x1*y*(x1 + x2 - 1), and none at
+  // order 1; model 2 has one with a division, (FT*x1 + FT*x2 - FT)/FT, and none without. The
+  // display says what was found
+  {
+    std::cout << "\n=== REDUCTION CONSTRAINTS IN THE REFORMULATION" << std::endl;
+    struct RED { int nred; unsigned order; bool nodiv; std::string disp; };
+    auto red = [&]( int const model, int const redcuts, bool const elim=false ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      if( model == 1 ){
+        mc::FFVar x1( &DAG ), x2( &DAG ), y( &DAG );
+        B.set_dag( &DAG ); B.add_var( x1, 0.1, 2 ); B.add_var( x2, 0.1, 2 ); B.add_var( y, 0.1, 2 );
+        B.set_obj( mc::BASE_OPT::MIN, y - x1 );
+        B.add_ctr( mc::BASE_OPT::EQ, x1 + x2 - 1 );
+        B.add_ctr( mc::BASE_OPT::GE, x1*x1*y + 2*x1*x2*y - x1*y - 0.2 );
+      }
+      else{
+        mc::FFVar FT( &DAG ), F1( &DAG ), F2( &DAG ), x1( &DAG ), x2( &DAG );
+        B.set_dag( &DAG );
+        for( auto const& v : { FT, F1, F2, x1, x2 } ) B.add_var( v, 0.1, 10 );
+        B.set_obj( mc::BASE_OPT::MIN, F1 + F2 - 2*FT );
+        B.add_ctr( mc::BASE_OPT::EQ, x1*FT - F1 ); B.add_ctr( mc::BASE_OPT::EQ, x2*FT - F2 );
+        B.add_ctr( mc::BASE_OPT::EQ, x1*FT + x2*FT - FT );
+      }
+      B.options.REDELIM = elim;
+      B.setup(); B.propagate_bounds();
+      int const n0 = B.nF();
+      std::ostringstream os;
+      B.options.DISPLEVEL = 1;
+      B.reformulate_model( 0, redcuts, os );
+      return RED{ (int)B.nF() - n0, B.options.SRED.ORDER, B.options.SRED.NODIV, os.str() };
+    };
+    auto shows = []( RED const& r, std::string const& what ){ return r.disp.find( what ) != std::string::npos; };
+    try{
+      RED const r10 = red( 1, 0 ), r11 = red( 1, 1 ), r12 = red( 1, 2 ), r1m2 = red( 1, -2 ), r12e = red( 1, 2, true );
+      CHECK( !r10.nred && r10.disp.empty() && !r11.nred && r11.order == 1 && r11.nodiv && r12.nred == 1 && r12.order == 2 && r12.nodiv
+          && r1m2.nred == 1 && r1m2.order == 2 && !r1m2.nodiv,
+             "model 1: redcuts 0, no search; 1, none at order 1; 2 and -2, " << r12.nred << " and " << r1m2.nred << " at order 2, without and with divisions" );
+      CHECK( shows( r11, "# SEARCHING REDUCTION CONSTRAINTS\n# NONE DETECTED\n" ) && shows( r12, "# 1 REDUCTION CONSTRAINT\n" )
+          && shows( r12e, "# 1 REDUCTION CONSTRAINT, 1 MONOMIAL LINEARIZED\n" ),
+             "model 1: display of what the search found, without and with REDELIM" );
+      RED const r21 = red( 2, 1 ), r2m1 = red( 2, -1 );
+      CHECK( !r21.nred && r21.nodiv && r2m1.nred == 1 && r2m1.order == 1 && !r2m1.nodiv,
+             "model 2: redcuts 1, none without division; -1, " << r2m1.nred << " with divisions" );
+    }
+    catch( ... ){ ++nfail; std::cout << "  FAIL exception" << std::endl; }
+  }
+
   // Parameters: min (x-p)^2 + y + exp(p*x)/10 s.t. x*y >= 1, x in [0.5,2], y in [0.5,4], with the
   // optimum for each value of the parameter p located on a grid of the curve x*y = 1
   {

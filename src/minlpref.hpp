@@ -2561,6 +2561,16 @@ MINLPREF<T>::append_reduction_constraints
   if( !_flatten_functions( Fall, false, &Ftpol ) ) return false;
 
   unsigned nred = _search_reduction_constraints( Ftpol, os );
+  if( options.DISPLEVEL ){
+    if( !nred )
+      os << "# NONE DETECTED" << std::endl;
+    else{
+      os << "# " << nred << " REDUCTION CONSTRAINT" << (nred>1?"S":"");
+      if( options.REDELIM )
+        os << ", " << _SRenv.ElimMon().size() << " MONOMIAL" << (_SRenv.ElimMon().size()>1?"S":"") << " LINEARIZED";
+      os << std::endl;
+    }
+  }
   if( !nred || !add2dag ) return true;
 
   // Substitute linearized monomials

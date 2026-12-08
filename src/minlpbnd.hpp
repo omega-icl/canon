@@ -633,7 +633,7 @@ public:
   bool reduce_model
     ( int const level, T* Xbnd=nullptr, double const* Pval=nullptr, std::ostream& os=std::cout );
 
-  //! @brief Reformulate the model by <a>level</a> -- 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening of the linear, quadratic and polynomial functions; 2: as 1, with quadratization of the polynomial functions; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization -- then search and append reduction constraints if <a>redcuts</a> > 0. options.TIMELIMIT is the time allowed for the whole, and holds the time left on return
+  //! @brief Reformulate the model by <a>level</a> -- 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening of the linear, quadratic and polynomial functions; 2: as 1, with quadratization of the polynomial functions; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization -- then, unless <a>redcuts</a> is 0, search and append reduction constraints of order |<a>redcuts</a>|, with divisions if <a>redcuts</a> < 0: this sets options.SRED.ORDER and options.SRED.NODIV. options.TIMELIMIT is the time allowed for the whole, and holds the time left on return
   void reformulate_model
     ( int const level, int const redcuts=0, std::ostream& os=std::cout );
 
@@ -992,10 +992,14 @@ MINLPBND<T>::reformulate_model
     }
   }
 
-  // Search for redundant constraints, in the time left
+  // Search for reduction constraints, in the time left: of order |redcuts|, with divisions if
+  // redcuts < 0
   options.TIMELIMIT = timelimit - stats.to_time( stats.walltime( tstart ) );
-  if( redcuts > 0 )
+  if( redcuts ){
+    options.SRED.ORDER = ( redcuts > 0? redcuts: -redcuts );
+    options.SRED.NODIV = ( redcuts > 0 );
     this->append_reduction_constraints( true, os );
+  }
 }
 
 template <typename T>

@@ -366,7 +366,7 @@ pyMINLPBND
    []( MINLPBND& self, int const level, int const redcuts ){ self.reformulate_model( level, redcuts ); },
    py::arg("level"),
    py::arg("redcuts")=0,
-   "reformulate the model by level - 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening; 2: as 1, with quadratization; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization - then search and append reduction constraints if redcuts > 0. options.TIMELIMIT is the time allowed for the whole"
+   "reformulate the model by level - 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening; 2: as 1, with quadratization; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization - then, unless redcuts is 0, search and append reduction constraints of order |redcuts|, with divisions if redcuts < 0 (this sets options.SRED.ORDER and options.SRED.NODIV). options.TIMELIMIT is the time allowed for the whole"
  )
  .def(
    "enclose_functions",

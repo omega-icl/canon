@@ -413,6 +413,29 @@ def main():
     check( lb <= fstar + tol and solved( stat ) and bound( B, stat ) <= fstar + tol,
            "%s, %s with the quadratic forms in the Chebyshev basis: bound %.8g <= f* = %.8g, relaxation feasible at x*" % ( name, tag, lb, fstar ) )
 
+  # Reduction constraints in the reformulation: redcuts gives the order of the search, and its sign
+  # the divisions. Model 1 has one reduction constraint at order 2, x1*y*(x1 + x2 - 1), and none at
+  # order 1; model 2 has one with a division, (FT*x1 + FT*x2 - FT)/FT, and none without
+  if only is None:
+    print( "\n=== REDUCTION CONSTRAINTS IN THE REFORMULATION" )
+    def red( model, redcuts ):
+      B = MINLPBND(); setopt( B ); DAG = pymc.FFGraph()
+      if model == 1:
+        x1, x2, y = X = [ pymc.FFVar( DAG, n ) for n in ( "x1", "x2", "y" ) ]
+        B.set_dag( DAG ); B.set_decision( X, 0.1, 2., 0 ); B.set_objective( B.MIN, y - x1 )
+        B.add_constraint( B.EQ, x1 + x2 - 1. ); B.add_constraint( B.GE, x1*x1*y + 2.*x1*x2*y - x1*y - 0.2 )
+      else:
+        FT, F1, F2, x1, x2 = X = [ pymc.FFVar( DAG, n ) for n in ( "FT", "F1", "F2", "x1", "x2" ) ]
+        B.set_dag( DAG ); B.set_decision( X, 0.1, 10., 0 ); B.set_objective( B.MIN, F1 + F2 - 2.*FT )
+        B.add_constraint( B.EQ, x1*FT - F1 ); B.add_constraint( B.EQ, x2*FT - F2 ); B.add_constraint( B.EQ, x1*FT + x2*FT - FT )
+      B.setup(); B.propagate_bounds(); n0 = len( B.functions )
+      B.reformulate_model( 0, redcuts )
+      return ( len( B.functions ) - n0, B.options.SRED.ORDER, B.options.SRED.NODIV )
+    check( red( 1, 0 )[0] == 0 and red( 1, 1 ) == ( 0, 1, True ) and red( 1, 2 ) == ( 1, 2, True ) and red( 1, -2 ) == ( 1, 2, False ),
+           "model 1: none with redcuts 0 or 1, one reduction constraint at order 2, without (2) and with (-2) divisions" )
+    check( red( 2, 1 ) == ( 0, 1, True ) and red( 2, -1 ) == ( 1, 1, False ),
+           "model 2: none with redcuts 1, one reduction constraint with divisions (-1)" )
+
   # Refinement of the relaxation with breakpoints (refine_polrelax): number of breakpoints added,
   # bisection when the point of the relaxation is already a breakpoint, more breakpoints around the
   # point with BKPTDELTA, fewer with the original variables only (BKPTVARS), and the refined

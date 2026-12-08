@@ -52,7 +52,8 @@ mip_solver = "GUROBI"     # the only MIP solver that solves the nonconvex relaxa
 # Stage 2: one option changed.  Full-space branch-and-bound
 # --------------------------------------------------------------------------------------------------------------
 
-# Reformulation: lifting of the polynomial subexpressions (1), with quadratisation (2)
+# Reformulation: lifting of the polynomial subexpressions (1), with quadratisation (2); lifting without preserving
+# the factorisation (3)
 [config.FSBB-reform1]
 strategy = "FSBB"
 stage = 2
@@ -67,14 +68,83 @@ baseline = "FSBB"
 [config.FSBB-reform2.keys]
 "REFORM" = 2
 
-# Reduction constraints
-[config.FSBB-redcuts]
+[config.FSBB-reform3]
 strategy = "FSBB"
 stage = 2
 baseline = "FSBB"
+[config.FSBB-reform3.keys]
+"REFORM" = 3
+
+# Reduction constraints of order 1, appended to the model.  On the flattened model, their monomials are those of the
+# model; on the model as it is written (reform0), a monomial that the model holds in another form -- 0.5*x*y, or x*y
+# within x*y*z -- is another node of the DAG, with its own auxiliary variable in the relaxation
+[config.FSBB-redcuts]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reform1"
 [config.FSBB-redcuts.keys]
 "REFORM" = 1
 "REDCUTS" = 1
+
+[config.FSBB-redcuts-reform0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-redcuts-reform0.keys]
+"REDCUTS" = 1
+
+[config.FSBB-redcuts-reform3]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reform3"
+[config.FSBB-redcuts-reform3.keys]
+"REFORM" = 3
+"REDCUTS" = 1
+
+# With the monomials that the reduction constraints imply replaced by variables: the functions of the model are then
+# written again from their monomials, also on the model as it is written (reform0)
+[config.FSBB-redcuts-elim]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-redcuts"
+[config.FSBB-redcuts-elim.keys]
+"REFORM" = 1
+"REDCUTS" = 1
+"MINLPBND.REDELIM" = 1
+
+[config.FSBB-redcuts-elim-reform0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-redcuts-reform0"
+[config.FSBB-redcuts-elim-reform0.keys]
+"REDCUTS" = 1
+"MINLPBND.REDELIM" = 1
+
+[config.FSBB-redcuts-elim-reform3]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-redcuts-reform3"
+[config.FSBB-redcuts-elim-reform3.keys]
+"REFORM" = 3
+"REDCUTS" = 1
+"MINLPBND.REDELIM" = 1
+
+# Order 2; order 1 with divisions by the variables whose range excludes zero
+[config.FSBB-redcuts2]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-redcuts"
+[config.FSBB-redcuts2.keys]
+"REFORM" = 1
+"REDCUTS" = 2
+
+[config.FSBB-redcuts-div]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-redcuts"
+[config.FSBB-redcuts-div.keys]
+"REFORM" = 1
+"REDCUTS" = -1
 
 # Presolve with a first relaxation
 [config.FSBB-presolve2]
@@ -298,6 +368,15 @@ baseline = "PWREF"
 "MAXITER" = 1000
 "REDCUTS" = 1
 
+[config.PWREF-redcuts-elim]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF-redcuts"
+[config.PWREF-redcuts-elim.keys]
+"MAXITER" = 1000
+"REDCUTS" = 1
+"MINLPBND.REDELIM" = 1
+
 # Chebyshev-derived cuts on the model without reformulation, refined with breakpoints: chains and multilinear terms
 [config.PWREF-scdrl4]
 strategy = "PWREF"
@@ -342,6 +421,15 @@ baseline = "NCVX"
 mip_solver = "GUROBI"
 [config.NCVX-redcuts.keys]
 "REDCUTS" = 1
+
+[config.NCVX-redcuts-elim]
+strategy = "NCVX"
+stage = 2
+baseline = "NCVX-redcuts"
+mip_solver = "GUROBI"
+[config.NCVX-redcuts-elim.keys]
+"REDCUTS" = 1
+"MINLPBND.REDELIM" = 1
 
 [config.NCVX-psd]
 strategy = "NCVX"

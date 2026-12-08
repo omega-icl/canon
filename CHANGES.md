@@ -161,6 +161,13 @@ gaps.
 * **`mc::MINLCP<T>`** (`minlcp.hpp`, new, with `mc::SBPSLV`): enclosure of the points satisfying the constraints of a
   mixed-integer model by branch-and-prune, into inner, discarded and open boxes -- in the full space (`FSBP`) or the
   reduced space (`RSBP`); inclusion tests in interval or sparse Chebyshev arithmetic, contraction by `MINLPBND`.
+* **Reduction constraints in the presolve** (`REDCUTS` of `MINLGO` and `MINLCP`, `MINLPBND::reformulate_model`):
+  `REDCUTS = k` searches and appends the reduction constraints of order `|k|`, with divisions if `k < 0`, and sets
+  `MINLPBND.SRED.ORDER` and `MINLPBND.SRED.NODIV` for it.  The order was only set when the key was read from an option
+  file -- `REDCUTS = 2` set in the code ran order 1 --, and a negative value searched nothing.  The display says what
+  the search found (`# 3 REDUCTION CONSTRAINTS, 2 MONOMIALS LINEARIZED`, or `# NONE DETECTED`).  In
+  `tools/bench/configs.toml`: the reduction constraints on the model as it is written and on the flattened one, with
+  the monomials they imply replaced by variables (`MINLPBND.REDELIM`), at order 2 and with divisions.
 
 ### Model readers
 

@@ -18,6 +18,9 @@ main : main.o gmomcc.o gevmcc.o optcc.o palmcc.o
 test_ANN : test_ANN.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 
+test_ANN_DYNOPT : test_ANN_DYNOPT.o
+	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
+
 test_NN : test_NN.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 

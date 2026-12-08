@@ -190,7 +190,7 @@ public:
     int         REFORM;
     //! @brief Level of search-space reduction. 0: none; 1-2: elimination of variables through invertible equality constraints
     int         REDUCE;
-    //! @brief Search and append redundant polynomial cuts
+    //! @brief Reduction constraints. 0: none; k > 0: search and append the reduction constraints of order k (products of the polynomial equality constraints by monomials of degree up to k, see mc::SRed); k < 0: of order |k|, with divisions by monomials too. Sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search, also when set in the code
     int         REDCUTS;
     //! @brief Margin of the inclusion tests: a box is discarded if a constraint is violated by more than FEASTOL at all its points, and is an inner box if all the constraints are satisfied with margin FEASTOL at all its points
     double      FEASTOL;
