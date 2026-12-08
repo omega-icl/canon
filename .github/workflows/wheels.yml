@@ -23,7 +23,7 @@ env:
   # CRONOS release that carries it.  tools/ci/check_version.py checks both against pyproject.toml and the trees.
   # CRONOS_REF is the release that carries ffblock.hpp, 5.3.0: the CRONOS tree of local builds is at that release
   # too, which the check compares it with.
-  MCPP_REF: v5.2.0
+  MCPP_REF: v5.2.1
   CRONOS_REF: v5.3.0
 
 jobs:

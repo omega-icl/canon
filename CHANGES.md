@@ -218,6 +218,9 @@ gaps.
   (`tools/ci/run_checks.py`), with the Community Edition of CPLEX and the GAMS system of GAMSPy, and its bundled
   libraries against the notices (`tools/ci/check_notices.py`).  `INSTALL.md` describes the installation from PyPI,
   Gurobi on Google Colab, and the packages that bring Gurobi, CPLEX, GAMS and AMPL.
+* **Built against MC++ 5.2.1** (`MCPP_REF`, `pymcpp~=5.2.1`) and the `ffblock.hpp` of CRONOS 5.3.0 (`CRONOS_REF`):
+  the elimination with `ELIMGSBND` above relies on the Boost intervals of MC++ 5.2.1, which refuse a range outside the
+  domain of a function where those of 5.2.0 took the part of the range within it.
 * Removed: the version-4 drivers that used CRONOS 4 or MC++ 4 (`test/DOSEQSLV`, `test/CAMbD`), the exports of the
   version-4 notebooks, the ASL headers of the former `.nl` reader.
 
