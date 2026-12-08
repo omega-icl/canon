@@ -74,7 +74,10 @@ gaps.
   refinement of the relaxation with breakpoints (`nref > 0`); constraint propagation and optimisation-based bound
   tightening; elimination of variables through invertible equality constraints, with uniqueness over the variable
   ranges proven by interval Gauss-Seidel on request (`ELIMGSBND`) and the variables that are linear in the whole
-  model preferred (`ELIMLINPREF`); the reduced model held in one `mc::FFDAGEXT` operation.  No variable is eliminated
+  model preferred (`ELIMLINPREF`); the reduced model held in one `mc::FFDAGEXT` operation.  With `ELIMGSBND`, the
+  expression of an eliminated variable must also be defined over the variable ranges: the inverse of a square, say,
+  is the square root of an expression that can be negative in the box, which the interval arithmetic refuses
+  (`mc::Interval`; the Boost intervals from MC++ 5.2.1) and which could not be relaxed.  No variable is eliminated
   where a variable of the functions held by that operation has no bound, or a range wider than `ELIMMAXDIAM` (1e10):
   the operation is relaxed by cuts at the mid-point of the ranges, whose constants are lost to rounding with such a
   range -- including for a variable in a linear term, which needs no bound in the full space.

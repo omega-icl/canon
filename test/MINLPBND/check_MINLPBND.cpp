@@ -327,6 +327,18 @@ int main( int argc, char** argv )
       try{
         cfg( B );
         if( tag != "NCO" ) reform_check( B, tag, P );
+        if( P.name == "HS071" && tag == "ELIM+GS+IPOW" ){
+          // x1^2+x2^2+x3^2+x4^2 = 40 inverted for a variable: the square root of an expression in
+          // [-35,37] over the box. With an interval type that refuses a range outside the domain
+          // of a function (mc::Interval; the Boost intervals from MC++ 5.2.1), the inverse is not
+          // defined over the variable ranges and no variable is eliminated
+          bool strict = false;
+          try{ I const r = mc::Op<I>::sqrt( I(-1.,4.) ); strict = !( mc::Op<I>::l(r) <= mc::Op<I>::u(r) ); }
+          catch(...){ strict = true; }
+          std::cout << "  " << tag << ": " << B.eliminated_variables().size() << " variable(s) eliminated, interval type "
+                    << ( strict? "refuses": "restricts" ) << " sqrt([-1,4])" << std::endl;
+          CHECK( !strict || B.eliminated_variables().empty(), tag+" no elimination through a square root that is not defined over the box" );
+        }
         if( P.name == "GSUNIQ" && tag == "ELIM+GS+IPOW" ){
           CHECK( !B.eliminated_variables().count(1), tag+" y not eliminated (non-unique inverse of y^2=x)" );
           CHECK( B.eliminated_variables().count(2), tag+" z eliminated (unique inverse of z=x+1)" );

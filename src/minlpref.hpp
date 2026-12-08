@@ -497,7 +497,7 @@ public:
     bool ELIMLINCTR;
     //! @brief Whether to prefer, among the eliminations of as many variables, the variables that participate linearly in all the functions of the model (objective and constraints), and their elimination through linear equality constraints. The eliminations are selected by a single MIP (see mc::SElimEnv) that maximizes the number of variables eliminated first; the preference only decides between selections of the same size, through a variable weight slightly below one for a variable that is nonlinear in some function and a small penalty for each nonlinear equality constraint used. A linear substitution leaves the nonlinear terms of the model as they are, whereas a variable that enters nonlinear terms is replaced there by an expression in several variables, and a variable eliminated through a nonlinear constraint brings nonlinear terms wherever it appears; both weaken the relaxations of a reduced-space search and add variables to branch on. Without this preference, the choice among selections of the same size is left to the MIP solver and may differ from one solver to another
     bool ELIMLINPREF;
-    //! @brief Whether to bound eliminated variables and check invertibility using interval Gauss-Siedel method. A variable is eliminated only if its inverted constraint has a unique solution over the variable ranges; this refuses the inverses that are not unique, and those through a divider whose range contains zero (e.g. p = (3A+B)/(Px+Py) with Px, Py >= 0), which would lose the points where the divider vanishes and whose relaxation fails in every box that holds them
+    //! @brief Whether to bound eliminated variables and check invertibility using interval Gauss-Siedel method. A variable is eliminated only if its inverted constraint has a unique solution over the variable ranges; this refuses the inverses that are not unique, and those through a divider whose range contains zero (e.g. p = (3A+B)/(Px+Py) with Px, Py >= 0), which would lose the points where the divider vanishes and whose relaxation fails in every box that holds them. The expression of the eliminated variable must also be defined over the variable ranges: an inverse through an operation whose argument can leave its domain there -- the square root of an expression that can be negative -- is refused
     bool ELIMGSBND;
     //! @brief Widest range of a variable in the functions held by the reduced-space operation, for an elimination to be made. The operation is relaxed from the ranges of its variables -- with McCormick relaxations (OPELIM.RELAX), by cuts at the mid-point of the ranges -- whereas a variable in a linear term of the full-space model needs no range: with a range that is unbounded, or so wide that the mid-point takes up the digits of the cuts, the constants of the cuts are lost to rounding and the cuts are not valid. With a wider range, no variable is eliminated and the model is unchanged. No test where the operation is relaxed by interval bounds or through its expression tree only (INT, AUX)
     double ELIMMAXDIAM;
@@ -2254,6 +2254,7 @@ MINLPREF<T>::eliminate_invertible_constraints
 
   std::set<unsigned> Felim;
   std::ostringstream orefused; // variables whose elimination is refused by the uniqueness test
+  std::ostringstream oundefined; // variables whose expression is not defined over the variable ranges
 
   auto itel = _SEenv.VarElim().cbegin();
   auto itndx = _ndxDep.cbegin();
@@ -2273,6 +2274,27 @@ MINLPREF<T>::eliminate_invertible_constraints
 
     // perform composition
     auto&& Xaux = _dag->compose( {*paux}, VarEl, VarElExpr );
+
+    // The expression of the variable must be defined over the variable ranges, with the uniqueness
+    // of the inverse: an operation of it on a range that leaves its domain -- the square root of
+    // an expression that can be negative, from the inverse of a square -- is refused by the interval
+    // arithmetic, and the reduced model could then not be relaxed in any box that holds such points
+    if( options.ELIMGSBND && !Xaux[0].cst() && ( !_nP || _Pbnd.size() == _nP ) ){
+      bool defined = true;
+      try{
+        T Xrng;
+        if( _nP ) _dag->eval( 1, &Xaux[0], &Xrng, _nX, _Xvar.data(), _Xbnd.data(), _nP, _Pvar.data(), _Pbnd.data() );
+        else      _dag->eval( 1, &Xaux[0], &Xrng, _nX, _Xvar.data(), _Xbnd.data() );
+        defined = ( Op<T>::l(Xrng) <= Op<T>::u(Xrng) ); // not NaN
+      }
+      catch(...){
+        defined = false;
+      }
+      if( !defined ){
+        oundefined << " " << *pvar;
+        continue;
+      }
+    }
 
     // track inverted variable/constraint in _Xvar and _Fvar
     auto const& [i,j] = *itndx;
@@ -2321,10 +2343,13 @@ MINLPREF<T>::eliminate_invertible_constraints
 #endif
   }
 
-  // Eliminations refused by the uniqueness test. With none left, the model is unchanged: its
+  // Eliminations refused by the uniqueness test or for an inverse that is not defined over the
+  // variable ranges. With none left, the model is unchanged: its
   // functions are not moved into a reduced-space operation over all the variables
   if( options.DISPLEVEL && !orefused.str().empty() )
     os << "# NOT ELIMINATED, INVERSE NOT PROVEN UNIQUE:" << orefused.str() << std::endl;
+  if( options.DISPLEVEL && !oundefined.str().empty() )
+    os << "# NOT ELIMINATED, INVERSE NOT DEFINED OVER THE VARIABLE RANGES:" << oundefined.str() << std::endl;
   if( VarEl.empty() ){
     if( options.DISPLEVEL )
       os << "# NONE ELIMINATED" << std::endl;
