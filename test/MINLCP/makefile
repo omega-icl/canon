@@ -18,7 +18,7 @@ check_SBPSLV : check_SBPSLV.o
 ann_peaks : ann_peaks.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 
-test_roots : test_roots.o
+test_roots : test_roots.o gmomcc.o gevmcc.o optcc.o palmcc.o
 	$(CPP) $(PROF) $^ $(LIB_CANON) -o $@
 
 # Checks: the branch-and-prune solver on its own, then MINLCP with each MIP solver compiled in
@@ -37,6 +37,12 @@ check : check_SBPSLV check_MINLCP test_roots
 
 %.o : %.cpp
 	$(CPP) -c $(FLAG_CPP) $(FLAG_CANON) $(INC_CANON) $< -o $@
+
+%.o : %.c
+	$(CPP) -c $(FLAG_CPP) $(FLAG_CANON) $(INC_CANON) $< -o $@
+
+%.c : $(PATH_GAMS)/apifiles/C/api/%.c
+	cp $< $@
 
 #####
 

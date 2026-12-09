@@ -388,7 +388,8 @@ public:
     //! @brief MINLP global bounder options, incl. the MIP solver in MINLPBND.MIPSLV.SOLVER
     typename MINLPBND<T>::Options  MINLPBND;
     //! @brief MINLP global bounder options for presolve, incl. the MIP solver in MINLPPRE.MIPSLV.SOLVER
-    typename MINLPBND<T>::Options  MINLPPRE;
+    // mc:: qualified: the member MINLPBND above hides the class template within this class
+    typename mc::MINLPBND<T>::Options  MINLPPRE;
 
     //! @brief Select MIP solver <a>slv</a> in every place a MIP solver is used: the bounder, the presolve bounder, the local solver, and their reformulations
     void set_mip_solver
@@ -874,7 +875,8 @@ protected:
   typename SBBSLV<T>::STATUS subproblems
     ( typename SBBSLV<T>::TASK const task, SBBNode<T>* node,
       std::vector<double>& p, double& f, double const& INC,
-      typename SBBSLV<T>::WorkerContextBase* wctx, std::ostream& os );
+      typename SBBSLV<T>::WorkerContextBase* wctx, std::ostream& os )
+    override;
 
 public:
 
@@ -2871,10 +2873,8 @@ MINLGO<T>::Options::_set_keys
 
   if( map.count( "MINLPBND.RETAINDISJ" ) ){
     MINLPBND.POLIMG.ALLOW_DISJ.clear();
-    switch( _MINLPBND_ALLOW_DISJ ){
-      case 1: MINLPBND.POLIMG.ALLOW_DISJ.insert( {FFOp::FABS, FFOp::FSTEP, FFOp::MINF, FFOp::MAXF} ); // no break
-      default: break;
-    }
+    if( _MINLPBND_ALLOW_DISJ )
+      MINLPBND.POLIMG.ALLOW_DISJ.insert( {FFOp::FABS, FFOp::FSTEP, FFOp::MINF, FFOp::MAXF} );
   }
 
   if( map.count( "MINLPBND.RETAINNLIN" ) ){

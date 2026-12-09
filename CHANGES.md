@@ -301,6 +301,13 @@ gaps.
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and
   ClangCL, `_CRT_SECURE_NO_WARNINGS` (`std::getenv` is standard) and no warnings for the GAMS API sources (as `-w`
   elsewhere).  A `switch` on a boolean in `base_nlp.hpp` becomes an `if`.
+* **Clang builds** (macOS wheels; also ClangCL on Windows): in the options of `MINLGO` and `MINLCP`, the member
+  `MINLPPRE` named its type `MINLPBND<T>::Options` after the member `MINLPBND`, which hides the class template inside
+  the class: GCC took the template, Clang refuses it (the name changes meaning within the class); the type is now
+  `mc::MINLPBND<T>::Options`.  Warnings of Clang removed: `switch` on a boolean (`sbbslv.hpp`, `minlgo.hpp`),
+  `sprintf` (deprecated in the macOS SDK; `snprintf` in `gamsio.hpp`), variables set but not used (`selim.hpp`,
+  `minlpbnd.hpp`), the static member `MINLPREF::stats` used without a definition, `override` missing on
+  `MINLGO::subproblems`.
 * **Built against MC++ 5.2.1** (`MCPP_REF`, `pymcpp~=5.2.1`) and the `ffblock.hpp` of CRONOS 5.3.0 (`CRONOS_REF`):
   the elimination with `ELIMGSBND` above relies on the Boost intervals of MC++ 5.2.1, which refuse a range outside the
   domain of a function where those of 5.2.0 took the part of the range within it.

@@ -901,6 +901,10 @@ private:
     ( MINLPREF<T> const& );
 };
 
+//! @brief Timing functions (static member functions only; defined for the uses through the object)
+template <typename T>
+typename MINLPREF<T>::Stats MINLPREF<T>::stats;
+
 template <typename T>
 inline void
 MINLPREF<T>::deep_copy_from

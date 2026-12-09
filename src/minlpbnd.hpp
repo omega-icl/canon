@@ -1416,7 +1416,7 @@ MINLPBND<T>::_reduce
   // anything to reduce?
   if( vardomred.empty() ) return MIP::OPTIMAL;
 
-  unsigned nred=0;
+  [[maybe_unused]] unsigned nred=0; // displayed with CANON__MINLPBND_DEBUG
   for( ; !vardomred.empty(); nred++ ){
     // upper/lower range reduction for current subproblem
     auto itv = vardomred.begin();

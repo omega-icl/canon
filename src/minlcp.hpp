@@ -238,7 +238,8 @@ public:
     //! @brief Bounder options for the boxes, incl. the MIP solver in MINLPBND.MIPSLV.SOLVER
     typename MINLPBND<T>::Options  MINLPBND;
     //! @brief Bounder options for presolve, incl. the MIP solver in MINLPPRE.MIPSLV.SOLVER
-    typename MINLPBND<T>::Options  MINLPPRE;
+    // mc:: qualified: the member MINLPBND above hides the class template within this class
+    typename mc::MINLPBND<T>::Options  MINLPPRE;
 
     //! @brief Select MIP solver <a>slv</a> in every place a MIP solver is used: the bounder, the presolve bounder, and their reformulations
     void set_mip_solver

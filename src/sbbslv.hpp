@@ -2706,15 +2706,16 @@ const
   case RGABS:  os << "RGABS\n";  break;
   }
   os << std::setw(60) << "  USE SCORE BRANCHING";
-  switch( SCORE_BRANCHING_USE ){
-   case 0:  os << "N\n"; break;
-   default: os << "Y\n";
-            os << std::setw(60) << "  RELATIVE TOLERANCE FOR SCORE BRANCHING"
-               << std::scientific << std::setprecision(1)
-               << SCORE_BRANCHING_RELTOL << std::endl;
-            os << std::setw(60) << "  ABSOLUTE TOLERANCE FOR SCORE BRANCHING"
-               << std::scientific << std::setprecision(1)
-               << SCORE_BRANCHING_ABSTOL << std::endl; break;
+  if( !SCORE_BRANCHING_USE )
+    os << "N\n";
+  else{
+    os << "Y\n";
+    os << std::setw(60) << "  RELATIVE TOLERANCE FOR SCORE BRANCHING"
+       << std::scientific << std::setprecision(1)
+       << SCORE_BRANCHING_RELTOL << std::endl;
+    os << std::setw(60) << "  ABSOLUTE TOLERANCE FOR SCORE BRANCHING"
+       << std::scientific << std::setprecision(1)
+       << SCORE_BRANCHING_ABSTOL << std::endl;
   }
   os << std::setw(60) << "  MAXIMUM DEPTH FOR STRONG BRANCHING";
   switch( STRONG_BRANCHING_MAXDEPTH ){

@@ -1037,7 +1037,7 @@ SElimEnv::process
       for( auto const& [mon,coef] : numer.mapmon() ){
         // Detect if variable has order >1 in monomial
         t_mon mondepord;
-        for( unsigned q=0; (mondepord+mondep).subseteq( mon ); ++q )
+        while( (mondepord+mondep).subseteq( mon ) )
           mondepord += mondep;
         // Make sure order is consistent throughout expression
         if( orddep && mondepord.tord && orddep != mondepord.tord ) throw Exceptions( Exceptions::INVERT );

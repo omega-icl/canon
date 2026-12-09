@@ -664,7 +664,7 @@ GAMSIO::_populate
       auto [nlpart, def] = _parse( codelen, opcodes, fields, constants );
       if( !def ){
         char buffer[256];
-        sprintf( buffer, "ERROR: Failed to process nonlinear instructions of constraint equation %d.\n", j );
+        snprintf( buffer, sizeof buffer, "ERROR: Failed to process nonlinear instructions of constraint equation %d.\n", j );
         gevLogStatPChar( _gev, buffer );
         return false;
       }
@@ -1166,7 +1166,7 @@ GAMSIO::_parse
           default:
           {
             char buffer[256];
-            sprintf(buffer, "GAMS function %s not supported.", GamsFuncCodeName[address+1]);
+            snprintf( buffer, sizeof buffer, "GAMS function %s not supported.", GamsFuncCodeName[address+1] );
             gevLogStat( _gev, buffer );
             return std::make_pair( res, def );
           }
@@ -1177,7 +1177,7 @@ GAMSIO::_parse
       default:
       {
         char buffer[256];
-        sprintf( buffer, "GAMS opcode %s not supported.", GamsOpCodeName[opcode]);
+        snprintf( buffer, sizeof buffer, "GAMS opcode %s not supported.", GamsOpCodeName[opcode] );
         gevLogStat( _gev, buffer );
         return std::make_pair( res, def );
       }
