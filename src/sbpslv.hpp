@@ -329,11 +329,6 @@ protected:
   virtual std::pair<T,T> _partition_variable_domain
     ( NODE const* pNode, unsigned ivar ) const;
 
-  //! @brief Whether variable ip takes integer values only (default: none); the parts of a box removed
-  //!        by a contraction are then the slabs of the integer values removed
-  virtual bool _integer
-    ( unsigned ip ) const { return false; }
-
   //! @brief Whether variable ip can still be split in a node (default: wider than
   //!        Options::BRANCHING_MIN_RELDIAM times its root range)
   virtual bool _splittable
@@ -687,16 +682,8 @@ SBPSLV<T,NODE,LT_NODE>::_outer_slabs
   for( unsigned i=0; i<P0.size(); i++ ){
     double const l0 = Op<T>::l( P0[i] ), u0 = Op<T>::u( P0[i] ),
                  l1 = Op<T>::l( P[i] ),  u1 = Op<T>::u( P[i] );
-    // An integer variable keeps the end values of its contracted range: the slabs stop one short
-    if( _integer( i ) ){
-      double const lS = std::ceil( l1 ) - 1., uS = std::floor( u1 ) + 1.;
-      if( lS >= l0 ){ B[i] = T( l0, lS ); cut.push_back( _outer_node( B ) ); }
-      if( uS <= u0 ){ B[i] = T( uS, u0 ); cut.push_back( _outer_node( B ) ); }
-    }
-    else{
-      if( l1 > l0 ){ B[i] = T( l0, l1 ); cut.push_back( _outer_node( B ) ); }
-      if( u1 < u0 ){ B[i] = T( u1, u0 ); cut.push_back( _outer_node( B ) ); }
-    }
+    if( l1 > l0 ){ B[i] = T( l0, l1 ); cut.push_back( _outer_node( B ) ); }
+    if( u1 < u0 ){ B[i] = T( u1, u0 ); cut.push_back( _outer_node( B ) ); }
     B[i] = P[i];
   }
 }

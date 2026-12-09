@@ -154,22 +154,6 @@ baseline = "FSBB"
 [config.FSBB-presolve2.keys]
 "PRESOLVE" = 2
 
-# Integer variables branched on: all of them; only those in a nonlinear operation (the default, TIED, also branches
-# on those that a constraint ties to a variable in a nonlinear operation)
-[config.FSBB-bchint-all]
-strategy = "FSBB"
-stage = 2
-baseline = "FSBB"
-[config.FSBB-bchint-all.keys]
-"BCHINT" = "ALL"
-
-[config.FSBB-bchint-nlin]
-strategy = "FSBB"
-stage = 2
-baseline = "FSBB"
-[config.FSBB-bchint-nlin.keys]
-"BCHINT" = "NLIN"
-
 # Branching variable from the violation of the nonlinear operations at the point of the relaxation (BCHVAR = VIOL):
 # shares by width (the default with VIOL), in equal parts; the variable of largest score only (tolerance 0); with
 # strong branching on the four best at depth 3

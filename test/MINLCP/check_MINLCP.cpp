@@ -452,53 +452,6 @@ int main( int argc, char** argv )
     MINLCP_CHECK( covered && sound, "set 5: cover at integer values" );
     MINLCP_CHECK( CP.clusters().size() == 6, "set 5: six boundary clusters" );
   }
-  // 5b. Binary variable in linear constraints only: { x^2+y^2 <= 1, x <= -0.5+3b, x >= -2.5+3b, b
-  //     binary }, the left cap of the disc with b = 0 and the right one with b = 1. Serially, on 2
-  //     threads, and with strong branching and the outer boxes kept: inner boxes at b = 0 or 1, cover,
-  //     and the boxes partition the domain, a box counting each value of b
-  for( unsigned variant=0; variant<3; variant++ )
-  {
-    mc::FFGraph DAG; mc::FFVar X[3]; for( auto& x : X ) x.set( &DAG );
-    CP_t CP; set_options( CP );
-    CP.options.SBPTHREADS = ( variant == 1? 2: 1 );
-    if( variant == 2 ){ CP.options.STGBCHDEPTH = 4; CP.options.OUTERBOXES = true; }
-    std::string const what = std::string( "set 5b" ) + ( variant == 1? ", 2 threads": variant == 2? ", strong branching, outer boxes": "" ) + ": ";
-    CP.set_dag( &DAG ); CP.add_var( X[0], -2., 2. ); CP.add_var( X[1], -2., 2. ); CP.add_var( X[2], 0., 1., 1 );
-    CP.add_ctr( mc::BASE_OPT::LE, sqr(X[0])+sqr(X[1])-1. );
-    CP.add_ctr( mc::BASE_OPT::LE, X[0]+0.5-3.*X[2] );
-    CP.add_ctr( mc::BASE_OPT::GE, X[0]+2.5-3.*X[2] );
-    CP.setup(); CP.presolve( nullptr, nullptr, nul );
-    MINLCP_CHECK( CP.solve( nul ) == CP_t::SUCCESSFUL, what << "solve" );
-    bool fixed = !CP.inner_boxes().empty();
-    for( auto const& B : CP.inner_boxes() ){
-      double const b = mc::Op<I>::l(B[2]);
-      if( mc::Op<I>::diam(B[2]) != 0. || ( b != 0. && b != 1. )
-       || ( b == 0. && mc::Op<I>::u(B[0]) > -0.5 + 1e-9 ) || ( b == 1. && mc::Op<I>::l(B[0]) < 0.5 - 1e-9 ) ) fixed = false;
-    }
-    MINLCP_CHECK( fixed, what << "inner boxes at b = 0 on the left cap, b = 1 on the right one" );
-    auto in5b  = []( std::vector<double> const& x ){ return x[0]*x[0]+x[1]*x[1] <= 1.-1e-4 && x[0] <= -0.5+3.*x[2]-1e-4 && x[0] >= -2.5+3.*x[2]+1e-4; };
-    auto out5b = []( std::vector<double> const& x ){ return x[0]*x[0]+x[1]*x[1] <= 1.+1e-9 && x[0] <= -0.5+3.*x[2]+1e-9 && x[0] >= -2.5+3.*x[2]-1e-9; };
-    cover( CP, {-2.,-2.,0.}, {2.,2.,1.}, in5b, out5b, covered, sound, 3, nullptr, {2} );
-    MINLCP_CHECK( covered && sound, what << "cover at b = 0 and 1" );
-    if( variant == 2 ){
-      // no feasible point in an outer box: the slabs that a contraction removes stop one short of the
-      // values of b left
-      std::mt19937 gen( 3 ); unsigned nin = 0;
-      for( unsigned k=0; k<20000; k++ ){
-        std::vector<double> x = { std::uniform_real_distribution<double>( -2., 2. )( gen ), std::uniform_real_distribution<double>( -2., 2. )( gen ),
-                                  (double)std::uniform_int_distribution<int>( 0, 1 )( gen ) };
-        if( !in5b( x ) ) continue;
-        for( auto const& B : CP.outer_boxes() ) if( inside( B, x, 3 ) ){ nin++; break; }
-      }
-      MINLCP_CHECK( !nin, what << "no feasible sample in an outer box (" << nin << ")" );
-      double atot = 0.;
-      auto add = [&]( std::vector< std::vector<I> > const& boxes ){
-        for( auto const& B : boxes ) atot += mc::Op<I>::diam(B[0]) * mc::Op<I>::diam(B[1]) * ( mc::Op<I>::diam(B[2]) + 1. ); };
-      add( CP.inner_boxes() ); add( CP.open_boxes() ); add( CP.unresolved_boxes() ); add( CP.outer_boxes() );
-      MINLCP_CHECK( std::fabs( atot - 32. ) < 1e-9, what << "boxes partition the domain (area " << atot << " of 2 x 16)" );
-    }
-  }
-
   // outer boxes with an integer variable: the presolve leaves x in {-1,0,1}, and the parts it removes
   // are the slices x = -2 and x = 2, without the end values kept; 5 values of x times the range of y
   {

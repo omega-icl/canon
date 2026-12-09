@@ -280,36 +280,6 @@ check( M.inner_volume <= tot <= M.inner_volume + M.open_volume + 1e-9 and M.inne
 covered, sound = cover( M, [-2,-2], [2,2], lambda x: x[0]**2+x[1]**2 <= 2.25-1e-4, lambda x: x[0]**2+x[1]**2 <= 2.25+1e-9, 2, intvar=(0,) )
 check( covered and sound and len( M.clusters() ) == 6, "cover at integer values, six boundary clusters" )
 
-# 5b. Binary variable in linear constraints only: the left cap of the disc with b = 0, the right one with b = 1
-
-print( "\nSet 5b: binary variable in linear constraints" )
-in5b  = lambda x: x[0]**2+x[1]**2 <= 1-1e-4 and x[0] <= -0.5+3*x[2]-1e-4 and x[0] >= -2.5+3*x[2]+1e-4
-out5b = lambda x: x[0]**2+x[1]**2 <= 1+1e-9 and x[0] <= -0.5+3*x[2]+1e-9 and x[0] >= -2.5+3*x[2]-1e-9
-for name, thr, stg in ( ( "serial", 1, 0 ), ( "2 threads", 2, 0 ), ( "strong branching, outer boxes", 1, 4 ) ):
-  M = MINLCP(); setopt( M ); M.options.SBPTHREADS = thr; M.options.STGBCHDEPTH = stg; M.options.OUTERBOXES = ( stg > 0 )
-  DAG = pymc.FFGraph()
-  x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" ); b = pymc.FFVar( DAG, "b" )
-  M.set_dag( DAG ); M.add_decision( [x,y], -2., 2., 0 ); M.add_decision( [b], 0., 1., 1 )
-  M.add_constraint( M.LE, pymc.sqr(x) + pymc.sqr(y) - 1 )
-  M.add_constraint( M.LE, x + 0.5 - 3*b )
-  M.add_constraint( M.GE, x + 2.5 - 3*b )
-  M.setup(); M.presolve()
-  ok = M.solve() == MINLCP.SUCCESSFUL
-  fixed = len( M.inner_boxes ) > 0 and all( B[2].l == B[2].u and ( ( B[2].l == 0 and B[0].u <= -0.5+1e-9 ) or ( B[2].l == 1 and B[0].l >= 0.5-1e-9 ) )
-                                            for B in M.inner_boxes )
-  covered, sound = cover( M, [-2,-2,0], [2,2,1], in5b, out5b, 3, intvar=(2,) )
-  part = True
-  if stg:
-    area = sum( ( B[0].u-B[0].l )*( B[1].u-B[1].l )*( B[2].u-B[2].l+1 )
-                for boxes in ( M.inner_boxes, M.open_boxes, M.unresolved_boxes, M.outer_boxes ) for B in boxes )
-    part = abs( area - 32 ) < 1e-9
-    rng = random.Random( 3 )
-    for k in range( 4000 ):
-      p = [ rng.uniform( -2, 2 ), rng.uniform( -2, 2 ), float( rng.randint( 0, 1 ) ) ]
-      if in5b( p ) and any( inside( B, p, 3 ) for B in M.outer_boxes ): part = False; break
-  check( ok and fixed and covered and sound and part, name + ": inner boxes at b = 0 on the left cap and b = 1 on the right one, cover"
-         + ( ", boxes partition the domain, no feasible sample in an outer box" if stg else "" ) )
-
 # 6. Reduced space: { z = x y, x^2+y^2 <= 1, z >= 0.2 }
 
 print( "\nSet 6: reduced space" )

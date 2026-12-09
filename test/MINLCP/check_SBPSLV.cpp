@@ -141,7 +141,6 @@ protected:
     if( integer_x && !ip ) return mc::Op<I>::diam(node->P(0)) >= 1.;
     return mc::SBPSLV<I>::_splittable( node, ip );
   }
-  bool _integer( unsigned ip ) const override { return integer_x && !ip; }
 };
 
 int main()
@@ -322,23 +321,6 @@ int main()
       for( auto* nd : *set ) len += mc::Op<I>::diam( nd->P(1) );
     SBPSLV_CHECK( S.termination() == BALL::CONVERGED && len >= 2. && len < 2.1, "strong branching, integer x: converged, cover (" << len << ")" );
     SBPSLV_CHECK( !S.badsplit, "strong branching, integer x: no branching on a variable with a single value" );
-  }
-
-  // Integer variable and outer nodes kept: the slabs removed by a contraction stop one short of the
-  // integer values left, so that the nodes partition the domain, a node counting the integer values
-  // of x in its range;
-  // with and without strong branching
-  for( unsigned strong : { 0u, 3u } ){
-    BALL S; S.options.DISPLAY_LEVEL = 0; S.options.STOPPING_TOLERANCE = 1e-2; S.integer_x = true; S.contract = true;
-    S.options.STORE_OUTER = true; S.options.STRONG_BRANCHING_MAXDEPTH = strong;
-    S.variables( 2, P );
-    S.solve( nul );
-    double atot = 0.;
-    for( auto const* set : { &S.inner_nodes(), &S.open_nodes(), &S.unresolved_nodes(), &S.outer_nodes() } )
-      for( auto const* nd : *set )
-        atot += std::max( 0., std::floor( mc::Op<I>::u( nd->P(0) ) ) - std::ceil( mc::Op<I>::l( nd->P(0) ) ) + 1. ) * mc::Op<I>::diam( nd->P(1) );
-    SBPSLV_CHECK( std::fabs( atot - 20. ) < 1e-9, "integer x, outer nodes kept, strong branching depth " << strong
-                  << ": nodes partition the domain (area " << atot << " of 5 x 4)" );
   }
 
   // Strong branching interrupted where it does not discriminate: the nodes are not flagged converged
