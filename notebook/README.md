@@ -20,6 +20,7 @@ The tutorials introduce one class each:
 | `MINLGO_tutorial` | a nonconvex program solved to global optimality with `MINLGO`: search strategies, options, mixed-integer models, a model read from a file |
 | `MINLGO_elimination_tutorial` | variables eliminated through the equality constraints of a model with `MINLPREF` (safe eliminations, variables to keep), and the global search of `MINLGO` in the reduced space (strategy `RSBB`) |
 | `MINLCP_tutorial` | all the solutions of a system of nonlinear equations, and the enclosure of a set defined by inequalities, with `MINLCP` |
+| `MINLCP_integer_tutorial` | sets with integer and continuous variables enclosed with `MINLCP`: the design space of a number of parallel units (an integer variable in a nonlinear constraint), and the operating windows of two modes selected by a binary variable in big-M constraints |
 | `Reader_tutorial` | `ModelReader` on its own: a model read from an AMPL `.nl` or `.mod` file, its objective and constraints evaluated, bounded and differentiated on the DAG |
 
 The applications combine several classes:
@@ -46,9 +47,11 @@ Gurobi or CPLEX). The first two need pymcpp 5.2.0 or later; `NeuralNet_optimizat
 `ackley2d_*.pt`, and these files are in `test/MINLGO`. `Roots_identification` needs modules built with a verified
 interval library (Boost, PROFIL or FILIB++).
 
-`MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial` and `MINLCP_tutorial` need a MIP solver in
-`canon` too; `MINLCP_tutorial` needs modules built with a verified interval library, and the strategy `NCVX` of
-`MINLGO` needs Gurobi.
+`MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial`, `MINLCP_tutorial` and
+`MINLCP_integer_tutorial` need a MIP solver in `canon` too; the last two need modules built with a verified interval
+library, and the strategy `NCVX` of `MINLGO` needs Gurobi. `MINLCP_integer_tutorial` needs the outer boxes of
+`MINLCP` with integer variables as corrected on 9 December 2026, for the volumes of the inner, open and outer boxes
+to add up to that of the declared box.
 
 `MINLPSLV_tutorial` needs a MIP solver for the outer approximation, and the GAMS reader for its last cell.
 `Reader_tutorial` needs the reader of `.nl` files (AMPL MP), and the AMPL executable for a `.mod` file.
