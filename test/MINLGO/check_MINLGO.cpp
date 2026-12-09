@@ -8,8 +8,7 @@
 //    side of the global optimum f*, gap within the convergence tolerances
 //  - NCVX (which needs GUROBI) refused with another MIP solver; calls out of order refused
 //  - a model that holds an FFDAGEXT operation, as it was given or after the elimination of
-//    variables (REDUCE): solved by FSBB; a valid bound and a warning from PWREF, whose gap may
-//    stay open
+//    variables (REDUCE): solved by FSBB; a valid bound from PWREF, whose gap may stay open
 //  - statistics and time limit of one solve, not of the earlier solves of the same object
 //  - infeasible models, a model with parameters, a maximization, a mixed-integer model, and
 //    the branch-and-bound strategies on several threads
@@ -412,13 +411,13 @@ int main( int argc, char** argv )
     }
 
     // A model that holds an FFDAGEXT operation, with a strategy that does not branch: the relaxation
-    // of the operation is valid, but depends on the ranges of its operands only, which neither
-    // breakpoints nor the MIP solver refine. PWREF then returns the incumbent and a valid bound,
-    // with the gap closed (SUCCESSFUL) or not (INTERRUPTED), and a warning is displayed -- whether
-    // the operation comes from the elimination of variables in presolve (REDUCE) or from the model.
-    // With AUX among its relaxation methods, the expression tree of the operation is expanded in
-    // the relaxation: the MIP solver of NCVX is given its terms, and there is no warning; the
-    // breakpoints of PWREF do not reach them, and the warning stays
+    // of the operation is valid, but is made from the ranges of its operands, which the breakpoints
+    // of PWREF do not refine. PWREF then returns the incumbent and a valid bound, with the gap
+    // closed (SUCCESSFUL) or not (INTERRUPTED) -- whether the operation comes from the elimination
+    // of variables in presolve (REDUCE) or from the model -- and displays no warning: the bound of
+    // a model with external operations may stall, as documented. With AUX among its relaxation
+    // methods, the expression tree of the operation is expanded in the relaxation, and the MIP
+    // solver of NCVX is given its terms
     auto const valid = []( GO& M, int const stat, double const fstar ){
       // for a minimization: incumbent and bound on either side of the optimum, SUCCESSFUL only with the gap closed
       double const finc = M.get_incumbent_value(), fbnd = M.get_best_bound(), tol = 1e-5 * ( 1. + std::fabs( fstar ) ),
@@ -426,29 +425,27 @@ int main( int argc, char** argv )
       return ( stat == GO::SUCCESSFUL || stat == GO::INTERRUPTED ) && finc >= fstar - 10.*tol && fbnd <= fstar + tol
           && ( stat != GO::SUCCESSFUL || finc - fbnd <= gap );
     };
-    auto const warned = []( std::ostringstream const& os, bool const elim ){
-      return os.str().find( "# WARNING: FFDAGEXT OPERATION IN THE MODEL" ) != std::string::npos
-          && ( os.str().find( "AFTER THE ELIMINATION OF VARIABLES (REDUCE)" ) != std::string::npos ) == elim;
-    };
+    auto const quiet = []( std::ostringstream const& os ){ return os.str().find( "WARNING" ) == std::string::npos; };
     if( only < 0 || only == OPT::PWREF ){
       mc::FFGraph DAG; GO M; std::ostringstream os;
       haverly2.build( M, DAG ); setopt( M, OPT::PWREF ); M.options.REDUCE = 2; M.options.DISPLEVEL = 1;
+      M.options.MINLPBND.DISPLEVEL = 1; // the elimination displays the variables that remain
       M.setup();
       int stat = M.presolve( nullptr, nullptr, nullptr, os );
-      bool const pre = ( stat == GO::SUCCESSFUL );
+      bool const pre = ( stat == GO::SUCCESSFUL ), elim = ( os.str().find( "# INDEPENDENT VARIABLES:" ) != std::string::npos );
       if( pre ) stat = M.optimize( os );
-      MINLGO_CHECK( pre && valid( M, stat, haverly2.fstar ) && warned( os, true ),
-             "HAVERLY2, PWREF with REDUCE = 2: variables eliminated in presolve, warning displayed, status " << stat
+      MINLGO_CHECK( pre && elim && valid( M, stat, haverly2.fstar ) && quiet( os ),
+             "HAVERLY2, PWREF with REDUCE = 2: variables eliminated in presolve, no warning, status " << stat
              << ", incumbent " << M.get_incumbent_value() << ", valid bound " << M.get_best_bound() );
-      // nothing to eliminate: REDUCE is of no consequence, and there is no warning
+      // nothing to eliminate: REDUCE is of no consequence
       mc::FFGraph DAG0; GO M0; std::ostringstream os0;
       probs[0].build( M0, DAG0 ); setopt( M0, OPT::PWREF ); M0.options.REDUCE = 2; M0.options.DISPLEVEL = 1;
       M0.setup();
       stat = M0.presolve( nullptr, nullptr, nullptr, os0 );
       if( stat == GO::SUCCESSFUL ) stat = M0.optimize( os0 );
-      MINLGO_CHECK( stat == GO::SUCCESSFUL && valid( M0, stat, probs[0].fstar ) && os0.str().find( "WARNING" ) == std::string::npos,
+      MINLGO_CHECK( stat == GO::SUCCESSFUL && valid( M0, stat, probs[0].fstar ) && quiet( os0 ),
              "HS071, PWREF with REDUCE = 2, no variable to eliminate: status " << stat << ", incumbent " << M0.get_incumbent_value()
-             << ", bound " << M0.get_best_bound() << ", no warning" );
+             << ", bound " << M0.get_best_bound() );
     }
     // min (x-2)^2 + (y-1)^2 + 0.3 x y s.t. x y <= 2, with the two functions in one FFDAGEXT operation
     {
@@ -471,12 +468,11 @@ int main( int argc, char** argv )
         int stat = M.presolve( nullptr, nullptr, nullptr, os );
         bool const pre = ( stat == GO::SUCCESSFUL );
         if( pre ) stat = M.optimize( os );
-        bool const pwr = ( strategy == OPT::PWREF );
-        MINLGO_CHECK( pre && valid( M, stat, fopt ) && ( pwr? warned( os, false ): stat == GO::SUCCESSFUL && os.str().find( "WARNING" ) == std::string::npos ),
-               "model given with an FFDAGEXT operation, " << OPT::name( strategy ) << ( pwr? ": warning displayed, status ": ": status " ) << stat
+        MINLGO_CHECK( pre && valid( M, stat, fopt ) && quiet( os ) && ( strategy == OPT::PWREF || stat == GO::SUCCESSFUL ),
+               "model given with an FFDAGEXT operation, " << OPT::name( strategy ) << ": no warning, status " << stat
                << ", incumbent " << M.get_incumbent_value() << ", valid bound " << M.get_best_bound() << " for the optimum " << fopt );
       }
-      // the same with AUX, then NCVX (GUROBI) without and with AUX
+      // the same with AUX, then NCVX (GUROBI) without and with AUX: the latter closes the gap
       for( auto const& [strategy,aux] : { std::make_pair( (int)OPT::PWREF, true ), std::make_pair( (int)OPT::NCVX, false ), std::make_pair( (int)OPT::NCVX, true ) } ){
         if( ( only >= 0 && only != strategy ) || ( strategy == OPT::NCVX && solver != MIP::GUROBI ) ) continue;
         mc::FFGraph DAG; GO M; std::ostringstream os;
@@ -484,10 +480,9 @@ int main( int argc, char** argv )
         int stat = M.presolve( nullptr, nullptr, nullptr, os );
         bool const pre = ( stat == GO::SUCCESSFUL );
         if( pre ) stat = M.optimize( os );
-        bool const warn = !( strategy == OPT::NCVX && aux );
-        MINLGO_CHECK( pre && valid( M, stat, fopt ) && ( warn? warned( os, false ): stat == GO::SUCCESSFUL && os.str().find( "WARNING" ) == std::string::npos ),
+        MINLGO_CHECK( pre && valid( M, stat, fopt ) && quiet( os ) && ( !( strategy == OPT::NCVX && aux ) || stat == GO::SUCCESSFUL ),
                "model given with an FFDAGEXT operation relaxed " << ( aux? "with": "without" ) << " AUX, " << OPT::name( strategy )
-               << ( warn? ": warning displayed, status ": ": no warning, status " ) << stat
+               << ": no warning, status " << stat
                << ", incumbent " << M.get_incumbent_value() << ", valid bound " << M.get_best_bound() << " for the optimum " << fopt );
       }
     }

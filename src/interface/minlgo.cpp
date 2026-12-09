@@ -126,7 +126,7 @@ pyMINLGOOptions
  .def_readwrite( "GAMSEXPORT",   &MINLGO::Options::GAMSEXPORT,   "GAMS file (.gms) where the model is exported after preprocessing, see MINLGO.export [Default: none]" )
  .def_readwrite( "PRESOLVE",     &MINLGO::Options::PRESOLVE,     "Level of preprocessing - 0: bound propagation only; 1: local search and bound tightening; 2: also a relaxation and a second local search [Default: 1]" )
  .def_readwrite( "REFORM",       &MINLGO::Options::REFORM,       "Level of reformulation - 0: none; 1: lifting of polynomial subexpressions preserving factorization; 2: same as 1 plus quadratization; 3: same as 1 without preserving factorization; 4: same as 3 plus quadratization [Default: 2 for NCVX and PWREF, 0 for FSBB and RSBB]" )
- .def_readwrite( "REDUCE",       &MINLGO::Options::REDUCE,       "Level of search-space reduction - 0: none; 1 or 2: bound propagation and elimination of variables through invertible equality constraints. The reduced model is held in an FFDAGEXT operation, whose relaxation depends on the variable ranges only: branching narrows it (FSBB, RSBB), but NCVX and PWREF do not refine it, and their gap may not close (optimize displays a warning) [Default: 2 for RSBB, 0 otherwise]" )
+ .def_readwrite( "REDUCE",       &MINLGO::Options::REDUCE,       "Level of search-space reduction - 0: none; 1 or 2: bound propagation and elimination of variables through invertible equality constraints. The reduced model is held in an FFDAGEXT operation, whose relaxation depends on the variable ranges only: branching narrows it (FSBB, RSBB), but NCVX and PWREF do not refine it: their bound may stall, and the gap not close [Default: 2 for RSBB, 0 otherwise]" )
  .def_readwrite( "REDCUTS",      &MINLGO::Options::REDCUTS,      "Reduction constraints - 0: none; k > 0: search and append the reduction constraints of order k; k < 0: of order |k|, with divisions (sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search) [Default: 0]" )
  .def_readwrite( "CORRINC",      &MINLGO::Options::CORRINC,      "Correct the incumbent for feasibility using multipliers [Default: True]" )
  .def_readwrite( "INIINC",       &MINLGO::Options::INIINC,       "Initialize relaxed problem at incumbent point [Default: True]" )
@@ -135,7 +135,7 @@ pyMINLGOOptions
  .def_readwrite( "FEASTOL",      &MINLGO::Options::FEASTOL,      "Feasibility tolerance [Default: 1e-5]" )
  .def_readwrite( "CVATOL",       &MINLGO::Options::CVATOL,       "Convergence absolute tolerance [Default: 1e-5]" )
  .def_readwrite( "CVRTOL",       &MINLGO::Options::CVRTOL,       "Convergence relative tolerance [Default: 1e-3]" )
- .def_readwrite( "MAXITER",      &MINLGO::Options::MAXITER,      "Maximal number of relaxations (NCVX, PWREF) or nodes (FSBB, RSBB), 0 for no limit -- taken as 1 with NCVX, whose search is its single relaxation [Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB]" )
+ .def_readwrite( "MAXITER",      &MINLGO::Options::MAXITER,      "Maximal number of relaxations (NCVX, PWREF) or nodes (FSBB, RSBB), 0 for no limit -- taken as 1 with NCVX, whose search is its single relaxation; with PWREF and no limit, a search whose bound stalls runs until the time limit [Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB]" )
  .def_readwrite( "TIMELIMIT",    &MINLGO::Options::TIMELIMIT,    "Maximum run time of a solve (seconds), counted from stats.walltime_all: setup (and read before it), presolve and optimize [Default: 7200]" )
  .def_readwrite( "DISPLEVEL",    &MINLGO::Options::DISPLEVEL,    "Overall display level [Default: 1]" )
  .def_readwrite( "PRETIMELIMIT", &MINLGO::Options::PRETIMELIMIT, "Maximum run time for preprocessing (seconds) [Default: 7200]" )
@@ -200,7 +200,7 @@ pyMINLGO
  .def(
    "optimize",
    []( MINLGO& self ){ return (MINLGO::STATUS)self.optimize(); },
-   "search for a global optimum after presolve, with the strategy options.STRATEGY. Returns the status (MINLGO.STATUS). Raises RuntimeError before presolve, and for strategy NCVX with a MIP solver other than GUROBI in options.MINLPBND.MIPSLV.SOLVER. External operations in the model (FFDAGEXT, FFANN, FFKAN, ...) are relaxed by the methods in their options: all but AUX depend on the variable ranges only, which NCVX and PWREF do not refine, so that these strategies may return with a valid bound and a gap that is not closed (status INTERRUPTED); a warning is displayed for a model that holds an FFDAGEXT operation, as it was given or after the elimination of variables in presolve (options.REDUCE)"
+   "search for a global optimum after presolve, with the strategy options.STRATEGY. Returns the status (MINLGO.STATUS). Raises RuntimeError before presolve, and for strategy NCVX with a MIP solver other than GUROBI in options.MINLPBND.MIPSLV.SOLVER. External operations in the model (FFDAGEXT, FFANN, FFKAN, ...) are relaxed by the methods in their options: all but AUX depend on the variable ranges only, which NCVX and PWREF do not refine, so that the bound of these strategies may stall: they then return with a valid bound and a gap that is not closed (status INTERRUPTED), PWREF after MAXITER relaxations or, with MAXITER = 0, at the time limit. Nothing is displayed about it. This holds for an FFDAGEXT operation given with the model or made by the elimination of variables in presolve (options.REDUCE)"
  )
  .def(
    "export",

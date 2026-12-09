@@ -146,7 +146,7 @@ An external operation in the model -- mc::FFDAGEXT, mc::FFANN, mc::FFKAN and the
 - every method but AUX (interval bounds, McCormick relaxations, spectral bounds, Chebyshev models, superposition models) depends on the ranges of the operands only. Such a relaxation narrows as the variable bounds tighten -- by branching with FSBB and RSBB -- but neither the breakpoints of PWREF nor the MIP solver of NCVX refine it;
 - AUX expands the expression tree of the operation in the relaxation, with the options of the latter. It is exact where the tree is piecewise linear and its terms are retained for the MIP solver, e.g. a network of ReLUs with <tt>MAXF</tt> in <tt>MINLPBND.POLIMG.ALLOW_DISJ</tt>: NCVX then solves the model as a single MIP, as it does with the quadratic and nonlinear terms that it retains. The breakpoints of PWREF do not reach the terms of the tree, whose relaxation is made anew from the ranges of the operands: PWREF only narrows it by tightening the variable bounds.
 
-With NCVX and PWREF, the search may therefore end with the incumbent, a valid bound, and a gap that is not closed (status INTERRUPTED): NCVX solves a single relaxation, and PWREF can then only narrow the gap by tightening the variable bounds between its refinements. This holds in particular after the elimination of variables in presolve (mc::MINLGO::Options::REDUCE), which holds the functions of the reduced model in one mc::FFDAGEXT operation, relaxed as set in <tt>MINLPBND.OPELIM</tt> (McCormick relaxations by default): mc::MINLGO::optimize displays a warning when it starts PWREF on a model that holds an mc::FFDAGEXT operation, or NCVX on a model that holds one without AUX among its relaxation methods.
+<b>The bound may therefore stall with NCVX and PWREF</b>: the search ends with the incumbent, a valid bound, and a gap that is not closed (status INTERRUPTED). NCVX solves a single relaxation, and PWREF can then only narrow the gap by tightening the variable bounds between its refinements; where that no longer improves the bound, it solves the same relaxation again until mc::MINLGO::Options::MAXITER relaxations -- until mc::MINLGO::Options::TIMELIMIT with <tt>MAXITER = 0</tt>, which is no limit. Nothing is displayed about it: an external operation is opaque to the solver, which cannot tell whether a strategy refines its relaxation. This holds in particular after the elimination of variables in presolve (mc::MINLGO::Options::REDUCE), which holds the functions of the reduced model in one mc::FFDAGEXT operation, relaxed as set in <tt>MINLPBND.OPELIM</tt> (McCormick relaxations by default). For a model with external operations, FSBB and RSBB are the strategies whose gap closes with every relaxation method, and NCVX with AUX where the MIP solver takes the terms of the expression tree.
 
 \section sec_MINLGO_sbb How do FSBB and RSBB proceed?
 
@@ -292,7 +292,7 @@ public:
     int         PRESOLVE;
     //! @brief Level of reformulation
     int         REFORM;
-    //! @brief Level of search-space reduction. 0: none; 1 or 2: bound propagation followed by the elimination of variables through invertible equality constraints. The reduced model is held in an mc::FFDAGEXT operation, whose relaxation branching narrows (FSBB, RSBB) but NCVX and PWREF do not refine: with these, the gap may not close
+    //! @brief Level of search-space reduction. 0: none; 1 or 2: bound propagation followed by the elimination of variables through invertible equality constraints. The reduced model is held in an mc::FFDAGEXT operation, whose relaxation branching narrows (FSBB, RSBB) but NCVX and PWREF do not refine: with these, the bound may stall and the gap not close (see \ref sec_MINLGO_extern)
     int         REDUCE;
     //! @brief Reduction constraints. 0: none; k > 0: search and append the reduction constraints of order k (products of the polynomial equality constraints by monomials of degree up to k, see mc::SRed); k < 0: of order |k|, with divisions by monomials too. Sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search, also when set in the code
     int         REDCUTS;
@@ -310,7 +310,7 @@ public:
     double      CVATOL;
     //! @brief Convergence relative tolerance
     double      CVRTOL;
-    //! @brief Maximum number of relaxations solved with the strategies NCVX and PWREF, or of nodes with FSBB and RSBB. 0: no limit -- with NCVX, whose search is its single relaxation, 0 is taken as 1. Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB
+    //! @brief Maximum number of relaxations solved with the strategies NCVX and PWREF, or of nodes with FSBB and RSBB. 0: no limit -- with NCVX, whose search is its single relaxation, 0 is taken as 1. With PWREF and no limit, a search whose bound stalls runs until TIMELIMIT (see \ref sec_MINLGO_extern). Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB
     unsigned    MAXITER;
     //! @brief Maximum run time of a solve (seconds): reading and setup, then presolve and search
     double      TIMELIMIT;
@@ -1396,18 +1396,8 @@ MINLGO<T>::optimize
   switch( options.STRATEGY ){
     case Options::NCVX:
     case Options::PWREF:
-      // The relaxation of an mc::FFDAGEXT operation is valid, but is made from the ranges of its
-      // operands: the breakpoints of PWREF do not refine it, and the gap may stay open. With NCVX,
-      // this holds unless AUX is among the relaxation methods of the operation: its expression
-      // tree is then expanded in the relaxation, with its quadratic, nonlinear and disjunctive
-      // terms retained for the MIP solver. The model holds such an operation after the
-      // elimination of variables in presolve (options.REDUCE), or as it was given
-      if( bool const ncvx = ( options.STRATEGY == Options::NCVX );
-          options.DISPLEVEL && _MINLPBND.contains_dagext( ncvx ) )
-        os << "# WARNING: FFDAGEXT OPERATION IN THE MODEL"
-           << ( _MINLPBND.eliminated_variables().empty()? "": " AFTER THE ELIMINATION OF VARIABLES (REDUCE)" )
-           << " -- " << ( ncvx? "RELAXED WITHOUT AUX, ": "" )
-           << Options::name( options.STRATEGY ) << " DOES NOT REFINE ITS RELAXATION, THE GAP MAY NOT CLOSE" << std::endl;
+      // No refinement of the relaxation of an external operation is assumed: the bound may stall
+      // with these strategies (see the documentation), and nothing is displayed about it
       flag = _optimize_pwr( os );
       break;
 

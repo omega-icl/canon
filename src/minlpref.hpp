@@ -575,16 +575,13 @@ public:
     const
     { return _pbclass; }
 
-  //! @brief Whether the functions of the reformulated model hold an mc::FFDAGEXT operation: in the model as it was given, or after eliminate_invertible_constraints, which holds the functions of the reduced model in one. With <a>rangeonly</a>, only the operations whose relaxation methods (mc::FFEXTERN_OPTIONS::RELAX) do not include AUX: the relaxation of such an operation depends on the ranges of its operands only, whereas AUX expands the expression tree of the operation in the relaxation, with the terms that the MIP solver is given retained. Breakpoints refine neither
+  //! @brief Whether the functions of the reformulated model hold an mc::FFDAGEXT operation: in the model as it was given, or after eliminate_invertible_constraints, which holds the functions of the reduced model in one. The relaxation of such an operation depends on the ranges of its operands only: breakpoints do not refine it
   bool contains_dagext
-    ( bool const rangeonly=false )
+    ()
     const
     { if( !_issetup ) throw Exceptions( Exceptions::SETUP );
-      for( auto const& Op : _dag->subgraph( _Fvar ).l_op ){
-        if( Op->type != FFOp::EXTERN ) continue;
-        auto const* pOp = dynamic_cast<t_dagext const*>( Op );
-        if( pOp && ( !rangeonly || !pOp->options.RELAX.count( t_dagext::Options::AUX ) ) ) return true;
-      }
+      for( auto const& Op : _dag->subgraph( _Fvar ).l_op )
+        if( Op->type == FFOp::EXTERN && dynamic_cast<t_dagext const*>( Op ) ) return true;
       return false; }
 
   //! @brief Get pointer to DAG

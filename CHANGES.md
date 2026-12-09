@@ -172,11 +172,11 @@ gaps.
   is for the nodes of `FSBB` and `RSBB`, and is taken as 1 with `NCVX`, whose search is its single relaxation.  With
   either, 0 ended the search before any relaxation was solved: no bound, and with `NCVX` the MIP solver was never
   called.  A search with `PWREF` and no limit ends converged, at the time limit, or when no interval is left to divide.
-* **Warning for an `mc::FFDAGEXT` operation in the model**: no longer displayed with `NCVX` when AUX is among the
-  relaxation methods of the operation -- its expression tree is expanded in the relaxation, and the MIP solver is
-  given its quadratic, nonlinear and disjunctive terms.  It stays with `PWREF`, whose breakpoints do not reach the
-  tree: the relaxation is then narrowed by the tightening of the variable bounds only.
-  `MINLPREF::contains_dagext( true )` (`contains_dagext_rangeonly` in Python) tells an operation relaxed without AUX.
+* **No warning for an `mc::FFDAGEXT` operation in the model**: `MINLGO::optimize` displayed one when it started
+  `NCVX` or `PWREF` on such a model, whose relaxation these strategies may not refine.  The other external operations
+  (`FFANN`, `FFKAN`, ...) are as opaque to the solver and had none: the risk is documented instead (`minlgo.hpp`,
+  "What about external operations in the model?") -- the bound of `NCVX` and `PWREF` may stall, the search then ends
+  with a valid bound and an open gap, and `PWREF` with `MAXITER = 0` only at the time limit.
 
 ### Model readers
 
