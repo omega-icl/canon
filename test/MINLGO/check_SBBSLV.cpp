@@ -476,6 +476,67 @@ int main()
     else              { SBBSLV_CHECK( optimum( S, st ) && n1 > 0, name << ": incumbent and bound (" << st << ", " << S.get_incumbent_copy().first << ")" ); }
   }
 
+  // 19. Reliability branching on a linear function 3 x0 + x1: the pseudocosts are the unit gains of
+  //     the children, 0 on the left and the coefficient on the right; with reliability 1, only the
+  //     children of the root are bounded by strong branching, every other child observed once relaxed
+  auto const set_lin = []( PROBE& S, std::vector<double> const& c ){
+    S.fI = [=]( std::vector<I> const& x ){ I F( 0. ); for( unsigned i=0; i<c.size(); i++ ) F += c[i]*x[i]; return F; };
+    S.fd = [=]( std::vector<double> const& x ){ double F = 0.; for( unsigned i=0; i<c.size(); i++ ) F += c[i]*x[i]; return F; };
+    S.options.DISPLAY_LEVEL = 0; S.options.STOPPING_ABSTOL = 1e-3; S.options.STOPPING_RELTOL = 1e-3; };
+  {
+    PROBE S; set_lin( S, { 3., 1. } );
+    S.options.PSEUDOCOST_RELIABILITY = 1; S.options.STRONG_BRANCHING_MAXDEPTH = 100;
+    I L2[2] = { I(0.,1.), I(0.,2.) };
+    auto const st = S.solve( mc::BASE_OPT::MIN, 2, L2, nullptr, nullptr, nullptr, std::set<unsigned>(), nul );
+    unsigned nprobe = 0, nprobe1 = 0, nrel2 = 0, n1 = 0;
+    for( auto const& c : S.calls ){
+      if( c.probe ){ ++nprobe; if( c.depth == 1 ) ++nprobe1; }
+      else if( c.depth >= 2 ) ++nrel2;
+      if( !c.probe && c.depth && c.bvar == 1 ) ++n1;
+    }
+    unsigned cnt[2][2], nobs = 0;
+    double pc[2][2];
+    for( unsigned i=0; i<2; i++ ) for( unsigned side=0; side<2; side++ ){ pc[i][side] = S.pseudocost( i, side, &cnt[i][side] ); nobs += cnt[i][side]; }
+    SBBSLV_CHECK( st == SBB::NORMAL && std::fabs( S.get_incumbent_copy().first ) < 2e-3 && S.get_best_bound() <= 1e-9, "reliability branching, linear: incumbent and bound (" << S.get_incumbent_copy().first << ", " << S.get_best_bound() << ")" );
+    SBBSLV_CHECK( nprobe == 4 && nprobe1 == 4 && S.stats.node_probe == 4, "reliability branching, reliability 1: the children of the root only bounded by strong branching (" << nprobe << ", " << nprobe1 << ")" );
+    SBBSLV_CHECK( std::fabs( pc[0][0] ) < 1e-12 && std::fabs( pc[1][0] ) < 1e-12 && std::fabs( pc[0][1] - 3. ) < 1e-9 && std::fabs( pc[1][1] - 2. ) < 1e-9,
+                  "reliability branching, linear: pseudocosts 0 on the left, the coefficient times the root width on the right (" << pc[0][0] << ", " << pc[0][1] << ", " << pc[1][0] << ", " << pc[1][1] << ")" );
+    SBBSLV_CHECK( nobs == S.stats.pscost_obs && nobs == nprobe + nrel2 && cnt[0][0] > 1 && cnt[1][0] >= 1 && n1 > 0,
+                  "reliability branching, linear: one observation per child bounded or relaxed, not counted twice (" << nobs << ", " << S.stats.pscost_obs << ", " << nprobe << " + " << nrel2 << ")" );
+  }
+
+  // 20. Reliability branching, lookahead: candidates of decreasing coefficients, predicted alike at the
+  //     root, are bounded in turn until one does not improve the best score; candidate limit
+  for( unsigned variant=0; variant<3; variant++ )
+  {
+    PROBE S; set_lin( S, variant? std::vector<double>{ 1., 2., 3., 4. }: std::vector<double>{ 4., 3., 2., 1. } );
+    S.options.PSEUDOCOST_RELIABILITY = 1000; S.options.MAX_NODES = 1;
+    S.options.STRONG_BRANCHING_LOOKAHEAD = 1;
+    if( variant == 2 ) S.options.STRONG_BRANCHING_MAXSIZE = 2;
+    I L4[4] = { I(0.,1.), I(0.,1.), I(0.,1.), I(0.,1.) };
+    S.solve( mc::BASE_OPT::MIN, 4, L4, nullptr, nullptr, nullptr, std::set<unsigned>(), nul );
+    unsigned const nexp = ( variant == 1? 8: 4 );
+    SBBSLV_CHECK( S.stats.node_probe == nexp, "reliability branching, " << ( variant == 0? "lookahead 1, decreasing gains": variant == 1? "lookahead 1, increasing gains": "candidate limit 2" )
+                  << ": children bounded at the root (" << S.stats.node_probe << " vs " << nexp << ")" );
+  }
+
+  // 21. Reliability branching on the quadratic function, minimization and maximization, one and several
+  //     threads, weighted and product scores; unreliable at every node: strong branching everywhere
+  for( unsigned variant=0; variant<6; variant++ )
+  {
+    double const sign = ( variant%2? -1.: 1. );
+    PROBE S; set_quad( S, sign );
+    S.options.PSEUDOCOST_RELIABILITY = ( variant < 4? 2: 1000000 ); S.options.MAX_THREADS = ( variant/2 == 1? 3: 1 );
+    if( variant >= 4 ) S.options.STRONG_BRANCHING_LOOKAHEAD = 0;
+    if( variant%3 == 2 ) S.options.STRONG_BRANCHING_SCORE = SBB::Options::PRODUCT;
+    auto const st = S.solve( sign > 0.? mc::BASE_OPT::MIN: mc::BASE_OPT::MAX, 2, Q2, nullptr, nullptr, nullptr, std::set<unsigned>(), nul );
+    unsigned nbranched = 0;
+    for( auto const& c : S.calls ) if( !c.probe && c.depth ) ++nbranched;
+    SBBSLV_CHECK( optimum( S, st, sign ) && S.stats.node_probe > 0 && ( variant < 4 || S.stats.node_probe >= nbranched ),
+                  "reliability branching, " << ( sign > 0.? "min": "max" ) << ", " << S.options.MAX_THREADS << " thread(s), reliability " << S.options.PSEUDOCOST_RELIABILITY
+                  << ( S.options.STRONG_BRANCHING_SCORE == SBB::Options::PRODUCT? ", product": "" ) << ": incumbent and bound (" << S.get_incumbent_copy().first << ", " << S.get_best_bound() << ", " << S.stats.node_probe << " probes)" );
+  }
+
   std::cout << "check_SBBSLV: " << nok << " ok, " << nfail << " failed" << std::endl;
   return nfail? 1: 0;
 }

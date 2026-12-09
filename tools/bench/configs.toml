@@ -205,6 +205,62 @@ baseline = "FSBB-viol"
 "STGBCHDEPTH" = 3
 "STGBCHVMAX" = 4
 
+# Reliability branching at every node: pseudocosts of the candidates (mean bound gains of their children per unit of
+# relative width removed), strong branching on the unreliable ones -- fewer than 4 observations in a direction (1, 8)
+# --, 8 at most, until 4 in a row do not improve the best score; product scores; with the violation scores
+[config.FSBB-reliab]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-reliab.keys]
+"BCHRELIAB" = 4
+"STGBCHVMAX" = 8
+
+[config.FSBB-reliab1]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reliab"
+[config.FSBB-reliab1.keys]
+"BCHRELIAB" = 1
+"STGBCHVMAX" = 8
+
+[config.FSBB-reliab8]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reliab"
+[config.FSBB-reliab8.keys]
+"BCHRELIAB" = 8
+"STGBCHVMAX" = 8
+
+[config.FSBB-reliab-product]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reliab"
+[config.FSBB-reliab-product.keys]
+"BCHRELIAB" = 4
+"STGBCHVMAX" = 8
+"BCHSCORE" = "PRODUCT"
+
+[config.FSBB-viol-reliab]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol"
+[config.FSBB-viol-reliab.keys]
+"BCHVAR" = "VIOL"
+"BCHRELIAB" = 4
+"STGBCHVMAX" = 8
+
+# The same, with no bound tightening in the children bounded
+[config.FSBB-viol-reliab-dr0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol-reliab"
+[config.FSBB-viol-reliab-dr0.keys]
+"BCHVAR" = "VIOL"
+"BCHRELIAB" = 4
+"STGBCHVMAX" = 8
+"STGBCHDRMAX" = 0
+
 # Strong branching in the first levels of the tree (1, 3; every level): both children of every candidate variable
 # are bounded, with one round of bound tightening, and the variable of best score is branched on
 [config.FSBB-stgbch1]

@@ -361,6 +361,12 @@ int main( int argc, char** argv )
     solve( probs[3], OPT::FSBB, []( GO& M ){ M.options.BCHVAR = OPT::VIOL; M.options.SBBTHREADS = 2; }, " with BCHVAR = VIOL on 2 threads" );
     solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.BCHVAR = OPT::VIOL; M.options.STGBCHDEPTH = 3; M.options.STGBCHVMAX = 2; },
            " with BCHVAR = VIOL, strong branching on 2 variables" );
+    // Reliability branching: reliability 4 on 8 candidates; reliability 1, product scores; with the
+    // violation scores; on 2 threads
+    solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.BCHRELIAB = 4; M.options.STGBCHVMAX = 8; }, " with reliability branching" );
+    solve( probs[3], OPT::FSBB, []( GO& M ){ M.options.BCHRELIAB = 1; M.options.BCHSCORE = OPT::PRODUCT; }, " with reliability branching, product scores" );
+    solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.BCHRELIAB = 4; M.options.BCHVAR = OPT::VIOL; }, " with reliability branching, BCHVAR = VIOL" );
+    solve( probs[3], OPT::FSBB, []( GO& M ){ M.options.BCHRELIAB = 4; M.options.SBBTHREADS = 2; }, " with reliability branching on 2 threads" );
     solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.MINLPBND.RELAXMETH = { M.options.MINLPBND.DRL, M.options.MINLPBND.SCDRL };
                                                M.options.MINLPBND.SCMODPROP = 3; }, " with DRL+SCDRL" );
     // Chebyshev-derived cuts on their own: the ranges of the functions are those of each node
@@ -728,6 +734,35 @@ int main( int argc, char** argv )
              << " and " << nodes[1] << " nodes)" );
     }
 
+    // Reliability branching on -x6*x7 + 0.1*x0*x1 s.t. x0+...+x7 = 10 on [0,10]^8, without presolve
+    // nor bound tightening: strong branching at every depth bounds both children of every candidate
+    // at every node; reliability branching (reliability 1) stops once every candidate is observed,
+    // and explores no more nodes than branching on the widest variable
+    if( only < 0 || only == OPT::FSBB ){
+      unsigned nodes[3], probes[3]; int stat[3]; double finc[3], fbnd[3];
+      for( unsigned k=0; k<3; k++ ){
+        mc::FFGraph DAG; GO M; std::ostringstream os;
+        std::vector<mc::FFVar> X( 8 ); for( auto& x : X ) x.set( &DAG );
+        M.set_dag( &DAG ); for( auto const& x : X ) M.add_var( x, 0., 10. );
+        M.set_obj( mc::BASE_OPT::MIN, -X[6]*X[7] + 0.1*X[0]*X[1] );
+        mc::FFVar S = X[0]; for( unsigned i=1; i<8; i++ ) S += X[i];
+        M.add_ctr( mc::BASE_OPT::EQ, S - 10. );
+        setopt( M, OPT::FSBB ); M.options.PRESOLVE = 0; M.options.MINLPBND.OBBTMAX = 0;
+        if( k == 1 ) M.options.STGBCHDEPTH = 100;
+        if( k == 2 ) M.options.BCHRELIAB = 1;
+        M.setup(); M.presolve( nullptr, nullptr, nullptr, os );
+        stat[k] = M.optimize( os ); nodes[k] = M.nodes(); probes[k] = M.probes();
+        finc[k] = M.get_incumbent_value(); fbnd[k] = M.get_best_bound();
+      }
+      bool ok = true;
+      for( unsigned k=0; k<3; k++ )
+        ok = ok && stat[k] == GO::SUCCESSFUL && std::fabs( finc[k] + 25. ) < 1e-6 && fbnd[k] <= -25. + 1e-6;
+      MINLGO_CHECK( ok && !probes[0] && probes[2] > 0 && probes[2] < probes[1] && nodes[2] <= nodes[0],
+             "-x6*x7 + 0.1*x0*x1 with 4 linear variables, FSBB: " << nodes[0] << " nodes branching on the widest variable; "
+             << nodes[1] << " nodes and " << probes[1] << " children bounded with strong branching at every depth; " << nodes[2]
+             << " nodes and " << probes[2] << " children bounded with reliability branching; optimum -25 and bound valid with all" );
+    }
+
     // Branching variables from the violation scores: min -x6*x7 s.t. x0+...+x7 = 10 on [0,10]^8,
     // without presolve nor bound tightening. The widest variable is any of them; x0 to x5 are in no
     // nonlinear operation, and BCHVAR = VIOL only branches on x6 or x7 (read from the display)
@@ -839,6 +874,8 @@ int main( int argc, char** argv )
            "defaults: no strong branching; every variable, one round of bound tightening, tolerances 1e-6 and 1e-9 with it" );
     MINLGO_CHECK( O.BCHVAR == OPT::RGREL && O.BCHVIOLRTOL == 1e-1 && O.BCHVIOLSPLIT == OPT::WIDTH && O.BCHINT == OPT::TIED,
            "defaults: branching on the widest variable relative to its root range, on the integer variables in a nonlinear operation or tied to one by a constraint; with violations, tolerance 0.1, shares by width" );
+    MINLGO_CHECK( O.BCHRELIAB == 0 && O.BCHLOOKAHEAD == 4 && O.BCHSCORE == OPT::WEIGHTED,
+           "defaults: no reliability branching; lookahead 4 with it; weighted scores" );
     O.reset( OPT::PWREF );
     MINLGO_CHECK( O.STRATEGY == OPT::PWREF && O.MAXITER == 10 && O.BKPTINC && O.MINLPBND.OBBTCONT && O.MINLPPRE.OBBTCONT,
            "reset( PWREF ): breakpoint at the incumbent, bound tightening on the continuous relaxation" );
@@ -944,7 +981,7 @@ int main( int argc, char** argv )
     O.CVRTOL = 0.5; O.MINLPBND.OBBTMAX = 17;
     bool const ok = O.read( optfile( "check_MINLGO_new.opt",
       "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nSBBTHREADS = 3\nSBBMINDIAM = 1e-6\n"
-      "STGBCHDEPTH = 4\nSTGBCHVMAX = 3\nSTGBCHDRMAX = 0\nSTGBCHRTOL = 1e-4\nSTGBCHATOL = 1e-7\nBCHVAR = viol\nBCHVIOLRTOL = 0.2\nBCHVIOLSPLIT = uniform\nBCHINT = nlin\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nPREMIPSAFEBND = 0\n"
+      "STGBCHDEPTH = 4\nSTGBCHVMAX = 3\nSTGBCHDRMAX = 0\nSTGBCHRTOL = 1e-4\nSTGBCHATOL = 1e-7\nBCHVAR = viol\nBCHVIOLRTOL = 0.2\nBCHVIOLSPLIT = uniform\nBCHINT = nlin\nBCHRELIAB = 6\nBCHLOOKAHEAD = 0\nBCHSCORE = product\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nPREMIPSAFEBND = 0\n"
       "RELAXMETH = DRL, scdrl\nPOLYDCCUTS = 1\nPOLYDCTOL = 1e-9\nPOLYDCMAXRATIO = 20\nSCPOLYBASIS = 0\nSCPOLYSCALE = 0\nSCPOLYPRODUCT = 1\n"
       "SCPOLYQUADBASIS = 0\nSCPOLYORDER = 1\nSCPOLYREDUC = 1\nSCPOLYPSDCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYDCTOL = 1e-8\nSCPOLYDCMAXRATIO = 5\n"
       "NCOCUTS = 1\nREDELIM = 1\nREDDIVCHK = 0\nMIPFEASTOL = 1e-8\n"
@@ -953,7 +990,7 @@ int main( int argc, char** argv )
     auto const& B = O.MINLPBND;
     MINLGO_CHECK( ok && O.STRATEGY == OPT::FSBB && O.MAXITER == 44 && O.CVRTOL == 1e-3 && B.OBBTMAX == 2 && O.SBBTHREADS == 3
         && O.SBBMINDIAM == 1e-6 && O.STGBCHDEPTH == 4 && O.STGBCHVMAX == 3 && O.STGBCHDRMAX == 0 && O.STGBCHRTOL == 1e-4
-        && O.STGBCHATOL == 1e-7 && O.BCHVAR == OPT::VIOL && O.BCHVIOLRTOL == 0.2 && O.BCHVIOLSPLIT == OPT::UNIFORM && O.BCHINT == OPT::NLIN && B.ELIMGSBND && !B.ELIMLINPREF && OPT().MINLPBND.ELIMLINPREF
+        && O.STGBCHATOL == 1e-7 && O.BCHVAR == OPT::VIOL && O.BCHVIOLRTOL == 0.2 && O.BCHVIOLSPLIT == OPT::UNIFORM && O.BCHINT == OPT::NLIN && O.BCHRELIAB == 6 && O.BCHLOOKAHEAD == 0 && O.BCHSCORE == OPT::PRODUCT && B.ELIMGSBND && !B.ELIMLINPREF && OPT().MINLPBND.ELIMLINPREF
         && B.ELIMMAXDIAM == 1e6 && OPT().MINLPBND.ELIMMAXDIAM == 1e10,
            "new option file: STRATEGY = fsbb resets the options (CVRTOL, OBBTMAX back to defaults), then the other keys apply (MAXITER = 44)"
            << ( ok? "": " -- " + err.str() ) );
@@ -1026,7 +1063,7 @@ int main( int argc, char** argv )
       { "[MINLPBND]\nMIPSAFEBND = 5\n", "invalid safe bounds" },
       { "[MINLPBND]\nRELAXMETH = DRL,XYZ\n", "unknown relaxation method" }, { "MAXITER = abc\n", "invalid value" },
       { "[MINLPBND]\nBKPTVARS = 3\n", "invalid breakpoint variables" },
-      { "BCHVAR = XYZ\n", "unknown branching variable selection" }, { "BCHINT = XYZ\n", "unknown integer variable selection" }, { "BCHVIOLSPLIT = XYZ\n", "unknown split of the violation" },
+      { "BCHVAR = XYZ\n", "unknown branching variable selection" }, { "BCHINT = XYZ\n", "unknown integer variable selection" }, { "BCHVIOLSPLIT = XYZ\n", "unknown split of the violation" }, { "BCHSCORE = XYZ\n", "unknown score" },
       { "[MINLPBND]\nMONORDER = 1\n", "former key MONORDER" }, { "[MINLPBND]\nDCQUADCUTS = 1\n", "former key DCQUADCUTS" } };
     bool allbad = true; std::string which;
     for( auto const& [text,what] : bad ){

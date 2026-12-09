@@ -150,6 +150,9 @@ public:
         STRONG_BRANCHING_WEIGHT       = 1./6.;
         STRONG_BRANCHING_RELTOL       = 1e-6;
         STRONG_BRANCHING_ABSTOL       = 1e-9;
+        STRONG_BRANCHING_LOOKAHEAD    = 4;
+        STRONG_BRANCHING_SCORE        = WEIGHTED;
+        PSEUDOCOST_RELIABILITY        = 0;
         SCORE_BRANCHING_USE           = false;
         SCORE_BRANCHING_RELTOL        = 1e-1;
         SCORE_BRANCHING_ABSTOL        = 1e-2;
@@ -176,6 +179,12 @@ public:
     enum CRITERION{
       RGREL=0,	//!< Relative variable range diameter
       RGABS	//!< Absolute variable range diameter
+    };
+
+    //! @brief Score of a branching variable from the bound gains of its two children
+    enum SCORE{
+      WEIGHTED=0,	//!< Weighted sum of the smaller and larger gains, the larger weighted by STRONG_BRANCHING_WEIGHT
+      PRODUCT	//!< Product of the gains, each at least 1e-6
     };
     
     //! @brief Branching selection user-function
@@ -210,6 +219,12 @@ public:
     double STRONG_BRANCHING_RELTOL;
     //! @brief Absolute tolerance on the scores of strong branching, see STRONG_BRANCHING_RELTOL [Default: 1e-9]
     double STRONG_BRANCHING_ABSTOL;
+    //! @brief Number of candidates in a row bounded by strong branching in reliability branching without improving the best score, after which strong branching stops at a node; 0 for no limit [Default: 4]
+    unsigned STRONG_BRANCHING_LOOKAHEAD;
+    //! @brief Score of a variable in strong and reliability branching, from the bound gains of its two children (SCORE) [Default: WEIGHTED]
+    int STRONG_BRANCHING_SCORE;
+    //! @brief Reliability branching: the branching variable is selected at every node from the pseudocosts of the candidates -- the mean bound gains of their left and right children per unit of relative width removed --, the candidates with fewer than this number of observations in either direction being bounded by strong branching first, at most STRONG_BRANCHING_MAXSIZE of them and until STRONG_BRANCHING_LOOKAHEAD of them in a row do not improve the best score; 0 for no reliability branching, STRONG_BRANCHING_MAXDEPTH then applying [Default: 0]
+    unsigned PSEUDOCOST_RELIABILITY;
     //! @brief Whether to restrict the branching variables to those of best score, when the subproblems set the scores of a node (SBBNode::scores) [Default: false]
     bool SCORE_BRANCHING_USE;
     //! @brief Relative tolerance on the scores: the variables whose score is below the best one by more than SCORE_BRANCHING_RELTOL x |best score| + SCORE_BRANCHING_ABSTOL are not branched on; the variables without score are kept [Default: 1e-1]
@@ -269,7 +284,7 @@ public:
     //! @brief Reset statistics
     void reset()
       { walltime_all = walltime_ubd = walltime_lbd = std::chrono::microseconds(0);
-        node_inc = node_tot = node_max = node_probe = 0; }
+        node_inc = node_tot = node_max = node_probe = pscost_obs = 0; }
     //! @brief Display statistics
     //void display
     //  ( std::ostream&os=std::cout )
@@ -288,6 +303,8 @@ public:
     unsigned node_max;
     //! @brief Total number of child nodes bounded for strong branching
     unsigned node_probe;
+    //! @brief Total number of observations recorded in the pseudocosts
+    unsigned pscost_obs;
     //! @brief Total wall-clock time (in microseconds)
     std::chrono::microseconds walltime_all;
     //! @brief Cumulated time used for upper bounding (in microseconds, summed over the threads)
@@ -362,6 +379,13 @@ public:
     ()
     const
     { return _n_unres; }
+
+  //! @brief Pseudocost of variable <a>ip</a> in the direction <a>side</a> (0: left child, 1: right
+  //!        child): mean bound gain of the children per unit of relative width removed, 0 without
+  //!        observation; their number in <a>count</a>
+  double pseudocost
+    ( unsigned const ip, unsigned const side, unsigned* count=nullptr )
+    const;
 
 protected:  
 
@@ -625,6 +649,28 @@ protected:
   //! @brief Apply postprocessing to given node
   NODESTAT _postprocess
     ( SBBNode<T>* pNode, WorkerContextBase* wctx, std::ostream& os );
+  //! @brief Pseudocost of a variable: sums and numbers of the unit gains of its left and right children
+  struct Pseudocost
+  {
+    double   sum[2]   = { 0., 0. };
+    unsigned count[2] = { 0, 0 };
+  };
+  //! @brief Pseudocosts of the variables, shared by the worker threads
+  std::vector<Pseudocost> _pscost;
+  //! @brief Mutex of the pseudocosts
+  mutable std::mutex _pc_mtx;
+  //! @brief Relative width of the range of variable <a>ip</a> removed by a child of range <a>Pchild</a> from <a>Pparent</a>
+  double _pscost_delta
+    ( unsigned const ip, T const& Pparent, T const& Pchild )
+    const;
+  //! @brief Record the gain <a>fchild</a> - <a>fparent</a> of a child (in the sense of a minimisation) per unit <a>delta</a>; nothing for an infeasible child or an infinite bound
+  void _record_pscost
+    ( unsigned const ip, unsigned const side, double const fparent, double const fchild, double const delta );
+  //! @brief Score of a variable from the bound gains of its two children (Options::STRONG_BRANCHING_SCORE)
+  double _score_gains
+    ( double const gL, double const gR )
+    const;
+
   //! @brief Outcome of strong branching for the variable selected
   struct ProbeResult
   {
@@ -637,6 +683,16 @@ protected:
     //! @brief Bounds of the left and right children, in the sense of a minimization (INF: infeasible)
     double          fCHILD[2] = { 0., 0. };
   };
+  //! @brief Bound the two children of variable <a>ivar</a> for strong branching, with the partition given, in the subnode <a>pSubnode</a>: their bounds in <a>fCHILD</a> (sense of a minimisation; INF if infeasible), their observations recorded in the pseudocosts; false if a bounding aborted
+  bool _probe_variable
+    ( SBBNode<T>* pNode, SBBNode<T>* pSubnode, unsigned const ivar, std::pair<T,T> const& partition,
+      double const fNODE, double* fCHILD, double& f_local, std::vector<double>& x_local,
+      WorkerContextBase* wctx, std::ostream& os );
+  //! @brief Apply reliability branching for branching variable selection
+  std::pair<unsigned, double> _reliability_branching
+    ( SBBNode<T>* pNode, std::set<unsigned> const& set_branch,
+      double& f_local, std::vector<double>& x_local, ProbeResult& probe,
+      WorkerContextBase* wctx, std::ostream& os );
   //! @brief Apply strong branching for branching variable selection
   std::pair<unsigned, double> _strong_branching
     ( SBBNode<T>* pNode, std::set<unsigned> const& set_branch,
@@ -645,10 +701,6 @@ protected:
   //! @brief Select the branching variable on the variable ranges (BRANCHING_VARIABLE_CRITERION)
   std::pair<unsigned, double> _range_branching
     ( SBBNode<T> const* pNode, std::set<unsigned> const& set_branch )
-    const;
-  //! @brief Score branching variable
-  double _score_branching
-    ( const double fLEFT, const double fRIGHT )
     const;
   //! @brief Set of branching variables: those selected, not excluded and that can be split, restricted on their scores
   void _branching_variable_set
@@ -865,6 +917,22 @@ public:
   bool& strongbranch
     ()
     { return _strongbranch; }
+  //! @brief Retreive/set the status of the last relaxation of the node
+  typename SBBSLV<T>::STATUS& relax_status
+    ()
+    { return _relaxstat; }
+  //! @brief Retreive/set the bound of the parent, in the sense of a minimisation, for the pseudocosts
+  double& pscost_parent
+    ()
+    { return _pc_parent; }
+  //! @brief Retreive/set the relative width removed from the variable branched on, for the pseudocosts
+  double& pscost_delta
+    ()
+    { return _pc_delta; }
+  //! @brief Retreive/set whether to record the bound gain of the node in the pseudocosts
+  bool& pscost_record
+    ()
+    { return _pc_record; }
 
   //! @brief Public constructor (for root node)
   SBBNode
@@ -939,6 +1007,14 @@ private:
   std::pair<unsigned,T>         _parent;
   //! @brief Whether or not strong branching has been applied
   bool                          _strongbranch;
+  //! @brief Status of the last relaxation
+  typename SBBSLV<T>::STATUS    _relaxstat;
+  //! @brief Bound of the parent, in the sense of a minimisation
+  double                        _pc_parent;
+  //! @brief Relative width removed from the variable branched on
+  double                        _pc_delta;
+  //! @brief Whether to record the bound gain in the pseudocosts
+  bool                          _pc_record;
   //! @brief Pointer to user data
   void*                         _data;
 
@@ -988,6 +1064,10 @@ SBBSLV<T>::_variables
   
   _np = np;
   _P_root.assign( P, P+_np );
+  {
+    std::lock_guard<std::mutex> lock( _pc_mtx );
+    _pscost.assign( _np, Pseudocost() );
+  }
 
   if( !type )
     _P_type.assign( _np, 0 );
@@ -1164,7 +1244,9 @@ SBBSLV<T>::_lower_bound
 {
   auto tstart = stats.now();
   NODESTAT stat;
-  switch( pNode->lower_bound( pNode->pUB(), f_local, wctx, os ) ){
+  STATUS const bnd_stat = pNode->lower_bound( pNode->pUB(), f_local, wctx, os );
+  if( relaxed ) pNode->relax_status() = bnd_stat;
+  switch( bnd_stat ){
 
     case INFEASIBLE:
       if( disp && !strongbranching )
@@ -1230,7 +1312,9 @@ SBBSLV<T>::_upper_bound
 {
   auto tstart = stats.now();
   NODESTAT stat;
-  switch( pNode->upper_bound( pNode->pLB(), f_local, wctx, os ) ){
+  STATUS const bnd_stat = pNode->upper_bound( pNode->pLB(), f_local, wctx, os );
+  if( relaxed ) pNode->relax_status() = bnd_stat;
+  switch( bnd_stat ){
 
     case INFEASIBLE:
       if( disp && !strongbranching )
@@ -1426,12 +1510,93 @@ SBBSLV<T>::_update_incumbent
 
 template <typename T>
 inline double
-SBBSLV<T>::_score_branching
-( const double fLEFT, const double fRIGHT )
+SBBSLV<T>::_pscost_delta
+( unsigned const ip, T const& Pparent, T const& Pchild )
 const
 {
-  return (1-options.STRONG_BRANCHING_WEIGHT) * fmin(fLEFT,fRIGHT)
-          + options.STRONG_BRANCHING_WEIGHT  * fmax(fLEFT,fRIGHT);
+  double const d0 = Op<T>::diam( _P_root[ip] ), dp = Op<T>::diam( Pparent ), dc = Op<T>::diam( Pchild );
+  if( !( d0 > 0. ) || !std::isfinite( d0 ) || !std::isfinite( dp ) || !std::isfinite( dc ) ) return 0.;
+  return std::max( 0., dp - dc ) / d0;
+}
+
+template <typename T>
+inline void
+SBBSLV<T>::_record_pscost
+( unsigned const ip, unsigned const side, double const fparent, double const fchild, double const delta )
+{
+  if( ip >= _np || side > 1 || !( delta > 0. ) || !std::isfinite( fparent ) || !std::isfinite( fchild )
+   || fchild >= INF || fparent <= -INF ) return;
+  double const unit = std::max( 0., fchild - fparent ) / delta;
+  std::lock_guard<std::mutex> lock( _pc_mtx );
+  if( ip >= _pscost.size() ) return;
+  _pscost[ip].sum[side] += unit;
+  _pscost[ip].count[side]++;
+  stats.pscost_obs++;
+}
+
+template <typename T>
+inline double
+SBBSLV<T>::pseudocost
+( unsigned const ip, unsigned const side, unsigned* count )
+const
+{
+  std::lock_guard<std::mutex> lock( _pc_mtx );
+  if( ip >= _pscost.size() || side > 1 ){ if( count ) *count = 0; return 0.; }
+  if( count ) *count = _pscost[ip].count[side];
+  return _pscost[ip].count[side]? _pscost[ip].sum[side] / _pscost[ip].count[side]: 0.;
+}
+
+template <typename T>
+inline double
+SBBSLV<T>::_score_gains
+( double const gL, double const gR )
+const
+{
+  switch( options.STRONG_BRANCHING_SCORE ){
+  case Options::PRODUCT:
+    return std::max( gL, 1e-6 ) * std::max( gR, 1e-6 );
+  case Options::WEIGHTED: default:
+    return (1-options.STRONG_BRANCHING_WEIGHT) * std::min( gL, gR )
+           + options.STRONG_BRANCHING_WEIGHT   * std::max( gL, gR );
+  }
+}
+
+template <typename T>
+inline bool
+SBBSLV<T>::_probe_variable
+( SBBNode<T>* pNode, SBBNode<T>* pSubnode, unsigned const ivar, std::pair<T,T> const& partition,
+  double const fNODE, double* fCHILD, double& f_local, std::vector<double>& x_local,
+  WorkerContextBase* wctx, std::ostream& os )
+{
+  unsigned nprobe = 0;
+  bool ok = true;
+  for( unsigned side=0; ok && side<2; side++ ){
+
+    // A child starts from the bounds of the node: the bounding may reduce those of the subnode
+    pSubnode->P()      = pNode->P();
+    pSubnode->P(ivar)  = ( side? partition.second: partition.first );
+    pSubnode->type()   = ( side? RIGHT: LEFT );
+    pSubnode->parent() = std::make_pair( ivar, pNode->P(ivar) );
+    double const delta = _pscost_delta( ivar, pNode->P(ivar), pSubnode->P(ivar) );
+
+    // A point of the child that improves the local incumbent is kept
+    NODESTAT sb_stat;
+    switch( _pb ){
+    case MIN:
+      sb_stat = _lower_bound( pSubnode, true, true, f_local, x_local, wctx, os );
+      fCHILD[side] = pSubnode->fLB(); break;
+    case MAX: default:
+      sb_stat = _upper_bound( pSubnode, true, true, f_local, x_local, wctx, os );
+      fCHILD[side] = -pSubnode->fUB(); break;
+    }
+    ++nprobe;
+    if( sb_stat == ABORT ){ ok = false; break; }
+    if( pSubnode->relax_status() == NORMAL )
+      _record_pscost( ivar, side, fNODE, fCHILD[side], delta );
+  }
+  std::lock_guard<std::mutex> lock( _rec_mtx );
+  stats.node_probe += nprobe;
+  return ok;
 }
 
 template <typename T>
@@ -1470,48 +1635,23 @@ SBBSLV<T>::_strong_branching
   else
     set_cand = set_branch;
 
-  // Bound both children of every candidate variable
+  // Bound both children of every candidate variable; the partition, with the local incumbent which
+  // a child may improve, is kept for the children of the variable selected
   struct Candidate{ unsigned var; double score; std::pair<T,T> partition; double fCHILD[2]; };
   std::vector<Candidate> candidates;
   candidates.reserve( set_cand.size() );
-  unsigned nprobe = 0;
   for( auto it = set_cand.begin(); it != set_cand.end(); ++it ){
-
-    // Partition with the local incumbent, which a child may improve: the partition is kept for
-    // the children of the variable selected
     Candidate cand{ *it, -INF, _partition_variable_domain( pNode, *it, x_local ), { 0., 0. } };
-    for( unsigned side=0; side<2; side++ ){
-
-      // A child starts from the bounds of the node: the bounding may reduce those of the subnode
-      pSubnode->P()      = pNode->P();
-      pSubnode->P(*it)   = ( side? cand.partition.second: cand.partition.first );
-      pSubnode->type()   = ( side? RIGHT: LEFT );
-      pSubnode->parent() = std::make_pair( *it, pNode->P(*it) );
-
-      // A point of the child that improves the local incumbent is kept
-      NODESTAT sb_stat;
-      switch( _pb ){
-      case MIN:
-        sb_stat = _lower_bound( pSubnode.get(), true, true, f_local, x_local, wctx, os );
-        cand.fCHILD[side] = pSubnode->fLB(); break;
-      case MAX: default:
-        sb_stat = _upper_bound( pSubnode.get(), true, true, f_local, x_local, wctx, os );
-        cand.fCHILD[side] = -pSubnode->fUB(); break;
-      }
-      ++nprobe;
-      if( sb_stat == ABORT ){
-        probe.abort = true;
-        std::lock_guard<std::mutex> lock( _rec_mtx );
-        stats.node_probe += nprobe;
-        return std::make_pair( _np, -INF );
-      }
+    if( !_probe_variable( pNode, pSubnode.get(), *it, cand.partition, fNODE, cand.fCHILD, f_local, x_local, wctx, os ) ){
+      probe.abort = true;
+      return std::make_pair( _np, -INF );
     }
-    cand.score = _score_branching( cand.fCHILD[0], cand.fCHILD[1] );
+    // the weighted score of the bounds of the children ranks the variables as that of their gains,
+    // the tolerances applying relative to the bounds
+    cand.score = ( options.STRONG_BRANCHING_SCORE == Options::PRODUCT?
+                   _score_gains( cand.fCHILD[0] - fNODE, cand.fCHILD[1] - fNODE ):
+                   _score_gains( cand.fCHILD[0], cand.fCHILD[1] ) );
     candidates.push_back( cand );
-  }
-  {
-    std::lock_guard<std::mutex> lock( _rec_mtx );
-    stats.node_probe += nprobe;
   }
 #ifdef CANON__SBBSLV_SHOW_STRONGBRANCHING
   std::cout << "*** SCORES";
@@ -1538,6 +1678,105 @@ SBBSLV<T>::_strong_branching
     probe.partition    = cand.partition;
     probe.fCHILD[0]    = cand.fCHILD[0];
     probe.fCHILD[1]    = cand.fCHILD[1];
+    break;
+  }
+  return branchsel;
+}
+
+template <typename T>
+inline std::pair<unsigned, double>
+SBBSLV<T>::_reliability_branching
+( SBBNode<T>*pNode, const std::set<unsigned>&set_branch,
+  double& f_local, std::vector<double>& x_local, ProbeResult& probe,
+  WorkerContextBase* wctx, std::ostream& os )
+{
+  double const fNODE = ( _pb==MIN? pNode->fLB(): -pNode->fUB() );
+  unsigned const ETA = options.PSEUDOCOST_RELIABILITY;
+
+  // Predicted gains of the candidates, from their pseudocosts or, in a direction without
+  // observation, from the mean pseudocost of the variables observed in that direction (1 if none)
+  struct Candidate{
+    unsigned var; std::pair<T,T> partition; double delta[2]; double gain[2]; bool reliable;
+    bool probed; double fCHILD[2]; double score; double vscore; };
+  std::vector<Candidate> candidates;
+  candidates.reserve( set_branch.size() );
+  {
+    std::lock_guard<std::mutex> lock( _pc_mtx );
+    double avg[2] = { 0., 0. }; unsigned navg[2] = { 0, 0 };
+    for( auto const& pc : _pscost )
+      for( unsigned side=0; side<2; side++ )
+        if( pc.count[side] ){ avg[side] += pc.sum[side] / pc.count[side]; navg[side]++; }
+    for( unsigned side=0; side<2; side++ ) avg[side] = navg[side]? avg[side] / navg[side]: 1.;
+    for( unsigned const ip : set_branch ){
+      Candidate cand{ ip, _partition_variable_domain( pNode, ip, x_local ), { 0., 0. }, { 0., 0. }, true,
+                      false, { 0., 0. }, -INF, -INF };
+      for( unsigned side=0; side<2; side++ ){
+        cand.delta[side] = _pscost_delta( ip, pNode->P(ip), side? cand.partition.second: cand.partition.first );
+        Pseudocost const& pc = _pscost[ip];
+        double const psi = pc.count[side]? pc.sum[side] / pc.count[side]: avg[side];
+        cand.gain[side]  = psi * cand.delta[side];
+        if( pc.count[side] < ETA ) cand.reliable = false;
+      }
+      auto its = pNode->scores().find( ip );
+      if( its != pNode->scores().end() ) cand.vscore = its->second;
+      candidates.push_back( cand );
+    }
+  }
+  for( auto& cand : candidates ) cand.score = _score_gains( cand.gain[0], cand.gain[1] );
+
+  // Unreliable candidates bounded by strong branching, by decreasing score of the node (violation),
+  // then by decreasing predicted score, at most STRONG_BRANCHING_MAXSIZE of them, until
+  // STRONG_BRANCHING_LOOKAHEAD in a row do not improve the best score
+  std::vector<size_t> order;
+  for( size_t k=0; k<candidates.size(); k++ )
+    if( !candidates[k].reliable ) order.push_back( k );
+  std::stable_sort( order.begin(), order.end(), [&]( size_t const a, size_t const b ){
+    if( candidates[a].vscore != candidates[b].vscore ) return candidates[a].vscore > candidates[b].vscore;
+    return candidates[a].score > candidates[b].score; } );
+  double fBEST = -INF;
+  for( auto const& cand : candidates )
+    if( cand.reliable && cand.score > fBEST ) fBEST = cand.score;
+  std::unique_ptr<SBBNode<T>> pSubnode;
+  unsigned nprobed = 0, nlook = 0;
+  for( size_t const k : order ){
+    if( options.STRONG_BRANCHING_MAXSIZE && nprobed >= options.STRONG_BRANCHING_MAXSIZE ) break;
+    if( options.STRONG_BRANCHING_LOOKAHEAD && nlook >= options.STRONG_BRANCHING_LOOKAHEAD ) break;
+    if( !pSubnode ){
+      pSubnode.reset( new SBBNode<T>( this, pNode->P(), fNODE, pNode->index(), pNode->depth()+1,
+        pNode->iter(), LEFT, std::make_pair(0,pNode->P(0)), pNode->depend(), pNode->data() ) );
+      pSubnode->strongbranch() = true;
+    }
+    Candidate& cand = candidates[k];
+    if( !_probe_variable( pNode, pSubnode.get(), cand.var, cand.partition, fNODE, cand.fCHILD, f_local, x_local, wctx, os ) ){
+      probe.abort = true;
+      return std::make_pair( _np, -INF );
+    }
+    cand.probed = true;
+    cand.score  = _score_gains( cand.fCHILD[0] - fNODE, cand.fCHILD[1] - fNODE );
+    ++nprobed;
+    double const fTOL = std::max( options.STRONG_BRANCHING_ABSTOL, options.STRONG_BRANCHING_RELTOL * std::fabs( fBEST ) );
+    if( cand.score > fBEST + fTOL || !std::isfinite( fBEST ) ){ fBEST = std::max( fBEST, cand.score ); nlook = 0; }
+    else ++nlook;
+  }
+
+  // The variables whose score is within tolerance of the best one are left to the range criterion
+  fBEST = -INF;
+  for( auto const& cand : candidates )
+    if( cand.score > fBEST ) fBEST = cand.score;
+  double const fTOL = std::max( options.STRONG_BRANCHING_ABSTOL,
+                                options.STRONG_BRANCHING_RELTOL * std::fabs( fBEST ) );
+  std::set<unsigned> set_best;
+  for( auto const& cand : candidates )
+    if( !( cand.score < fBEST - fTOL ) ) set_best.insert( cand.var );
+  std::pair<unsigned, double> branchsel = _range_branching( pNode, set_best );
+  for( auto const& cand : candidates ){
+    if( cand.var != branchsel.first ) continue;
+    branchsel.second = cand.score;
+    if( !cand.probed ) break;
+    probe.valid      = true;
+    probe.partition  = cand.partition;
+    probe.fCHILD[0]  = cand.fCHILD[0];
+    probe.fCHILD[1]  = cand.fCHILD[1];
     break;
   }
   return branchsel;
@@ -1701,6 +1940,10 @@ SBBSLV<T>::_select_branching_variable
   double& f_local, std::vector<double>& x_local, ProbeResult& probe,
   WorkerContextBase* wctx, std::ostream& os )
 {
+  // Reliability branching at every node, if selected
+  if( options.PSEUDOCOST_RELIABILITY > 0 && branch_set.size() > 1 )
+    return _reliability_branching( pNode, branch_set, f_local, x_local, probe, wctx, os );
+
   // Strong branching strategy, in both serial and parallel modes
   if( options.STRONG_BRANCHING_MAXDEPTH > 0
    && pNode->depth() < options.STRONG_BRANCHING_MAXDEPTH
@@ -1857,6 +2100,10 @@ SBBSLV<T>::_process_node
     case MAX: default:
       REL_stat = _upper_bound( pNode, true, false, f_local, x_local, wctx, los, &res.disp ); break;
     }
+    // Pseudocost observation of a child, unless strong branching recorded it
+    if( pNode->depth() && pNode->pscost_record() && pNode->relax_status() == NORMAL )
+      _record_pscost( pNode->parent().first, pNode->type() == RIGHT? 1: 0, pNode->pscost_parent(),
+                      _pb==MIN? pNode->fLB(): -pNode->fUB(), pNode->pscost_delta() );
     switch( REL_stat ){
     case FATHOM:
       _display_record_bound( res.disp, false, std::string("SKIPPED") );
@@ -2006,6 +2253,11 @@ SBBSLV<T>::_process_node
       std::unique_ptr<SBBNode<T>> child( new SBBNode<T>( this, Ptmp, strength, ++_next_node_count,
         pNode->depth()+1, res.dispatch_index, ( side? RIGHT: LEFT ), std::make_pair(res.branch_var,
         pNode->P(res.branch_var)), pNode->depend(), pNode->data() ) );
+      // the bound gain of the child is recorded in the pseudocosts after its relaxation, unless
+      // strong branching recorded it already
+      child->pscost_parent() = fNODE;
+      child->pscost_delta()  = _pscost_delta( res.branch_var, pNode->P(res.branch_var), Ptmp[res.branch_var] );
+      child->pscost_record() = !probe.valid;
       if( probe.valid && _fathom_by_dominance( child.get(), f_local ) ) continue;
       res.children.push_back( child.release() );
     }
@@ -2481,6 +2733,20 @@ const
                << std::scientific << std::setprecision(1)
                << STRONG_BRANCHING_ABSTOL << std::endl; break;
   }
+  os << std::setw(60) << "  RELIABILITY OF THE PSEUDOCOSTS";
+  switch( PSEUDOCOST_RELIABILITY ){
+   case 0:  os << "-\n"; break;
+   default: os << PSEUDOCOST_RELIABILITY << std::endl;
+            os << std::setw(60) << "  LOOKAHEAD OF STRONG BRANCHING";
+            if( STRONG_BRANCHING_LOOKAHEAD ) os << STRONG_BRANCHING_LOOKAHEAD << std::endl;
+            else                             os << "-\n";
+            os << std::setw(60) << "  MAXIMUM CANDIDATE VARIABLES FOR STRONG BRANCHING";
+            if( STRONG_BRANCHING_MAXSIZE ) os << STRONG_BRANCHING_MAXSIZE << std::endl;
+            else                           os << "-\n";
+            break;
+  }
+  os << std::setw(60) << "  SCORE OF A BRANCHING VARIABLE"
+     << ( STRONG_BRANCHING_SCORE == PRODUCT? "PRODUCT\n": "WEIGHTED\n" );
   os << std::setw(60) << "  MINIMUM RELATIVE WIDTH OF A BRANCHING VARIABLE"
      << std::scientific << std::setprecision(1)
      << BRANCHING_MIN_RELDIAM << std::endl;
@@ -2611,6 +2877,10 @@ SBBNode<T>::SBBNode
   _type( SBBSLV<T>::ROOT ),
   _parent( 0, T(0.) ),
   _strongbranch( false ),
+  _relaxstat( SBBSLV<T>::FAILURE ),
+  _pc_parent( 0. ),
+  _pc_delta( 0. ),
+  _pc_record( false ),
   _data( 0 ),
   _P( P ),
   _UB_obj( _pSBB->INF ),
@@ -2638,6 +2908,10 @@ SBBNode<T>::SBBNode
   _type( type ),
   _parent( parent ),
   _strongbranch( false ),
+  _relaxstat( SBBSLV<T>::FAILURE ),
+  _pc_parent( 0. ),
+  _pc_delta( 0. ),
+  _pc_record( false ),
   _data( data ),
   _P( P ),
   _UB_obj( _pSBB->INF ),

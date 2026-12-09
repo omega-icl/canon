@@ -112,6 +112,12 @@ py::enum_<MINLGO::Options::BCHSPLIT_TYPE>( pyMINLGOOptions, "BCHSPLIT_TYPE" )
  .export_values()
 ;
 
+py::enum_<MINLGO::Options::BCHSCORE_TYPE>( pyMINLGOOptions, "BCHSCORE_TYPE" )
+ .value( "WEIGHTED", MINLGO::Options::WEIGHTED, "weighted sum of the bound gains of the children, 5/6 for the smaller and 1/6 for the larger" )
+ .value( "PRODUCT",  MINLGO::Options::PRODUCT,  "product of the bound gains of the children, each at least 1e-6" )
+ .export_values()
+;
+
 pyMINLGOOptions
  .def( py::init<>() )
  .def( py::init( []( MINLGO::Options::STRATEGY_TYPE const s ){ return new MINLGO::Options( s ); } ),
@@ -181,6 +187,12 @@ pyMINLGOOptions
        []( MINLGO::Options& self, MINLGO::Options::BCHSPLIT_TYPE const v ){ self.BCHVIOLSPLIT = v; },
        "Split of the violation of an operation among its variables with BCHVAR = VIOL (BCHSPLIT_TYPE) [Default: WIDTH]" )
  .def_readwrite( "STGBCHATOL",   &MINLGO::Options::STGBCHATOL,   "Absolute tolerance on the scores of strong branching, see STGBCHRTOL [Default: 1e-9]" )
+ .def_readwrite( "BCHRELIAB",    &MINLGO::Options::BCHRELIAB,    "Reliability branching: the branching variable is selected at every node from the pseudocosts of the candidates -- the mean bound gains of their children per unit of relative width removed --, the candidates with fewer than this number of observations in either direction being bounded by strong branching first, at most STGBCHVMAX of them; 0 for no reliability branching, STGBCHDEPTH then applying [Default: 0]" )
+ .def_readwrite( "BCHLOOKAHEAD", &MINLGO::Options::BCHLOOKAHEAD, "Number of candidates in a row bounded by strong branching in reliability branching without improving the best score, after which strong branching stops at a node; 0 for no limit [Default: 4]" )
+ .def_property( "BCHSCORE",
+       []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHSCORE_TYPE)self.BCHSCORE; },
+       []( MINLGO::Options& self, MINLGO::Options::BCHSCORE_TYPE const v ){ self.BCHSCORE = v; },
+       "Score of a branching variable in strong and reliability branching, from the bound gains of its two children (BCHSCORE_TYPE) [Default: WEIGHTED]" )
  .def_readwrite( "MINLPSLV",     &MINLGO::Options::MINLPSLV,     "Options of the local search (MINLPSLV.Options), incl. the NLP solver MINLPSLV.NLPSLV.SOLVER and the MIP solver MINLPSLV.MIPSLV.SOLVER" )
  .def_readwrite( "MINLPBND",     &MINLGO::Options::MINLPBND,     "Options of the relaxations during the global search (MINLPBND.Options), incl. the MIP solver MINLPBND.MIPSLV.SOLVER" )
  .def_readwrite( "MINLPPRE",     &MINLGO::Options::MINLPPRE,     "Options of the relaxations during presolve (MINLPBND.Options), incl. the MIP solver MINLPPRE.MIPSLV.SOLVER" )

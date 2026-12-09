@@ -319,6 +319,16 @@ def main():
     solve( "HS071", "FSBB", violuni, " with BCHVAR = VIOL, BCHVIOLSPLIT = UNIFORM" )
     solve( "HAVERLY2", "FSBB", violthr, " with BCHVAR = VIOL on 2 threads" )
     solve( "HS071", "FSBB", violstg, " with BCHVAR = VIOL, strong branching on 2 variables" )
+    # Reliability branching: reliability 4 on 8 candidates; reliability 1, product scores; with the violation
+    # scores; on 2 threads
+    def reliab( M ): M.options.BCHRELIAB = 4; M.options.STGBCHVMAX = 8
+    def reliabprod( M ): M.options.BCHRELIAB = 1; M.options.BCHSCORE = OPT.PRODUCT
+    def reliabviol( M ): M.options.BCHRELIAB = 4; M.options.BCHVAR = OPT.VIOL
+    def reliabthr( M ): M.options.BCHRELIAB = 4; M.options.SBBTHREADS = 2
+    solve( "HS071", "FSBB", reliab, " with reliability branching" )
+    solve( "HAVERLY2", "FSBB", reliabprod, " with reliability branching, product scores" )
+    solve( "HS071", "FSBB", reliabviol, " with reliability branching, BCHVAR = VIOL" )
+    solve( "HAVERLY2", "FSBB", reliabthr, " with reliability branching on 2 threads" )
     # min -x6*x7 s.t. x0+...+x7 = 10 on [0,10]^8, without presolve nor bound tightening: x0 to x5 are in no
     # nonlinear operation, and BCHVAR = VIOL needs fewer nodes than the widest variable
     nodes = []
@@ -466,6 +476,8 @@ def main():
          "defaults: branching on the widest variable relative to its root range, on the integer variables in a nonlinear operation or tied to one by a constraint; with violations, tolerance 0.1, shares by width" )
   check( O.STGBCHDEPTH == 0 and O.STGBCHVMAX == 0 and O.STGBCHDRMAX == 1 and O.STGBCHRTOL == 1e-6 and O.STGBCHATOL == 1e-9,
          "defaults: no strong branching; every variable, one round of bound tightening, tolerances 1e-6 and 1e-9 with it" )
+  check( O.BCHRELIAB == 0 and O.BCHLOOKAHEAD == 4 and O.BCHSCORE == OPT.WEIGHTED,
+         "defaults: no reliability branching; lookahead 4 with it; weighted scores" )
   check( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 and O.MINLPBND.BKPTDELTA == 0. and O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS
          and not O.BKPTINC and O.MINLPBND.OBBTCONT,
          "defaults: relative feasibility tolerance 1e-7 for the local solutions, breakpoints at the relaxation point on all image variables" )
@@ -506,7 +518,7 @@ def main():
     check( O.MINLPPRE.MIPSLV.GUROBI.PRESOLVE == 2, "solver key passed on to the GUROBI options" )
   if MIPSLV.available( MIPSLV.HIGHS ):
     check( O.MINLPPRE.MIPSLV.HIGHS.PRESOLVE == True, "solver key passed on to the HIGHS options" )
-  name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nBCHVAR = viol\nBCHVIOLSPLIT = uniform\nBCHVIOLRTOL = 0.2\nBCHINT = nlin\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
+  name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nBCHVAR = viol\nBCHVIOLSPLIT = uniform\nBCHVIOLRTOL = 0.2\nBCHINT = nlin\nBCHRELIAB = 6\nBCHLOOKAHEAD = 0\nBCHSCORE = product\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
                   "POLYDCCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYPRODUCT = 1\nSCPOLYBASIS = 0\nBKPTDELTA = 8\nBKPTVARS = 2\n[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nNLPFEASREL = 1e-6\n" )
   O = OPT(); O.CVRTOL = 0.5; O.read( name ); os.remove( name )
   B = O.MINLPBND
@@ -515,7 +527,8 @@ def main():
          and B.MIPSLV.SAFEBND == MIPSLV.SAFEALL and B.RELAXMETH == { B.DRL, B.SCDRL } and B.POLY.DCCUTS == 1
          and B.SCPOLY.DCCUTS == 2 and B.SCPOLY.PRODUCT == B.SCPOLY.MULTILINEAR and B.SCPOLY.BASIS == B.SCPOLY.MONOM
          and B.BKPTDELTA == 8. and B.BKPTVARS == B.ORIGVARS and O.MINLPSLV.NLPSLV.FEASREL == 1e-6
-         and O.BCHVAR == OPT.VIOL and O.BCHVIOLSPLIT == OPT.UNIFORM and O.BCHVIOLRTOL == 0.2 and O.BCHINT == OPT.NLIN,
+         and O.BCHVAR == OPT.VIOL and O.BCHVIOLSPLIT == OPT.UNIFORM and O.BCHVIOLRTOL == 0.2 and O.BCHINT == OPT.NLIN
+         and O.BCHRELIAB == 6 and O.BCHLOOKAHEAD == 0 and O.BCHSCORE == OPT.PRODUCT,
          "option file with the new keys: strategy (which resets the options first), branching variable selection, solvers, safe bounds, relaxation methods, polynomial relaxations, refinement, relative feasibility tolerance" )
   # NLP solver in all places with the key NLPSOLVER, as MIPSOLVER for the MIP solvers; the key of the local search
   # takes precedence, wherever the two stand in the file
@@ -532,7 +545,7 @@ def main():
   check( "--NLPSOLVER " in OPT().keys and "--MINLPSLV.NLPSOLVER " in OPT().keys, "NLPSOLVER among the keys listed, with MINLPSLV.NLPSOLVER" )
   bad = True
   for text in ( "NOSUCHKEY = 1\n", "STRATEGY = XYZ\n", "MIPSOLVER = XYZ\n", "NLPSOLVER = XYZ\n", "[MINLPSLV]\nNLPSOLVER = XYZ\n", "MAXITER = abc\n", "[MINLPBND]\nBKPTVARS = 3\n",
-                "BCHVAR = XYZ\n", "BCHVIOLSPLIT = XYZ\n", "BCHINT = XYZ\n" ):
+                "BCHVAR = XYZ\n", "BCHVIOLSPLIT = XYZ\n", "BCHINT = XYZ\n", "BCHSCORE = XYZ\n" ):
     name = optfile( text )
     if not refused( lambda: OPT().read( name ) ): bad = False
     os.remove( name )

@@ -177,6 +177,19 @@ gaps.
   (`FFANN`, `FFKAN`, ...) are as opaque to the solver and had none: the risk is documented instead (`minlgo.hpp`,
   "What about external operations in the model?") -- the bound of `NCVX` and `PWREF` may stall, the search then ends
   with a valid bound and an open gap, and `PWREF` with `MAXITER = 0` only at the time limit.
+* **Reliability branching in `SBBSLV` and `MINLGO`** (`MINLGO::Options::BCHRELIAB`, `BCHLOOKAHEAD`, `BCHSCORE`, new;
+  `SBBSLV::Options::PSEUDOCOST_RELIABILITY`, `STRONG_BRANCHING_LOOKAHEAD`, `STRONG_BRANCHING_SCORE`,
+  `SBBSLV::pseudocost`, `SBBSLV::Stats::pscost_obs`, new), after Achterberg, Koch and Martin (2005) and as in SCIP
+  and Couenne.  With `BCHRELIAB > 0` (FSBB, RSBB), the variable a node is split on is selected at every node, in
+  place of strong branching to the depth `STGBCHDEPTH`: the pseudocosts of a variable are the mean gains of the
+  bounds of its left and right children over that of their parent, per unit of width removed relative to the root
+  range, observed on every child relaxed and on every child bounded by strong branching; the score of a candidate is
+  predicted from its pseudocosts, and the candidates with fewer than `BCHRELIAB` observations in either direction
+  are bounded by strong branching first -- by decreasing violation score with `BCHVAR = VIOL`, then by decreasing
+  predicted score --, at most `STGBCHVMAX` of them, until `BCHLOOKAHEAD` (4) in a row do not improve the best score.
+  `BCHSCORE = PRODUCT` scores a variable by the product of the gains of its children, each at least 1e-6, in place of
+  their weighted sum (`WEIGHTED`, 5/6 for the smaller and 1/6 for the larger, the score of strong branching so far).
+  Off by default.  The probing of a candidate in strong branching is shared by both (`SBBSLV::_probe_variable`).
 * **Integer variables branched on in `MINLGO`** (`MINLGO::Options::BCHINT`, new; `MINLPREF::linear_variables`,
   `MINLPREF::untied_linear_variables`, new).  FSBB and RSBB branched on every variable, integer ones included, while
   the relaxation of a node is a MIP that enforces their integrality.  With `BCHINT = TIED` (the default), an integer

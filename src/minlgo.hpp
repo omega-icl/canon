@@ -160,6 +160,8 @@ With mc::MINLGO::Options::BCHVAR = VIOL, the variable a node is split on is sele
 
 With mc::MINLGO::Options::STGBCHDEPTH > 0, the variable a node is split on is selected by strong branching at the depths below that value: the two children of each candidate variable are bounded, with mc::MINLGO::Options::STGBCHDRMAX rounds of bound tightening at most, and the variable with the best score is selected, where the score of a variable is the weighted sum of the bounds of its children (5/6 for the weaker bound, 1/6 for the stronger one). The variables whose scores are within mc::MINLGO::Options::STGBCHRTOL and mc::MINLGO::Options::STGBCHATOL of the best one are left to the range criterion. The candidates are the variables that can be split, or the mc::MINLGO::Options::STGBCHVMAX widest ones relative to the root range. The children of the variable selected inherit their bounds from strong branching, and are not created when found infeasible or dominated by the incumbent; a point of a child that improves the incumbent is kept. The children bounded are not counted as nodes (mc::MINLGO::probes). Strong branching costs two relaxations per candidate variable: it pays off where the choice of the variable matters more than that, typically in the first levels of the tree and on few candidates.
 
+With mc::MINLGO::Options::BCHRELIAB > 0, the variable a node is split on is selected by reliability branching at every node, in place of strong branching to a fixed depth: the pseudocosts of a variable are the mean gains of the bounds of its left and right children over that of their parent, per unit of width removed relative to the root range, observed on every child relaxed and every child bounded by strong branching; the score of a candidate is predicted from its pseudocosts and the widths its children would remove, and the candidates with fewer than mc::MINLGO::Options::BCHRELIAB observations in either direction are bounded by strong branching first -- by decreasing violation score with mc::MINLGO::Options::BCHVAR = VIOL, then by decreasing predicted score --, at most mc::MINLGO::Options::STGBCHVMAX of them, until mc::MINLGO::Options::BCHLOOKAHEAD of them in a row do not improve the best score. The variables whose scores are within mc::MINLGO::Options::STGBCHRTOL and mc::MINLGO::Options::STGBCHATOL of the best one are left to the range criterion. Strong branching stops as the pseudocosts become reliable, at a cost of a few relaxations in the first levels of the tree. With mc::MINLGO::Options::BCHSCORE = PRODUCT, the score of a variable is the product of the gains of its children, each at least 1e-6, in place of their weighted sum.
+
 The best bound reported is the weakest among the open nodes, the nodes fathomed within the tolerances, the unresolved nodes and the incumbent value. The status is SUCCESSFUL (or INFEASIBLE without incumbent) when no node is left, INTERRUPTED with nodes left open or unresolved, or at mc::MINLGO::Options::TIMELIMIT or after mc::MINLGO::Options::MAXITER nodes if not 0, and FAILED if the processing of a node aborted. With IPOPT before version 3.14 and its linear solver MUMPS, which cannot run in several threads, the search runs on one thread whatever mc::MINLGO::Options::SBBTHREADS.
 
 \section sec_MINLGO_optfile How are the options read from a file?
@@ -292,6 +294,12 @@ public:
       WIDTH	//!< In proportion to the widths relative to the root ranges
     };
 
+    //! @brief Score of a branching variable in strong and reliability branching, from the bound gains of its two children
+    enum BCHSCORE_TYPE{
+      WEIGHTED=0,	//!< Weighted sum of the gains, 5/6 for the smaller and 1/6 for the larger
+      PRODUCT	//!< Product of the gains, each at least 1e-6
+    };
+
     //! @brief Constructor, with the default options of global search strategy <a>STRATEGY</a>
     Options
       ( int const STRATEGY = FSBB );
@@ -360,6 +368,12 @@ public:
     double      STGBCHRTOL;
     //! @brief Absolute tolerance on the scores of strong branching, see STGBCHRTOL
     double      STGBCHATOL;
+    //! @brief Reliability branching: the branching variable is selected at every node from the pseudocosts of the candidates -- the mean bound gains of their children per unit of relative width removed --, the candidates with fewer than this number of observations in either direction being bounded by strong branching first; 0 for no reliability branching, STGBCHDEPTH then applying
+    unsigned    BCHRELIAB;
+    //! @brief Number of candidates in a row bounded by strong branching in reliability branching without improving the best score, after which strong branching stops at a node; 0 for no limit
+    unsigned    BCHLOOKAHEAD;
+    //! @brief Score of a branching variable in strong and reliability branching (BCHSCORE_TYPE)
+    int         BCHSCORE;
     //! @brief Integer variables branched on (BCHINT_TYPE): the others are left to the MIP relaxation of a node, which enforces their integrality
     int         BCHINT;
     //! @brief Selection of the branching variable (BCHVAR_TYPE)
@@ -452,6 +466,7 @@ public:
     std::string _BCHINT;
     std::string _BCHVAR;
     std::string _BCHVIOLSPLIT;
+    std::string _BCHSCORE;
     unsigned    _MINLPBND_ALLOW_NLIN = 0;
     bool        _MINLPBND_ALLOW_DISJ = false;
     unsigned    _MINLPBND_POLYOPTIM  = 0;
@@ -2224,6 +2239,10 @@ MINLGO<T>::_set_options_sbbslv
   SBBSLV<T>::options.STRONG_BRANCHING_MAXSIZE  = options.STGBCHVMAX;
   SBBSLV<T>::options.STRONG_BRANCHING_RELTOL   = options.STGBCHRTOL;
   SBBSLV<T>::options.STRONG_BRANCHING_ABSTOL   = options.STGBCHATOL;
+  SBBSLV<T>::options.PSEUDOCOST_RELIABILITY     = options.BCHRELIAB;
+  SBBSLV<T>::options.STRONG_BRANCHING_LOOKAHEAD = options.BCHLOOKAHEAD;
+  SBBSLV<T>::options.STRONG_BRANCHING_SCORE     = ( options.BCHSCORE == Options::PRODUCT? SBBSLV<T>::Options::PRODUCT:
+                                                                                         SBBSLV<T>::Options::WEIGHTED );
   SBBSLV<T>::options.BRANCHING_VARIABLE_CRITERION = ( options.BCHVAR == Options::RGABS? SBBSLV<T>::Options::RGABS:
                                                                                            SBBSLV<T>::Options::RGREL );
   SBBSLV<T>::options.SCORE_BRANCHING_USE     = ( options.BCHVAR == Options::VIOL );
@@ -2295,6 +2314,9 @@ MINLGO<T>::Options::reset
   STGBCHDRMAX    = 1;
   STGBCHRTOL     = 1e-6;
   STGBCHATOL     = 1e-9;
+  BCHRELIAB      = 0;
+  BCHLOOKAHEAD   = 4;
+  BCHSCORE       = WEIGHTED;
   BCHINT         = TIED;
   BCHVAR         = RGREL;
   BCHVIOLRTOL    = 1e-1;
@@ -2451,6 +2473,9 @@ MINLGO<T>::Options::_add_keys
     ( "STGBCHDRMAX",      opt::value<unsigned>(&STGBCHDRMAX),     "maximal rounds of bound tightening in the children bounded for strong branching" )
     ( "STGBCHRTOL",       opt::value<double>(&STGBCHRTOL),        "relative tolerance on the scores of strong branching" )
     ( "STGBCHATOL",       opt::value<double>(&STGBCHATOL),        "absolute tolerance on the scores of strong branching" )
+    ( "BCHRELIAB",        opt::value<unsigned>(&BCHRELIAB),       "reliability of the pseudocosts in reliability branching, 0 for none" )
+    ( "BCHLOOKAHEAD",     opt::value<unsigned>(&BCHLOOKAHEAD),    "candidates bounded in a row by reliability branching without improving the best score, 0 for no limit" )
+    ( "BCHSCORE",         opt::value<std::string>(&_BCHSCORE),    "score of a branching variable in strong and reliability branching (WEIGHTED, PRODUCT)" )
     ( "BCHINT",           opt::value<std::string>(&_BCHINT),      "integer variables branched on in SBBSLV (ALL, TIED, NLIN)" )
     ( "BCHVAR",           opt::value<std::string>(&_BCHVAR),      "selection of the branching variable in SBBSLV (RGREL, RGABS, VIOL)" )
     ( "BCHVIOLRTOL",      opt::value<double>(&BCHVIOLRTOL),       "relative tolerance of the selection of the branching variable by violation" )
@@ -2559,6 +2584,9 @@ MINLGO<T>::Options::operator=
   STGBCHDRMAX      = other.STGBCHDRMAX;
   STGBCHRTOL       = other.STGBCHRTOL;
   STGBCHATOL       = other.STGBCHATOL;
+  BCHRELIAB        = other.BCHRELIAB;
+  BCHLOOKAHEAD     = other.BCHLOOKAHEAD;
+  BCHSCORE         = other.BCHSCORE;
   BCHINT           = other.BCHINT;
   BCHVAR           = other.BCHVAR;
   BCHVIOLRTOL      = other.BCHVIOLRTOL;
@@ -2809,6 +2837,16 @@ MINLGO<T>::Options::_set_keys
     }
   }
 
+  if( map.count( "BCHSCORE" ) ){
+    std::string const val = _upper( _BCHSCORE );
+    if(      val == "WEIGHTED" ) BCHSCORE = WEIGHTED;
+    else if( val == "PRODUCT"  ) BCHSCORE = PRODUCT;
+    else{
+      os << "# Error: unknown score " << _BCHSCORE << " for key BCHSCORE" << std::endl;
+      return false;
+    }
+  }
+
   if( map.count( "MINLPBND.BKPTVARS" ) && ( MINLPBND.BKPTVARS < MINLPBND.ALLVARS || MINLPBND.BKPTVARS > MINLPBND.ORIGVARS ) ){
     os << "# Error: invalid value " << MINLPBND.BKPTVARS << " for key MINLPBND.BKPTVARS" << std::endl;
     return false;
@@ -2944,9 +2982,21 @@ MINLGO<T>::Options::display
                    << ( BCHVIOLSPLIT == UNIFORM? "UNIFORM": "WIDTH" ) << std::endl; break;
     case RGREL: default: os << "RGREL" << std::endl; break;
   }
-  os << std::setw(60) << "  SBBSLV MAXIMUM DEPTH FOR STRONG BRANCHING";
-  if( !STGBCHDEPTH ){ os << "-" << std::endl; return; }
-  os << STGBCHDEPTH << std::endl;
+  os << std::setw(60) << "  SBBSLV RELIABILITY OF THE PSEUDOCOSTS";
+  if( BCHRELIAB ){
+    os << BCHRELIAB << std::endl;
+    os << std::setw(60) << "  SBBSLV LOOKAHEAD OF RELIABILITY BRANCHING";
+    if( BCHLOOKAHEAD ) os << BCHLOOKAHEAD << std::endl;
+    else               os << "-" << std::endl;
+  }
+  else{
+    os << "-" << std::endl;
+    os << std::setw(60) << "  SBBSLV MAXIMUM DEPTH FOR STRONG BRANCHING";
+    if( !STGBCHDEPTH ){ os << "-" << std::endl; return; }
+    os << STGBCHDEPTH << std::endl;
+  }
+  os << std::setw(60) << "  SBBSLV SCORE OF A BRANCHING VARIABLE"
+     << ( BCHSCORE == PRODUCT? "PRODUCT": "WEIGHTED" ) << std::endl;
   os << std::setw(60) << "  SBBSLV MAXIMUM CANDIDATE VARIABLES FOR STRONG BRANCHING";
   if( STGBCHVMAX ) os << STGBCHVMAX << std::endl;
   else             os << "-" << std::endl;
