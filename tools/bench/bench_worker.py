@@ -175,6 +175,7 @@ def run(job, result_path):
         S = M.stats
         return dict(incumbent=finite(M.incumbent_value, INF), best_bound=finite(M.best_bound, INF),
                     iterations=getattr(M, "iterations", None), nodes=getattr(M, "nodes", None),
+                    probes=getattr(M, "probes", None),
                     unresolved_nodes=M.unresolved_nodes, t_total=S.walltime_all, t_setup=S.walltime_setup,
                     t_presolve=S.walltime_preproc, t_local=S.walltime_slvloc, t_mip=S.walltime_slvrel,
                     threads=S.threads)

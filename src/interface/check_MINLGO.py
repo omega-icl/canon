@@ -296,6 +296,20 @@ def main():
     check( M is not None and M.iterations == 1 and M.nodes == 0,
            "and its counters: relaxations solved %s, nodes %s" % ( ( M.iterations, M.nodes ) if M is not None else ( "-", "-" ) ) )
   if only in ( None, "FSBB" ):
+    # Strong branching in the first levels of the tree: on every variable; at every depth on two variables at most,
+    # with no bound tightening in the children bounded; on 2 threads. The children bounded are counted apart
+    def strong( M ): M.options.STGBCHDEPTH = 3
+    def strong2( M ): M.options.STGBCHDEPTH = 100; M.options.STGBCHVMAX = 2; M.options.STGBCHDRMAX = 0
+    def strongthr( M ): M.options.STGBCHDEPTH = 3; M.options.SBBTHREADS = 2
+    M0 = solve( "HS071", "FSBB" )
+    M = solve( "HS071", "FSBB", strong, " with strong branching" )
+    check( M is not None and M0 is not None and M0.probes == 0 and M.probes > 0 and M.probes % 2 == 0 and M.nodes > 1,
+           "and its counters: nodes explored %s, children bounded %s (none without strong branching)"
+           % ( ( M.nodes, M.probes ) if M is not None else ( "-", "-" ) ) )
+    solve( "HS071", "FSBB", strong2, " with strong branching at every depth on 2 variables, no bound tightening" )
+    solve( "HAVERLY2", "FSBB", strong, " with strong branching" )
+    solve( "HS071", "FSBB", strongthr, " with strong branching on 2 threads" )
+  if only in ( None, "FSBB" ):
     # Elimination of variables before a search in the space of the remaining ones: with FSBB, through the linear constraints only
     def reduce2( M ): M.options.REDUCE = 2
     M = solve( "HAVERLY2", "FSBB", reduce2, " with REDUCE = 2" )
@@ -407,6 +421,8 @@ def main():
          "NCVX: one iteration, quadratization, quadratic terms retained in the relaxations but not in presolve, safe bounds" )
   check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
          "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
+  check( O.STGBCHDEPTH == 0 and O.STGBCHVMAX == 0 and O.STGBCHDRMAX == 1 and O.STGBCHRTOL == 1e-6 and O.STGBCHATOL == 1e-9,
+         "defaults: no strong branching; every variable, one round of bound tightening, tolerances 1e-6 and 1e-9 with it" )
   check( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 and O.MINLPBND.BKPTDELTA == 0. and O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS
          and not O.BKPTINC and O.MINLPBND.OBBTCONT,
          "defaults: relative feasibility tolerance 1e-7 for the local solutions, breakpoints at the relaxation point on all image variables" )

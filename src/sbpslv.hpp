@@ -464,10 +464,17 @@ private:
   std::pair<NODE*,NODE*> _branch_node( NODE* pNode, unsigned ivar, unsigned iter );
   std::pair<unsigned,double> _select_branching_variable
     ( NODE* pNode, std::set<unsigned> const& branch_set, unsigned iter,
-      WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess );
+      WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess,
+      std::vector<NODE*>* cut = nullptr );
   std::pair<unsigned,double> _strong_branching
     ( NODE* pNode, std::set<unsigned> const& branch_set, unsigned iter,
-      WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess );
+      WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess,
+      std::vector<NODE*>* cut );
+  std::pair<unsigned,double> _range_branching
+    ( NODE const* pNode, std::set<unsigned> const& branch_set ) const;
+  // Outer nodes for the parts of domain P0 outside its contraction P
+  void _outer_slabs
+    ( std::vector<T> const& P0, std::vector<T> const& P, std::vector<NODE*>& cut );
 
   // Display
   void _display_init ();
@@ -515,8 +522,13 @@ public:
   typename SBPSLV<T>::NODETYPE& type()       { return _type; }
   typename SBPSLV<T>::STATUS    status()const{ return _status; }
   std::pair<unsigned,T>&        parent()     { return _parent; }
+  //! @brief Whether the node is assessed for strong branching
   bool&                         strongbranch(){ return _strongbranch; }
+  //! @brief Whether the measure of the node is below the stopping tolerance
   bool&                         converged()   { return _converged;    }
+  //! @brief Whether strong branching is interrupted in the node, as in its parent: its candidates
+  //!        were found not to discriminate
+  bool&                         nostrongbranch(){ return _nostrongbranch; }
 
   arma::mat const& A() const { return _A; }
   arma::mat&       A()       { return _A; }
@@ -535,7 +547,7 @@ public:
       std::set<unsigned> const& depend,
       typename SBPSLV<T>::NODETYPE type,
       std::pair<unsigned,T> const& parent,
-      bool converged, U* data );
+      bool nostrongbranch, U* data );
 
   virtual ~SBPSLVNode() {}
 
@@ -557,6 +569,7 @@ private:
   std::pair<unsigned,T>          _parent;
   bool                           _strongbranch;
   bool                           _converged;
+  bool                           _nostrongbranch;
   void*                          _data;
   arma::mat                _A;
   std::vector<T>                 _P;
@@ -650,22 +663,29 @@ SBPSLV<T,NODE,LT_NODE>::_assess_node
   // Parts removed by a contraction: for each variable, the slabs below and above its contracted
   // range, with the previous variables in their contracted ranges and the next ones in their
   // ranges before contraction
-  if( options.STORE_OUTER && cut && s != ABORT && P0.size() == pNode->P().size() ){
-    std::vector<T> B = P0;
-    for( unsigned i=0; i<P0.size(); i++ ){
-      double const l0 = Op<T>::l( P0[i] ), u0 = Op<T>::u( P0[i] ),
-                   l1 = Op<T>::l( pNode->P(i) ), u1 = Op<T>::u( pNode->P(i) );
-      if( l1 > l0 ){ B[i] = T( l0, l1 ); cut->push_back( _outer_node( B ) ); }
-      if( u1 < u0 ){ B[i] = T( u1, u0 ); cut->push_back( _outer_node( B ) ); }
-      B[i] = pNode->P(i);
-    }
-  }
+  if( options.STORE_OUTER && cut && s != ABORT && P0.size() == pNode->P().size() )
+    _outer_slabs( P0, pNode->P(), *cut );
 
   // The assessment may have contracted the node: its measure is that of the contracted domain
   pNode->_status  = s;
   pNode->_measure = measure( pNode );
   if( pNode->_measure < options.STOPPING_TOLERANCE ) pNode->_converged = true;
   return s;
+}
+
+template <typename T, typename NODE, typename LT_NODE>
+inline void
+SBPSLV<T,NODE,LT_NODE>::_outer_slabs
+( std::vector<T> const& P0, std::vector<T> const& P, std::vector<NODE*>& cut )
+{
+  std::vector<T> B = P0;
+  for( unsigned i=0; i<P0.size(); i++ ){
+    double const l0 = Op<T>::l( P0[i] ), u0 = Op<T>::u( P0[i] ),
+                 l1 = Op<T>::l( P[i] ),  u1 = Op<T>::u( P[i] );
+    if( l1 > l0 ){ B[i] = T( l0, l1 ); cut.push_back( _outer_node( B ) ); }
+    if( u1 < u0 ){ B[i] = T( u1, u0 ); cut.push_back( _outer_node( B ) ); }
+    B[i] = P[i];
+  }
 }
 
 template <typename T, typename NODE, typename LT_NODE>
@@ -950,7 +970,19 @@ SBPSLV<T,NODE,LT_NODE>::_process_node
       return res;
     }
     branch_var = _select_branching_variable( pNode, branch_set, dispatch_index, wctx,
-                                             res.walltime_assess ).first;
+                                             res.walltime_assess, &res.outer_children ).first;
+
+    // Strong branching may have reduced the domain of the node: a variable that cannot be split
+    // any more is not branched on
+    if( branch_var < _np && !_splittable( pNode, branch_var ) ){
+      std::set<unsigned> const reduced_set = _branching_variable_set( pNode );
+      if( reduced_set.empty() ){
+        res.unresolved = true;
+        res.action     = "UNRESOLVED";
+        return res;
+      }
+      branch_var = _range_branching( pNode, reduced_set ).first;
+    }
   }
   catch( Exceptions& e ){
     obranch << "ABORT:" << e.what();
@@ -1032,12 +1064,12 @@ SBPSLV<T,NODE,LT_NODE>::_branch_node
   Ptmp[ivar] = part.first;
   NODE* pL = new NODE( this, Ptmp, pNode->A(), ++_node_count,
     pNode->depth()+1, iter, pNode->depend(), LEFT,
-    std::make_pair(ivar, pNode->P(ivar)), pNode->converged(), pNode->data() );
+    std::make_pair(ivar, pNode->P(ivar)), pNode->nostrongbranch(), pNode->data() );
 
   Ptmp[ivar] = part.second;
   NODE* pR = new NODE( this, Ptmp, pNode->A(), ++_node_count,
     pNode->depth()+1, iter, pNode->depend(), RIGHT,
-    std::make_pair(ivar, pNode->P(ivar)), pNode->converged(), pNode->data() );
+    std::make_pair(ivar, pNode->P(ivar)), pNode->nostrongbranch(), pNode->data() );
 
   pL->tags() = pNode->tags();
   pR->tags() = pNode->tags();
@@ -1090,11 +1122,18 @@ SBPSLV<T,NODE,LT_NODE>::_branching_score_subset
     if( its == pNode->scores().end() ) throw Exceptions(Exceptions::SCORE);
     all.insert(*its);
   }
-  for( auto it=all.begin(); it!=all.end(); ++it ){
-    if( it->second >= all.rbegin()->second*(1.-options.SCORE_BRANCHING_RELTOL)
-                      - options.SCORE_BRANCHING_ABSTOL
+  if( all.empty() ) return;
+
+  // Keep the variables whose score is within tolerance of the best one, and no more of them than
+  // the maximal size
+  double const best = all.rbegin()->second;
+  double const threshold = best - std::fabs( best ) * options.SCORE_BRANCHING_RELTOL
+                         - options.SCORE_BRANCHING_ABSTOL;
+  size_t nkept = all.size();
+  for( auto it=all.begin(); it!=all.end(); ++it, --nkept ){
+    if( !( it->second < threshold )
      && (!options.SCORE_BRANCHING_MAXSIZE
-       || branch_set.size() < options.SCORE_BRANCHING_MAXSIZE) ) break;
+       || nkept <= options.SCORE_BRANCHING_MAXSIZE) ) break;
     branch_set.erase(it->first);
   }
 }
@@ -1103,12 +1142,21 @@ template <typename T, typename NODE, typename LT_NODE>
 inline std::pair<unsigned,double>
 SBPSLV<T,NODE,LT_NODE>::_select_branching_variable
 ( NODE* pNode, std::set<unsigned> const& branch_set, unsigned iter,
-  WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess )
+  WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess,
+  std::vector<NODE*>* cut )
 {
   if( pNode->depth() < options.STRONG_BRANCHING_MAXDEPTH
-   && !pNode->converged() && branch_set.size() > 1 )
-    return _strong_branching( pNode, branch_set, iter, wctx, walltime_assess );
+   && !pNode->nostrongbranch() && branch_set.size() > 1 )
+    return _strong_branching( pNode, branch_set, iter, wctx, walltime_assess, cut );
 
+  return _range_branching( pNode, branch_set );
+}
+
+template <typename T, typename NODE, typename LT_NODE>
+inline std::pair<unsigned,double>
+SBPSLV<T,NODE,LT_NODE>::_range_branching
+( NODE const* pNode, std::set<unsigned> const& branch_set ) const
+{
   std::pair<unsigned,double> sel(_np, -1.);
   switch( options.BRANCHING_VARIABLE_CRITERION ){
     case Options::RGREL:
@@ -1135,11 +1183,13 @@ template <typename T, typename NODE, typename LT_NODE>
 inline std::pair<unsigned,double>
 SBPSLV<T,NODE,LT_NODE>::_strong_branching
 ( NODE* pNode, std::set<unsigned> const& branch_set, unsigned iter,
-  WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess )
+  WorkerContextBase* wctx, std::chrono::microseconds& walltime_assess,
+  std::vector<NODE*>* cut )
 {
-  unsigned var_branch = _np;
   double min_branch = 0./0., max_branch = 0./0.;
   std::vector<T> P_upd = pNode->P();
+  std::vector<std::pair<unsigned,double>> candidates;
+  candidates.reserve( branch_set.size() );
 
   for( auto v : branch_set ){
     auto ch = _branch_node( pNode, v, iter );
@@ -1171,27 +1221,39 @@ SBPSLV<T,NODE,LT_NODE>::_strong_branching
       else                   hull = Op<T>::hull(ch.first->P(ip), ch.second->P(ip));
       if( Op<T>::inter(inter, P_upd[ip], hull) ) P_upd[ip] = inter;
     }
-    if( !(meas >= min_branch) ){ var_branch = v; min_branch = meas; }
+    candidates.push_back( { v, meas } );
+    if( !(meas >= min_branch) ) min_branch = meas;
     if( !(meas <= max_branch) ) max_branch = meas;
     delete ch.first; delete ch.second;
 
+    // A variable whose children are settled is branched on at once, in the domain of the node
     if( !(min_branch > options.STRONG_BRANCHING_ABSTOL) )
-      return {var_branch, min_branch};
+      return {v, min_branch};
   }
 
-  // Update node domain
+  // Update node domain; the parts removed hold no point of the set: they are outer nodes
+  std::vector<T> const P0 = pNode->P();
   for( unsigned ip=0; ip<_np; ip++ ){
     if( pNode->depend().count(ip) ) continue;
     T inter;
     if( Op<T>::inter(inter, pNode->P(ip), P_upd[ip]) ) pNode->P(ip) = inter;
   }
+  if( options.STORE_OUTER && cut ) _outer_slabs( P0, pNode->P(), *cut );
 
-  if( max_branch < pNode->measure()
-   && max_branch < min_branch*(1.+options.STRONG_BRANCHING_RELTOL)
-                   + options.STRONG_BRANCHING_ABSTOL )
-    pNode->converged() = true;
+  double const tol_branch = min_branch*(1.+options.STRONG_BRANCHING_RELTOL)
+                          + options.STRONG_BRANCHING_ABSTOL;
+  if( max_branch < pNode->measure() && max_branch < tol_branch )
+    pNode->nostrongbranch() = true;
 
-  return {var_branch, min_branch};
+  // The variables whose measure is within tolerance of the best one, and that can still be split
+  // in the reduced domain, are left to the range criterion
+  std::set<unsigned> set_best;
+  for( auto const& [v,meas] : candidates )
+    if( !( meas > tol_branch ) && _splittable( pNode, v ) ) set_best.insert( v );
+  if( set_best.empty() )
+    for( auto const& [v,meas] : candidates )
+      if( !( meas > min_branch ) ) return {v, min_branch}; // the caller checks that v can be split
+  return { _range_branching( pNode, set_best ).first, min_branch };
 }
 
 // ── Display ───────────────────────────────────────────────────────────
@@ -1485,7 +1547,7 @@ SBPSLVNode<T>::SBPSLVNode
   unsigned index, unsigned iter )
 : _pSBP(pSBP), _depth(0), _index(index), _iter(iter),
   _type(SBPSLV<T>::ROOT),
-  _strongbranch(false), _converged(false), _data(nullptr),
+  _strongbranch(false), _converged(false), _nostrongbranch(false), _data(nullptr),
   _P(P)
 {
   _A = arma::eye<arma::mat>(_pSBP->np(), _pSBP->np());
@@ -1503,10 +1565,10 @@ SBPSLVNode<T>::SBPSLVNode
   std::set<unsigned> const& depend,
   typename SBPSLV<T>::NODETYPE type,
   std::pair<unsigned,T> const& parent,
-  bool converged, U* data )
+  bool nostrongbranch, U* data )
 : _pSBP(pSBP), _depth(depth), _index(index), _iter(iter),
   _type(type), _depend(depend),
-  _parent(parent), _strongbranch(false), _converged(converged),
+  _parent(parent), _strongbranch(false), _converged(false), _nostrongbranch(nostrongbranch),
   _data(data), _A(A), _P(P)
 {
   _measure = _pSBP->measure(this);

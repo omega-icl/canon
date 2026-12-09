@@ -301,6 +301,19 @@ int main( int argc, char** argv )
     MINLCP_CHECK( below, "set 1, max length: every open box below tolerance in each variable" );
   }
 
+  // strong branching with the outer boxes kept, serially and on 2 threads: the boxes partition the
+  // declared box, the parts that strong branching removes from a box included
+  for( unsigned const nthreads : { 1u, 2u } ){
+    mc::FFGraph DAG; mc::FFVar X[2]; CP_t CP; set_options( CP ); model1( CP, DAG, X );
+    CP.options.STGBCHDEPTH = 6; CP.options.OUTERBOXES = true; CP.options.SBPTHREADS = nthreads; CP.options.PRESOLVE = 0;
+    std::string const what = "set 1, strong branching, outer boxes kept, " + std::to_string( nthreads ) + " thread(s): ";
+    CP.setup(); CP.presolve( nullptr, nullptr, nul );
+    MINLCP_CHECK( CP.solve( nul ) == CP_t::SUCCESSFUL, what << "solve" );
+    cover( CP, {-2.,-2.}, {2.,2.}, in1, out1, covered, sound, 2 );
+    double const atot = area( CP.inner_boxes() ) + area( CP.open_boxes() ) + area( CP.unresolved_boxes() ) + area( CP.outer_boxes() );
+    MINLCP_CHECK( covered && sound && std::fabs( atot - 16. ) < 1e-9, what << "cover, and boxes partition the declared box (total area " << atot << ")" );
+  }
+
   // minimum branching width: unresolved boxes
   {
     mc::FFGraph DAG; mc::FFVar X[2]; CP_t CP; set_options( CP, CP_t::Options::FSBP, 1e-3 ); model1( CP, DAG, X );

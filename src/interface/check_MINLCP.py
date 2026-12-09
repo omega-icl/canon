@@ -144,6 +144,15 @@ check( len( M.inner_boxes ) == n_inner and len( M.open_boxes ) == n_open and out
        "outer boxes kept: same search, and the boxes partition the declared box" )
 check( abs( M.inner_volume + M.open_volume + M.outer_volume - 16 ) < 1e-9 and abs( M.outer_volume - area( outer ) ) < 1e-9,
        "outer boxes kept: inner, open and outer volumes add up to that of the declared box" )
+# with strong branching, which removes parts of a box: these are outer boxes too
+for nthr in ( 1, 2 ):
+  MS = MINLCP(); setopt( MS ); build1( MS ); MS.options.OUTERBOXES = True; MS.options.STGBCHDEPTH = 6; MS.options.PRESOLVE = 0
+  MS.options.SBPTHREADS = nthr; MS.setup(); MS.presolve()
+  stat = MS.solve()
+  covered, sound = cover( MS, [-2,-2], [2,2], in1, out1, 2 )
+  atot = area( MS.inner_boxes ) + area( MS.open_boxes ) + area( MS.unresolved_boxes ) + area( MS.outer_boxes )
+  check( stat == MINLCP.SUCCESSFUL and covered and sound and abs( atot - 16 ) < 1e-9,
+         "strong branching, outer boxes kept, %d thread(s): cover, and the boxes partition the declared box (total area %.10g)" % ( nthr, atot ) )
 rng = random.Random( 7 )
 check( not any( in1( [ rng.uniform( B[0].l, B[0].u ), rng.uniform( B[1].l, B[1].u ) ] ) for B in outer for k in range( 10 ) ),
        "outer boxes kept: no feasible sample in them" )

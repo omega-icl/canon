@@ -143,6 +143,11 @@ pyMINLGOOptions
  .def_readwrite( "SBBLAZYPRUNE", &MINLGO::Options::SBBLAZYPRUNE, "Lazy pruning of nodes in parallel branch-and-bound [Default: True]" )
  .def_readwrite( "SBBDISPFREQ",  &MINLGO::Options::SBBDISPFREQ,  "Minimum interval (in seconds) between progress displays in branch-and-bound, <=0 for every node [Default: 5]" )
  .def_readwrite( "SBBMINDIAM",   &MINLGO::Options::SBBMINDIAM,   "Width of a continuous variable, relative to its range at the root, below which branch-and-bound no longer branches on it; a node with no variable left to branch on is left unresolved, its bound kept in the best bound, and the search ends INTERRUPTED [Default: 1e-8]" )
+ .def_readwrite( "STGBCHDEPTH",  &MINLGO::Options::STGBCHDEPTH,  "Depth below which branch-and-bound selects the branching variable by strong branching: both children of every candidate variable are bounded, and the variable of best score is branched on; 0 for none [Default: 0]" )
+ .def_readwrite( "STGBCHVMAX",   &MINLGO::Options::STGBCHVMAX,   "Maximal number of candidate variables in strong branching: those of widest range relative to the root; 0 for every branching variable [Default: 0]" )
+ .def_readwrite( "STGBCHDRMAX",  &MINLGO::Options::STGBCHDRMAX,  "Maximum rounds of optimization-based bound tightening in the children bounded for strong branching, at most MINLPBND.OBBTMAX [Default: 1]" )
+ .def_readwrite( "STGBCHRTOL",   &MINLGO::Options::STGBCHRTOL,   "Relative tolerance on the scores of strong branching: the variables whose score is within max(STGBCHATOL, STGBCHRTOL x |best score|) of the best one are left to the widest relative range [Default: 1e-6]" )
+ .def_readwrite( "STGBCHATOL",   &MINLGO::Options::STGBCHATOL,   "Absolute tolerance on the scores of strong branching, see STGBCHRTOL [Default: 1e-9]" )
  .def_readwrite( "MINLPSLV",     &MINLGO::Options::MINLPSLV,     "Options of the local search (MINLPSLV.Options), incl. the NLP solver MINLPSLV.NLPSLV.SOLVER and the MIP solver MINLPSLV.MIPSLV.SOLVER" )
  .def_readwrite( "MINLPBND",     &MINLGO::Options::MINLPBND,     "Options of the relaxations during the global search (MINLPBND.Options), incl. the MIP solver MINLPBND.MIPSLV.SOLVER" )
  .def_readwrite( "MINLPPRE",     &MINLGO::Options::MINLPPRE,     "Options of the relaxations during presolve (MINLPBND.Options), incl. the MIP solver MINLPPRE.MIPSLV.SOLVER" )
@@ -248,6 +253,11 @@ pyMINLGO
    "nodes",
    []( MINLGO const& self ){ return self.nodes(); },
    "number of nodes explored by the last search with strategy FSBB or RSBB; 0 with the other strategies, and where the presolve settles the model"
+ )
+ .def_property_readonly(
+   "probes",
+   []( MINLGO const& self ){ return self.probes(); },
+   "number of child nodes bounded for strong branching by the last search with strategy FSBB or RSBB (see options.STGBCHDEPTH); they are not counted in nodes"
  )
  .def_property_readonly(
    "variable_bounds",

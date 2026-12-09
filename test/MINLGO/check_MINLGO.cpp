@@ -343,6 +343,13 @@ int main( int argc, char** argv )
   if( only < 0 || only == OPT::FSBB ){
     solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.SBBTHREADS = 2; }, " on 2 threads" );
     solve( probs[3], OPT::FSBB, []( GO& M ){ M.options.SBBTHREADS = 2; }, " on 2 threads" );
+    // Strong branching in the first levels of the tree: on every variable; at every depth on two
+    // variables at most, with no bound tightening in the children bounded; on 2 threads
+    solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.STGBCHDEPTH = 3; }, " with strong branching" );
+    solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.STGBCHDEPTH = 100; M.options.STGBCHVMAX = 2; M.options.STGBCHDRMAX = 0; },
+           " with strong branching at every depth on 2 variables, no bound tightening" );
+    solve( probs[3], OPT::FSBB, []( GO& M ){ M.options.PRESOLVE = 0; M.options.STGBCHDEPTH = 3; }, " with strong branching, no presolve" );
+    solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.STGBCHDEPTH = 3; M.options.SBBTHREADS = 2; }, " with strong branching on 2 threads" );
     solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.MINLPBND.RELAXMETH = { M.options.MINLPBND.DRL, M.options.MINLPBND.SCDRL };
                                                M.options.MINLPBND.SCMODPROP = 3; }, " with DRL+SCDRL" );
     // Chebyshev-derived cuts on their own: the ranges of the functions are those of each node
@@ -695,6 +702,21 @@ int main( int argc, char** argv )
       MINLGO_CHECK( M.nodes() == 1 && M.iterations() == 0, "and one node explored: " << M.nodes() );
     }
 
+    // Strong branching: the children bounded are counted apart from the nodes
+    if( only < 0 || only == OPT::FSBB ){
+      unsigned nodes[2], probes[2]; int stat[2];
+      for( unsigned k=0; k<2; k++ ){
+        mc::FFGraph DAG; GO M; std::ostringstream os;
+        probs[0].build( M, DAG ); setopt( M, OPT::FSBB ); M.options.STGBCHDEPTH = 3*k;
+        M.setup(); M.presolve( nullptr, nullptr, nullptr, os );
+        stat[k] = M.optimize( os ); nodes[k] = M.nodes(); probes[k] = M.probes();
+      }
+      MINLGO_CHECK( stat[0] == GO::SUCCESSFUL && stat[1] == GO::SUCCESSFUL && !probes[0] && probes[1] > 0 && !( probes[1] % 2 )
+          && nodes[0] > 1 && nodes[1] > 1,
+             "HS071, FSBB: no child bounded without strong branching, " << probes[1] << " with it at depths below 3 (" << nodes[0]
+             << " and " << nodes[1] << " nodes)" );
+    }
+
     // Interruption by the iteration limit: an incumbent and a valid bound
     if( only < 0 || only == OPT::FSBB ){
       mc::FFGraph DAG; GO M; std::ostringstream os;
@@ -727,6 +749,8 @@ int main( int argc, char** argv )
            "defaults: relative feasibility tolerance 1e-7 for the local solutions, breakpoints at the relaxation point on all image variables" );
     MINLGO_CHECK( O.SBBMINDIAM == 1e-8 && !O.MINLPBND.ELIMGSBND,
            "defaults: minimum relative width 1e-8 of a branching variable, no invertibility check in the elimination" );
+    MINLGO_CHECK( O.STGBCHDEPTH == 0 && O.STGBCHVMAX == 0 && O.STGBCHDRMAX == 1 && O.STGBCHRTOL == 1e-6 && O.STGBCHATOL == 1e-9,
+           "defaults: no strong branching; every variable, one round of bound tightening, tolerances 1e-6 and 1e-9 with it" );
     O.reset( OPT::PWREF );
     MINLGO_CHECK( O.STRATEGY == OPT::PWREF && O.MAXITER == 10 && O.BKPTINC && O.MINLPBND.OBBTCONT && O.MINLPPRE.OBBTCONT,
            "reset( PWREF ): breakpoint at the incumbent, bound tightening on the continuous relaxation" );
@@ -831,7 +855,8 @@ int main( int argc, char** argv )
     OPT O; std::ostringstream err;
     O.CVRTOL = 0.5; O.MINLPBND.OBBTMAX = 17;
     bool const ok = O.read( optfile( "check_MINLGO_new.opt",
-      "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nSBBTHREADS = 3\nSBBMINDIAM = 1e-6\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nPREMIPSAFEBND = 0\n"
+      "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nSBBTHREADS = 3\nSBBMINDIAM = 1e-6\n"
+      "STGBCHDEPTH = 4\nSTGBCHVMAX = 3\nSTGBCHDRMAX = 0\nSTGBCHRTOL = 1e-4\nSTGBCHATOL = 1e-7\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nPREMIPSAFEBND = 0\n"
       "RELAXMETH = DRL, scdrl\nPOLYDCCUTS = 1\nPOLYDCTOL = 1e-9\nPOLYDCMAXRATIO = 20\nSCPOLYBASIS = 0\nSCPOLYSCALE = 0\nSCPOLYPRODUCT = 1\n"
       "SCPOLYQUADBASIS = 0\nSCPOLYORDER = 1\nSCPOLYREDUC = 1\nSCPOLYPSDCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYDCTOL = 1e-8\nSCPOLYDCMAXRATIO = 5\n"
       "NCOCUTS = 1\nREDELIM = 1\nREDDIVCHK = 0\nMIPFEASTOL = 1e-8\n"
@@ -839,7 +864,8 @@ int main( int argc, char** argv )
       "[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nMIPOPTIMTOL = 1e-8\nNLPFEASREL = 1e-6\n" ), err );
     auto const& B = O.MINLPBND;
     MINLGO_CHECK( ok && O.STRATEGY == OPT::FSBB && O.MAXITER == 44 && O.CVRTOL == 1e-3 && B.OBBTMAX == 2 && O.SBBTHREADS == 3
-        && O.SBBMINDIAM == 1e-6 && B.ELIMGSBND && !B.ELIMLINPREF && OPT().MINLPBND.ELIMLINPREF
+        && O.SBBMINDIAM == 1e-6 && O.STGBCHDEPTH == 4 && O.STGBCHVMAX == 3 && O.STGBCHDRMAX == 0 && O.STGBCHRTOL == 1e-4
+        && O.STGBCHATOL == 1e-7 && B.ELIMGSBND && !B.ELIMLINPREF && OPT().MINLPBND.ELIMLINPREF
         && B.ELIMMAXDIAM == 1e6 && OPT().MINLPBND.ELIMMAXDIAM == 1e10,
            "new option file: STRATEGY = fsbb resets the options (CVRTOL, OBBTMAX back to defaults), then the other keys apply (MAXITER = 44)"
            << ( ok? "": " -- " + err.str() ) );

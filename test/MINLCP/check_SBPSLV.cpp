@@ -82,6 +82,67 @@ protected:
   }
 };
 
+// Ball { x: |x|^2 <= 1 } in n dimensions, with a contraction of each variable from the others, which
+// is weaker on wider boxes as with few rounds of bound tightening
+class BALL : public mc::SBPSLV<I>
+{
+public:
+  unsigned n = 2;
+  bool contract  = false;
+  bool integer_x = false;
+  std::atomic<bool> badsplit{false};
+
+  struct Ctx : WorkerContextBase {};
+  std::unique_ptr<WorkerContextBase> make_worker_context() override
+    { return std::unique_ptr<WorkerContextBase>( new Ctx ); }
+
+  STATUS assess( mc::SBPSLVNode<I>* node, WorkerContextBase* wctx ) override
+  {
+    // a node from the split of an integer variable with a single value left
+    if( integer_x && node->depth() && !node->parent().first && mc::Op<I>::diam( node->parent().second ) < 1. ) badsplit = true;
+    if( integer_x ){
+      double const l = std::ceil( mc::Op<I>::l(node->P(0)) ), u = std::floor( mc::Op<I>::u(node->P(0)) );
+      if( l > u ) return OUTER;
+      node->P(0) = I( l, u );
+    }
+    if( contract ){
+      double w = 0.;
+      for( unsigned j=0; j<n; j++ ) w = std::max( w, mc::Op<I>::diam( node->P(j) ) );
+      for( unsigned i=0; i<n; i++ ){
+        double s = 1. + w;
+        for( unsigned j=0; j<n; j++ ) if( j != i ) s -= mc::Op<I>::l( mc::Op<I>::sqr( node->P(j) ) );
+        if( s < 0. ) return OUTER;
+        if( !mc::Op<I>::inter( node->P(i), node->P(i), I( -std::sqrt(s) - 1e-12, std::sqrt(s) + 1e-12 ) ) ) return OUTER;
+      }
+    }
+    I r2( 0. );
+    for( unsigned i=0; i<n; i++ ) r2 += mc::Op<I>::sqr( node->P(i) );
+    if( mc::Op<I>::l(r2) > 1. ) return OUTER;
+    if( mc::Op<I>::u(r2) <= 1. ) return INNER;
+    return UNDETERMINED;
+  }
+
+  double volume( t_Nodes const& nodes ) const
+  {
+    double a = 0.;
+    for( auto const* nd : nodes ){ double v = 1.; for( unsigned i=0; i<n; i++ ) v *= mc::Op<I>::diam(nd->P(i)); a += v; }
+    return a;
+  }
+
+protected:
+  std::pair<I,I> _partition_variable_domain( mc::SBPSLVNode<I> const* node, unsigned ivar ) const override
+  {
+    if( !integer_x || ivar ) return mc::SBPSLV<I>::_partition_variable_domain( node, ivar );
+    double const l = mc::Op<I>::l(node->P(0)), u = mc::Op<I>::u(node->P(0)), m = std::floor( 0.5*(l+u) );
+    return { I(l,m), I(m+1.,u) };
+  }
+  bool _splittable( mc::SBPSLVNode<I> const* node, unsigned ip ) const override
+  {
+    if( integer_x && !ip ) return mc::Op<I>::diam(node->P(0)) >= 1.;
+    return mc::SBPSLV<I>::_splittable( node, ip );
+  }
+};
+
 int main()
 {
   const double PI = 3.14159265358979323846;
@@ -213,6 +274,70 @@ int main()
     SBPSLV_CHECK( S.termination() == RING::CONVERGED, "integer x: converged" );
     SBPSLV_CHECK( allint && !S.inner_nodes().empty(), "integer x: inner nodes at integer x" );
     SBPSLV_CHECK( len <= 2. && len > 1.99, "integer x: slice x = 0 of length 2" );
+  }
+
+  // Strong branching with a contraction and the outer nodes kept: the inner, open and outer nodes
+  // partition the domain, the same in several threads
+  {
+    double a_in0 = 0.; size_t n_in0 = 0, n_op0 = 0;
+    for( unsigned nthr : { 1u, 3u } ){
+      BALL S; S.options.DISPLAY_LEVEL = 0; S.options.STOPPING_TOLERANCE = 2e-2;
+      S.contract = true; S.options.STORE_OUTER = true; S.options.STRONG_BRANCHING_MAXDEPTH = 6;
+      S.options.MAX_THREADS = nthr;
+      S.variables( 2, P );
+      S.solve( nul );
+      double const a_in = S.volume( S.inner_nodes() ), a_op = S.volume( S.open_nodes() ), a_out = S.volume( S.outer_nodes() );
+      SBPSLV_CHECK( S.termination() == BALL::CONVERGED && a_in <= PI && a_in + a_op >= PI, "strong branching, contraction, " << nthr << " thread(s): cover" );
+      SBPSLV_CHECK( std::fabs( a_in + a_op + a_out - 16. ) < 1e-9, "strong branching, contraction, " << nthr << " thread(s): inner, open and outer nodes partition the domain (area "
+                    << a_in + a_op + a_out << " of 16)" );
+      if( nthr == 1 ){ a_in0 = a_in; n_in0 = S.inner_nodes().size(); n_op0 = S.open_nodes().size(); }
+      else SBPSLV_CHECK( std::fabs( a_in - a_in0 ) < 1e-12 && S.inner_nodes().size() == n_in0 && S.open_nodes().size() == n_op0, "strong branching, contraction, 3 threads: same partition as serial" );
+    }
+  }
+
+  // Strong branching whose children do not discriminate: the range decides, not the lowest index
+  {
+    I P3[3] = { I(-2.,2.), I(-2.,2.), I(-2.,2.) };
+    BALL S; S.n = 3; S.options.DISPLAY_LEVEL = 0; S.options.STOPPING_TOLERANCE = 1e-1;
+    S.options.MEASURE = BALL::Options::RELMAXLEN; S.options.STRONG_BRANCHING_MAXDEPTH = 3;
+    S.options.MAX_NODES = 7; S.options.STORE_OUTER = true;
+    S.variables( 3, P3 );
+    S.solve( nul );
+    double wmin = 4.;
+    for( auto const* set : { &S.open_nodes(), &S.inner_nodes(), &S.outer_nodes() } )
+      for( auto* nd : *set )
+        for( unsigned i=0; i<3; i++ ) wmin = std::min( wmin, mc::Op<I>::diam( nd->P(i) ) );
+    SBPSLV_CHECK( wmin > 1.99, "strong branching, ties: no variable is branched on twice in the first three levels (smallest width " << wmin << " of 4)" );
+  }
+
+  // Strong branching that leaves an integer variable with a single value: it is not branched on
+  {
+    BALL S; S.options.DISPLAY_LEVEL = 0; S.options.STOPPING_TOLERANCE = 1e-3; S.integer_x = true;
+    S.options.STRONG_BRANCHING_MAXDEPTH = 3; S.options.MEASURE = BALL::Options::RELMAXLEN;
+    S.variables( 2, P );
+    S.solve( nul );
+    double len = 0.;
+    for( auto const* set : { &S.open_nodes(), &S.inner_nodes() } )
+      for( auto* nd : *set ) len += mc::Op<I>::diam( nd->P(1) );
+    SBPSLV_CHECK( S.termination() == BALL::CONVERGED && len >= 2. && len < 2.1, "strong branching, integer x: converged, cover (" << len << ")" );
+    SBPSLV_CHECK( !S.badsplit, "strong branching, integer x: no branching on a variable with a single value" );
+  }
+
+  // Strong branching interrupted where it does not discriminate: the nodes are not flagged converged
+  {
+    I P3[3] = { I(-2.,2.), I(-2.,2.), I(-2.,2.) };
+    BALL S; S.n = 3; S.options.DISPLAY_LEVEL = 0; S.options.STOPPING_TOLERANCE = 1e-6; S.contract = true;
+    S.options.MEASURE = BALL::Options::RELVOLUME; S.options.STRONG_BRANCHING_MAXDEPTH = 30;
+    S.options.STRONG_BRANCHING_RELTOL = 1.; S.options.STRONG_BRANCHING_ABSTOL = 0.; S.options.MAX_NODES = 2000;
+    S.variables( 3, P3 );
+    S.solve( nul );
+    unsigned nflag = 0, nstop = 0;
+    for( auto* nd : S.open_nodes() ){
+      auto* node = const_cast<mc::SBPSLVNode<I>*>( nd );
+      if( node->converged() && !( nd->measure() < 1e-6 ) ) ++nflag;
+      if( node->nostrongbranch() ) ++nstop;
+    }
+    SBPSLV_CHECK( !nflag && nstop > 0, "strong branching interrupted: no open node above the tolerance is flagged converged (" << nflag << ", " << nstop << " of " << S.open_nodes().size() << ")" );
   }
 
   std::cout << "check_SBPSLV: " << nok << " ok, " << nfail << " failed" << std::endl;

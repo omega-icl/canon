@@ -146,7 +146,10 @@ public:
         BACKOFF_BRANCHING_INTEGER     = 0.1;
         BRANCHING_MIN_RELDIAM         = 1e-8;
         STRONG_BRANCHING_MAXDEPTH     = 0;
+        STRONG_BRANCHING_MAXSIZE      = 0;
         STRONG_BRANCHING_WEIGHT       = 1./6.;
+        STRONG_BRANCHING_RELTOL       = 1e-6;
+        STRONG_BRANCHING_ABSTOL       = 1e-9;
         SCORE_BRANCHING_USE           = false;
         SCORE_BRANCHING_RELTOL        = 1e-1;
         SCORE_BRANCHING_ABSTOL        = 1e-2;
@@ -197,17 +200,23 @@ public:
     double BACKOFF_BRANCHING_INTEGER;
     //! @brief Width of a continuous variable, relative to its root range, below which it is not branched on; a node with no variable left to branch on is left unresolved (see unresolved_nodes) [Default: 1e-8]
     double BRANCHING_MIN_RELDIAM;
-    //! @brief Maximum depth for strong branching interruption
+    //! @brief Depth below which the branching variable is selected by strong branching: the two children of each candidate variable are bounded, and the variable of best score selected, where the score is the weighted sum of the bounds of the children; 0 for no strong branching [Default: 0]
     unsigned STRONG_BRANCHING_MAXDEPTH;
-    //! @brief Weighting (between 0 and 1) used to account for the left and right nodes in strong branching
+    //! @brief Maximal number of candidate variables in strong branching: the first ones under BRANCHING_VARIABLE_CRITERION; 0 for every branching variable [Default: 0]
+    unsigned STRONG_BRANCHING_MAXSIZE;
+    //! @brief Weight (between 0 and 1) of the better of the two child bounds in the score of strong branching, the worse one having the complement to 1 [Default: 1/6]
     double STRONG_BRANCHING_WEIGHT;
-    //! @brief Whether to base branching variable selection on scores
+    //! @brief Relative tolerance on the scores of strong branching: the variables whose score is within max(STRONG_BRANCHING_ABSTOL, STRONG_BRANCHING_RELTOL x |best score|) of the best one are left to BRANCHING_VARIABLE_CRITERION [Default: 1e-6]
+    double STRONG_BRANCHING_RELTOL;
+    //! @brief Absolute tolerance on the scores of strong branching, see STRONG_BRANCHING_RELTOL [Default: 1e-9]
+    double STRONG_BRANCHING_ABSTOL;
+    //! @brief Whether to restrict the branching variables to those of best score, when the subproblems set the scores of a node (SBBNode::scores) [Default: false]
     bool SCORE_BRANCHING_USE;
-    //! @brief Relative tolerance for branching variable selection based on scores
+    //! @brief Relative tolerance on the scores: the variables whose score is below the best one by more than SCORE_BRANCHING_RELTOL x |best score| + SCORE_BRANCHING_ABSTOL are not branched on; the variables without score are kept [Default: 1e-1]
     double SCORE_BRANCHING_RELTOL;
-    //! @brief Absolute tolerance for branching variable selection based on scores
+    //! @brief Absolute tolerance on the scores, see SCORE_BRANCHING_RELTOL [Default: 1e-2]
     double SCORE_BRANCHING_ABSTOL;
-    //! @brief Maximal size of branching variable selection based on scores
+    //! @brief Maximal number of variables kept on their score, those of best score; 0 for no limit [Default: 0]
     unsigned SCORE_BRANCHING_MAXSIZE;
     //! @brief Display option
     int DISPLAY_LEVEL;
@@ -260,7 +269,7 @@ public:
     //! @brief Reset statistics
     void reset()
       { walltime_all = walltime_ubd = walltime_lbd = std::chrono::microseconds(0);
-        node_inc = node_tot = node_max = 0; }
+        node_inc = node_tot = node_max = node_probe = 0; }
     //! @brief Display statistics
     //void display
     //  ( std::ostream&os=std::cout )
@@ -277,6 +286,8 @@ public:
     unsigned node_tot;
     //! @brief Maximal number of nodes in stack
     unsigned node_max;
+    //! @brief Total number of child nodes bounded for strong branching
+    unsigned node_probe;
     //! @brief Total wall-clock time (in microseconds)
     std::chrono::microseconds walltime_all;
     //! @brief Cumulated time used for upper bounding (in microseconds, summed over the threads)
@@ -525,17 +536,11 @@ protected:
   std::vector<unsigned>  _P_type;
   //! @brief Variable bounds at root node
   std::vector<T>         _P_root;
-  //! @brief Default branching variable set
-  std::set<unsigned>     _branch_set;
 
-  //! @brief Variable bounds (temporary)
-  std::vector<T>         _P_tmp;
   //! @brief Current node index
   unsigned               _node_index;
   //! @brief Current node count
   unsigned               _node_count;
-  //! @brief Current branching variable
-  unsigned               _var_branch;
   //! @brief Set of nodes
   t_Nodes                _Nodes;
   //! @brief Parallel runtime state
@@ -602,9 +607,9 @@ protected:
   //! @brief Determines whether given node can be fathomed by value dominance
   bool _fathom_by_dominance
     ( SBBNode<T>* pNode );
-  //! @brief Determines whether given node can be fathomed by value dominance for a supplied incumbent
+  //! @brief Determines whether given node can be fathomed by value dominance for a supplied incumbent; the bound of a node fathomed is recorded for the final bound, unless <a>record</a> is false (child bounded for strong branching, which is not a node)
   bool _fathom_by_dominance
-    ( SBBNode<T>* pNode, double const& f_inc )
+    ( SBBNode<T>* pNode, double const& f_inc, bool const record=true )
     const;
   //! @brief Compare incumbent candidates
   bool _better
@@ -620,19 +625,32 @@ protected:
   //! @brief Apply postprocessing to given node
   NODESTAT _postprocess
     ( SBBNode<T>* pNode, WorkerContextBase* wctx, std::ostream& os );
-  //! @brief Branch current node and create subdomains (serial path, writes to _Nodes directly)
-  NODESTAT _branch_node
-    ( SBBNode<T>* pNode, WorkerContextBase* wctx, std::ostream& os );
+  //! @brief Outcome of strong branching for the variable selected
+  struct ProbeResult
+  {
+    //! @brief Whether the variable was selected by strong branching
+    bool            valid = false;
+    //! @brief Whether the bounding of a child aborted
+    bool            abort = false;
+    //! @brief Partition of the variable domain used for the children
+    std::pair<T,T>  partition;
+    //! @brief Bounds of the left and right children, in the sense of a minimization (INF: infeasible)
+    double          fCHILD[2] = { 0., 0. };
+  };
   //! @brief Apply strong branching for branching variable selection
   std::pair<unsigned, double> _strong_branching
     ( SBBNode<T>* pNode, std::set<unsigned> const& set_branch,
-      double const& f_local, std::vector<double> const& x_local,
+      double& f_local, std::vector<double>& x_local, ProbeResult& probe,
       WorkerContextBase* wctx, std::ostream& os );
+  //! @brief Select the branching variable on the variable ranges (BRANCHING_VARIABLE_CRITERION)
+  std::pair<unsigned, double> _range_branching
+    ( SBBNode<T> const* pNode, std::set<unsigned> const& set_branch )
+    const;
   //! @brief Score branching variable
   double _score_branching
     ( const double fLEFT, const double fRIGHT )
     const;
-  //! @brief Default set of branching variables
+  //! @brief Set of branching variables: those selected, not excluded and that can be split, restricted on their scores
   void _branching_variable_set
     ( SBBNode<T> const* pNode, std::set<unsigned>& branch_set )
     const;
@@ -643,7 +661,7 @@ protected:
   //! @brief Selects the branching variable for given node using a local branching set
   std::pair<unsigned, double> _select_branching_variable
     ( SBBNode<T>* pNode, std::set<unsigned> const& branch_set,
-      double const& f_local, std::vector<double> const& x_local,
+      double& f_local, std::vector<double>& x_local, ProbeResult& probe,
       WorkerContextBase* wctx, std::ostream& os );
   //! @brief Partition branching variable domain for given node using a supplied incumbent
   std::pair<const T, const T> _partition_variable_domain
@@ -1162,7 +1180,7 @@ SBBSLV<T>::_lower_bound
         _display_record_bound( *disp, ( _pb==MIN && relaxed ), pNode->fLB() );
       if( relaxed ){
         // fathom by value dominance?
-        if( _fathom_by_dominance( pNode, f_local ) )
+        if( _fathom_by_dominance( pNode, f_local, !strongbranching ) )
           { stat = FATHOM; break; }
         // try and update local incumbent w/ relaxation solution point if applicable
         if( _feasible_relax( pNode, f_local, wctx, os ) == NORMAL
@@ -1228,7 +1246,7 @@ SBBSLV<T>::_upper_bound
         _display_record_bound( *disp, ( _pb==MAX && relaxed ), pNode->fUB() );
       if( relaxed ){
         // fathom by value dominance?
-        if( _fathom_by_dominance( pNode, f_local ) )
+        if( _fathom_by_dominance( pNode, f_local, !strongbranching ) )
           { stat = FATHOM; break; }
         // try and update local incumbent w/ relaxation solution point if applicable
         if( _feasible_relax( pNode, f_local, wctx, os ) == NORMAL
@@ -1294,7 +1312,7 @@ SBBSLV<T>::_fathom_by_dominance
 template <typename T>
 inline bool
 SBBSLV<T>::_fathom_by_dominance
-( SBBNode<T>* pNode, double const& f_inc )
+( SBBNode<T>* pNode, double const& f_inc, bool const record )
 const
 {
   // The bound of a node not processed yet is that inherited from its parent (strength)
@@ -1315,7 +1333,7 @@ const
   }
 
   // The bound of a fathomed node may be weaker than the incumbent value, by the tolerances
-  if( fathom ) _record_fathomed( f_node );
+  if( fathom && record ) _record_fathomed( f_node );
   return fathom;
 }
 
@@ -1407,48 +1425,6 @@ SBBSLV<T>::_update_incumbent
 }
 
 template <typename T>
-inline typename SBBSLV<T>::NODESTAT
-SBBSLV<T>::_branch_node
-( SBBNode<T>*pNode, WorkerContextBase* wctx, std::ostream& os )
-{
-  // Branching set update
-  _branching_variable_set( pNode, _branch_set );
-
-  // Branching variable selection (uses current global incumbent snapshot)
-  const std::vector<double> p_inc_empty;
-  std::vector<double> const& p_inc_ref = _p_inc? *_p_inc: p_inc_empty;
-  _var_branch = _select_branching_variable( pNode, _branch_set, _f_inc, p_inc_ref, wctx, os ).first;
-
-  // Partitionning
-  std::pair<const T, const T> partition = _partition_variable_domain( pNode, _var_branch, p_inc_ref );
-  _P_tmp = pNode->P();
-  _P_tmp[_var_branch] = partition.first;
-  switch( _pb ){
-  case MIN:
-    _Nodes.insert( new SBBNode<T>( this, _P_tmp, pNode->fLB(), ++_node_count,
-      pNode->depth()+1, _node_index, LEFT, std::make_pair(_var_branch,
-      pNode->P(_var_branch)), pNode->depend(), pNode->data() ) ); break;
-  case MAX:
-    _Nodes.insert( new SBBNode<T>( this, _P_tmp, -pNode->fUB(), ++_node_count,
-      pNode->depth()+1, _node_index, LEFT, std::make_pair(_var_branch,
-      pNode->P(_var_branch)), pNode->depend(), pNode->data() ) ); break;
-  }
-  _P_tmp[_var_branch] = partition.second;
-  switch( _pb ){
-  case MIN:
-    _Nodes.insert( new SBBNode<T>( this, _P_tmp, pNode->fLB(), ++_node_count,
-      pNode->depth()+1, _node_index, RIGHT, std::make_pair(_var_branch,
-      pNode->P(_var_branch)), pNode->depend(), pNode->data() ) ); break;
-  case MAX:
-    _Nodes.insert( new SBBNode<T>( this, _P_tmp, -pNode->fUB(), ++_node_count,
-      pNode->depth()+1, _node_index, RIGHT, std::make_pair(_var_branch,
-      pNode->P(_var_branch)), pNode->depend(), pNode->data() ) ); break;
-  }
-
-  return UPDATED;
-}
-
-template <typename T>
 inline double
 SBBSLV<T>::_score_branching
 ( const double fLEFT, const double fRIGHT )
@@ -1462,85 +1438,99 @@ template <typename T>
 inline std::pair<unsigned, double>
 SBBSLV<T>::_strong_branching
 ( SBBNode<T>*pNode, const std::set<unsigned>&set_branch,
-  double const& f_local, std::vector<double> const& x_local,
+  double& f_local, std::vector<double>& x_local, ProbeResult& probe,
   WorkerContextBase* wctx, std::ostream& os )
 {
-  std::pair<unsigned, double> branchsel( _np, -INF );
+  // Child subnode, with the bound of the node as its inherited bound
+  double const fNODE = ( _pb==MIN? pNode->fLB(): -pNode->fUB() );
+  std::unique_ptr<SBBNode<T>> pSubnode( new SBBNode<T>( this, pNode->P(), fNODE, pNode->index(),
+    pNode->depth()+1, pNode->iter(), LEFT, std::make_pair(0,pNode->P(0)), pNode->depend(),
+    pNode->data() ) );
+  pSubnode->strongbranch() = true;
 
-  // Create child subnode
-  SBBNode<T>* pSubnode = 0;
-  switch( _pb ){
-  case MIN:
-    pSubnode = new SBBNode<T>( this, pNode->P(), pNode->fLB(), pNode->index(),
-      pNode->depth()+1, _node_index, LEFT, std::make_pair(0,pNode->P(0)),
-      pNode->depend(), pNode->data() ); break;
-  case MAX:
-    pSubnode = new SBBNode<T>( this, pNode->P(), -pNode->fUB(), pNode->index(),
-      pNode->depth()+1, _node_index, LEFT, std::make_pair(0,pNode->P(0)),
-      pNode->depend(), pNode->data() ); break;
+  // Candidate variables: the branching set, or its first variables under the range criterion
+  std::set<unsigned> set_cand;
+  if( options.STRONG_BRANCHING_MAXSIZE && set_branch.size() > options.STRONG_BRANCHING_MAXSIZE ){
+    std::set<unsigned> set_left = set_branch;
+    while( set_cand.size() < options.STRONG_BRANCHING_MAXSIZE ){
+      unsigned const ip = _range_branching( pNode, set_left ).first;
+      set_cand.insert( ip );
+      set_left.erase( ip );
+    }
   }
-  
-  // Repeat for all variables in branching set
+  else
+    set_cand = set_branch;
+
+  // Bound both children of every candidate variable
+  struct Candidate{ unsigned var; double score; std::pair<T,T> partition; double fCHILD[2]; };
+  std::vector<Candidate> candidates;
+  candidates.reserve( set_cand.size() );
+  unsigned nprobe = 0;
+  for( auto it = set_cand.begin(); it != set_cand.end(); ++it ){
+
+    // Partition with the local incumbent, which a child may improve: the partition is kept for
+    // the children of the variable selected
+    Candidate cand{ *it, -INF, _partition_variable_domain( pNode, *it, x_local ), { 0., 0. } };
+    for( unsigned side=0; side<2; side++ ){
+
+      // A child starts from the bounds of the node: the bounding may reduce those of the subnode
+      pSubnode->P()      = pNode->P();
+      pSubnode->P(*it)   = ( side? cand.partition.second: cand.partition.first );
+      pSubnode->type()   = ( side? RIGHT: LEFT );
+      pSubnode->parent() = std::make_pair( *it, pNode->P(*it) );
+
+      // A point of the child that improves the local incumbent is kept
+      NODESTAT sb_stat;
+      switch( _pb ){
+      case MIN:
+        sb_stat = _lower_bound( pSubnode.get(), true, true, f_local, x_local, wctx, os );
+        cand.fCHILD[side] = pSubnode->fLB(); break;
+      case MAX: default:
+        sb_stat = _upper_bound( pSubnode.get(), true, true, f_local, x_local, wctx, os );
+        cand.fCHILD[side] = -pSubnode->fUB(); break;
+      }
+      ++nprobe;
+      if( sb_stat == ABORT ){
+        probe.abort = true;
+        std::lock_guard<std::mutex> lock( _rec_mtx );
+        stats.node_probe += nprobe;
+        return std::make_pair( _np, -INF );
+      }
+    }
+    cand.score = _score_branching( cand.fCHILD[0], cand.fCHILD[1] );
+    candidates.push_back( cand );
+  }
+  {
+    std::lock_guard<std::mutex> lock( _rec_mtx );
+    stats.node_probe += nprobe;
+  }
 #ifdef CANON__SBBSLV_SHOW_STRONGBRANCHING
   std::cout << "*** SCORES";
-#endif
-  double fLEFT, fRIGHT, fSCORE;
-  for( auto it = set_branch.begin(); it != set_branch.end(); ++it ){
-
-    // Simulate partitionning — use passed-in x_local, not shared _p_inc
-    pSubnode->strongbranch() = true;
-    pSubnode->parent() = std::make_pair( *it, pNode->P(*it) );
-    const std::pair<const T, const T> partition = _partition_variable_domain( pNode, *it, x_local );
-
-    // Use local scratch variables — no shared mutable state is touched
-    double f_sb = f_local;
-    std::vector<double> x_sb = x_local;
-    NODESTAT sb_stat;
-
-    // Relax left partition
-    pSubnode->P(*it) = partition.first;
-    pSubnode->type() = LEFT;
-    switch( _pb ){
-    case MIN:
-      sb_stat = _lower_bound( pSubnode, true, true, f_sb, x_sb, wctx, os );
-      fLEFT = pSubnode->fLB(); break;
-    case MAX: default:
-      sb_stat = _upper_bound( pSubnode, true, true, f_sb, x_sb, wctx, os );
-      fLEFT = -pSubnode->fUB(); break;
-    }
-    if( sb_stat == ABORT ) break;
- 
-    // Relax right partition
-    f_sb = f_local;  x_sb = x_local;  // reset scratch for right child
-    pSubnode->P(*it) = partition.second;
-    pSubnode->type() = RIGHT;
-    switch( _pb ){
-    case MIN:
-      sb_stat = _lower_bound( pSubnode, true, true, f_sb, x_sb, wctx, os );
-      fRIGHT = pSubnode->fLB(); break;
-    case MAX: default:
-      sb_stat = _upper_bound( pSubnode, true, true, f_sb, x_sb, wctx, os );
-      fRIGHT = -pSubnode->fUB(); break;
-    }
-    if( sb_stat == ABORT ) break;
-
-    // Score current variable and compare
-    fSCORE = _score_branching( fLEFT, fRIGHT );
-#ifdef CANON__SBBSLV_SHOW_STRONGBRANCHING
-    std::cout << "   " << *it << ": " << fSCORE
-              << " (" << fLEFT << "," << fRIGHT << ")";
-#endif
-    if( fSCORE > branchsel.second )
-      branchsel = std::make_pair( *it, fSCORE );
-
-    // Reset variable bounds
-    pSubnode->P() = pNode->P();
-  }
-#ifdef CANON__SBBSLV_SHOW_STRONGBRANCHING
+  for( auto const& cand : candidates )
+    std::cout << "   " << cand.var << ": " << cand.score
+              << " (" << cand.fCHILD[0] << "," << cand.fCHILD[1] << ")";
   std::cout << std::endl;
 #endif
 
-  delete pSubnode;
+  // The variables whose score is within tolerance of the best one are left to the range criterion
+  double fBEST = -INF;
+  for( auto const& cand : candidates )
+    if( cand.score > fBEST ) fBEST = cand.score;
+  double const fTOL = std::max( options.STRONG_BRANCHING_ABSTOL,
+                                options.STRONG_BRANCHING_RELTOL * std::fabs( fBEST ) );
+  std::set<unsigned> set_best;
+  for( auto const& cand : candidates )
+    if( !( cand.score < fBEST - fTOL ) ) set_best.insert( cand.var ); // a score that is not a number is kept
+  std::pair<unsigned, double> branchsel = _range_branching( pNode, set_best );
+  for( auto const& cand : candidates ){
+    if( cand.var != branchsel.first ) continue;
+    branchsel.second   = cand.score;
+    probe.valid        = true;
+    probe.partition    = cand.partition;
+    probe.fCHILD[0]    = cand.fCHILD[0];
+    probe.fCHILD[1]    = cand.fCHILD[1];
+    break;
+  }
   return branchsel;
 }
 
@@ -1635,15 +1625,15 @@ const
      || pNode->depend().find(ip) != pNode->depend().end() )
       continue;
 
+    // Allow branching on var #ip if its range can still be split
+    if( !_splittable( pNode, ip ) ) continue;
+
     // Add variable index to branching set
     branch_set.insert( ip );
   }
 
   // Preselect variables based on scores
   _branching_score_subset( pNode, branch_set );
-
-  // Interrupt if branch set is empty - internal error...
-  if( branch_set.empty() ) throw Exceptions( Exceptions::BRANCH );
 }
 
 template <typename T>
@@ -1672,12 +1662,18 @@ const
 #endif
   }
 
-  // Keep best candidates based on map of scores
-  for( auto it=allscores.begin(); it!=allscores.end(); ++it ){
-    if( it->second >= allscores.rbegin()->second*(1.-options.SCORE_BRANCHING_RELTOL)
-                     -options.SCORE_BRANCHING_ABSTOL
+  if( allscores.empty() ) return;
+
+  // Keep the candidates whose score is within tolerance of the best one, and no more of them than
+  // the maximal size; the variables without score are kept
+  double const best = allscores.rbegin()->second;
+  double const threshold = best - std::fabs( best ) * options.SCORE_BRANCHING_RELTOL
+                         - options.SCORE_BRANCHING_ABSTOL;
+  size_t nkept = allscores.size();
+  for( auto it=allscores.begin(); it!=allscores.end(); ++it, --nkept ){
+    if( !( it->second < threshold )
      && ( !options.SCORE_BRANCHING_MAXSIZE
-       || branch_set.size() < options.SCORE_BRANCHING_MAXSIZE ) ) break;
+       || nkept <= options.SCORE_BRANCHING_MAXSIZE ) ) break;
     branch_set.erase( it->first );
   }
 #ifdef CANON__SBBSLV_SHOW_SCOREBRANCHING
@@ -1693,15 +1689,24 @@ template <typename T>
 inline std::pair<unsigned, double>
 SBBSLV<T>::_select_branching_variable
 ( SBBNode<T>* pNode, const std::set<unsigned>& branch_set,
-  double const& f_local, std::vector<double> const& x_local,
+  double& f_local, std::vector<double>& x_local, ProbeResult& probe,
   WorkerContextBase* wctx, std::ostream& os )
 {
-  // Strong branching strategy — now available in both serial and parallel modes
+  // Strong branching strategy, in both serial and parallel modes
   if( options.STRONG_BRANCHING_MAXDEPTH > 0
    && pNode->depth() < options.STRONG_BRANCHING_MAXDEPTH
    && branch_set.size() > 1 )
-    return _strong_branching( pNode, branch_set, f_local, x_local, wctx, os );
-  
+    return _strong_branching( pNode, branch_set, f_local, x_local, probe, wctx, os );
+
+  return _range_branching( pNode, branch_set );
+}
+
+template <typename T>
+inline std::pair<unsigned, double>
+SBBSLV<T>::_range_branching
+( SBBNode<T> const* pNode, const std::set<unsigned>& branch_set )
+const
+{
   std::pair<unsigned, double> branchsel( _np, -1. ); // <- Can be any negative number
   switch( options.BRANCHING_VARIABLE_CRITERION ){
 
@@ -1954,9 +1959,6 @@ SBBSLV<T>::_process_node
   try{
     std::set<unsigned> branch_set;
     _branching_variable_set( pNode, branch_set );
-    for( auto it = branch_set.begin(); it != branch_set.end(); )
-      if( _splittable( pNode, *it ) ) ++it;
-      else it = branch_set.erase( it );
     if( branch_set.empty() ){
       _record_unresolved( _node_bound( pNode ) );
       res.stat        = FATHOM;
@@ -1964,32 +1966,39 @@ SBBSLV<T>::_process_node
       res.disp.action = res.action;
       return res;
     }
-    res.branch_var = _select_branching_variable( pNode, branch_set, f_local, x_local, wctx, los ).first;
-    std::pair<const T, const T> partition = _partition_variable_domain( pNode, res.branch_var, x_local );
-    std::vector<T> Ptmp = pNode->P();
 
-    Ptmp[res.branch_var] = partition.first;
-    switch( _pb ){
-    case MIN:
-      res.children.push_back( new SBBNode<T>( this, Ptmp, pNode->fLB(), ++_next_node_count,
-        pNode->depth()+1, res.dispatch_index, LEFT, std::make_pair(res.branch_var,
-        pNode->P(res.branch_var)), pNode->depend(), pNode->data() ) ); break;
-    case MAX:
-      res.children.push_back( new SBBNode<T>( this, Ptmp, -pNode->fUB(), ++_next_node_count,
-        pNode->depth()+1, res.dispatch_index, LEFT, std::make_pair(res.branch_var,
-        pNode->P(res.branch_var)), pNode->depend(), pNode->data() ) ); break;
+    // Strong branching may improve the local incumbent, and abort
+    ProbeResult probe;
+    double const f_before = f_local;
+    res.branch_var = _select_branching_variable( pNode, branch_set, f_local, x_local, probe, wctx, los ).first;
+    if( _better( f_local, f_before ) ){
+      res.incumbent_candidate = true;
+      res.f_candidate         = f_local;
+      res.x_candidate         = x_local;
+    }
+    if( probe.abort || res.branch_var >= _np ){
+      res.stat        = ABORT;
+      res.abort       = true;
+      res.action      = "ABORT";
+      res.disp.action = res.action;
+      return res;
     }
 
-    Ptmp[res.branch_var] = partition.second;
-    switch( _pb ){
-    case MIN:
-      res.children.push_back( new SBBNode<T>( this, Ptmp, pNode->fLB(), ++_next_node_count,
-        pNode->depth()+1, res.dispatch_index, RIGHT, std::make_pair(res.branch_var,
-        pNode->P(res.branch_var)), pNode->depend(), pNode->data() ) ); break;
-    case MAX:
-      res.children.push_back( new SBBNode<T>( this, Ptmp, -pNode->fUB(), ++_next_node_count,
-        pNode->depth()+1, res.dispatch_index, RIGHT, std::make_pair(res.branch_var,
-        pNode->P(res.branch_var)), pNode->depend(), pNode->data() ) ); break;
+    // A child inherits the bound of the node, or its own bound from strong branching if stronger;
+    // a child that strong branching proved infeasible or dominated is not created
+    std::pair<T, T> const partition = ( probe.valid? probe.partition:
+      std::pair<T, T>( _partition_variable_domain( pNode, res.branch_var, x_local ) ) );
+    double const fNODE = ( _pb==MIN? pNode->fLB(): -pNode->fUB() );
+    std::vector<T> Ptmp = pNode->P();
+    for( unsigned side=0; side<2; side++ ){
+      double const strength = ( probe.valid? std::max( fNODE, probe.fCHILD[side] ): fNODE );
+      if( probe.valid && strength >= INF ) continue;
+      Ptmp[res.branch_var] = ( side? partition.second: partition.first );
+      std::unique_ptr<SBBNode<T>> child( new SBBNode<T>( this, Ptmp, strength, ++_next_node_count,
+        pNode->depth()+1, res.dispatch_index, ( side? RIGHT: LEFT ), std::make_pair(res.branch_var,
+        pNode->P(res.branch_var)), pNode->depend(), pNode->data() ) );
+      if( probe.valid && _fathom_by_dominance( child.get(), f_local ) ) continue;
+      res.children.push_back( child.release() );
     }
 
     res.branched        = true;
@@ -2450,9 +2459,18 @@ const
   switch( STRONG_BRANCHING_MAXDEPTH ){
    case 0:  os << "-\n"; break;
    default: os << STRONG_BRANCHING_MAXDEPTH << std::endl;
+            os << std::setw(60) << "  MAXIMUM CANDIDATE VARIABLES FOR STRONG BRANCHING";
+            if( STRONG_BRANCHING_MAXSIZE ) os << STRONG_BRANCHING_MAXSIZE << std::endl;
+            else                           os << "-\n";
             os << std::setw(60) << "  CHILDREN NODE WEIGHT FOR STRONG BRANCHING"
                << std::scientific << std::setprecision(1)
-               << STRONG_BRANCHING_WEIGHT << std::endl; break;
+               << STRONG_BRANCHING_WEIGHT << std::endl;
+            os << std::setw(60) << "  RELATIVE TOLERANCE FOR STRONG BRANCHING"
+               << std::scientific << std::setprecision(1)
+               << STRONG_BRANCHING_RELTOL << std::endl;
+            os << std::setw(60) << "  ABSOLUTE TOLERANCE FOR STRONG BRANCHING"
+               << std::scientific << std::setprecision(1)
+               << STRONG_BRANCHING_ABSTOL << std::endl; break;
   }
   os << std::setw(60) << "  MINIMUM RELATIVE WIDTH OF A BRANCHING VARIABLE"
      << std::scientific << std::setprecision(1)

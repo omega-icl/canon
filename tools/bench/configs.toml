@@ -154,6 +154,89 @@ baseline = "FSBB"
 [config.FSBB-presolve2.keys]
 "PRESOLVE" = 2
 
+# Strong branching in the first levels of the tree (1, 3; every level): both children of every candidate variable
+# are bounded, with one round of bound tightening, and the variable of best score is branched on
+[config.FSBB-stgbch1]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-stgbch1.keys]
+"STGBCHDEPTH" = 1
+
+[config.FSBB-stgbch3]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-stgbch3.keys]
+"STGBCHDEPTH" = 3
+
+[config.FSBB-stgbchall]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-stgbchall.keys]
+"STGBCHDEPTH" = 1000
+
+# The same with four or two candidate variables at most, those of widest relative range; with two and no bound
+# tightening in the children bounded
+[config.FSBB-stgbch3-vmax4]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-stgbch3-vmax4.keys]
+"STGBCHDEPTH" = 3
+"STGBCHVMAX" = 4
+
+[config.FSBB-stgbch10-vmax4]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-stgbch10-vmax4.keys]
+"STGBCHDEPTH" = 10
+"STGBCHVMAX" = 4
+
+[config.FSBB-stgbchall-vmax4]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-stgbchall-vmax4.keys]
+"STGBCHDEPTH" = 1000
+"STGBCHVMAX" = 4
+
+[config.FSBB-stgbchall-vmax2]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-stgbchall-vmax2.keys]
+"STGBCHDEPTH" = 1000
+"STGBCHVMAX" = 2
+
+[config.FSBB-stgbchall-vmax2-drmax0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-stgbchall-vmax2"
+[config.FSBB-stgbchall-vmax2-drmax0.keys]
+"STGBCHDEPTH" = 1000
+"STGBCHVMAX" = 2
+"STGBCHDRMAX" = 0
+
+# Rounds of bound tightening in the children bounded: none; as many as in a node
+[config.FSBB-stgbch3-drmax0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-stgbch3"
+[config.FSBB-stgbch3-drmax0.keys]
+"STGBCHDEPTH" = 3
+"STGBCHDRMAX" = 0
+
+[config.FSBB-stgbch3-drmax10]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-stgbch3"
+[config.FSBB-stgbch3-drmax10.keys]
+"STGBCHDEPTH" = 3
+"STGBCHDRMAX" = 10
+
 # Bound tightening: none; on the linear constraints first
 [config.FSBB-obbt0]
 strategy = "FSBB"

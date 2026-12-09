@@ -99,7 +99,7 @@ def load(paths):
         r = dict(r)
         for k in ("incumbent", "best_bound", "presolve_incumbent", "presolve_bound", "t_total", "t_wall", "t_presolve",
                   "t_local", "t_mip", "time_limit", "ref_primal", "ref_dual", "iterations", "nodes",
-                  "unresolved_nodes", "maxrss_mb"):
+                  "probes", "unresolved_nodes", "maxrss_mb"):
             r[k] = num(r.get(k))
         # objective sense: the reference's, else the model's as the solver reports it
         read, ref = (r.get("sense") or "").strip().lower()[:3], (r.get("ref_sense") or "").strip().lower()[:3]
@@ -329,9 +329,10 @@ def report(rows, opts, flags):
                               cell(r["best_bound"], "%.8g"), cell(gap(r)[1], "%.2g"),
                               cell(r["presolve_bound"], "%.8g"),
                               cell(r["nodes"] if r["strategy"] in ("FSBB", "RSBB") else r["iterations"], "%.0f"),
+                              cell(r.get("probes") or None, "%.0f"),
                               ", ".join(r["flags"])])
         out.append(table(["model", "class", "configuration", "status", "time (s)", "incumbent", "bound", "gap",
-                          "presolve bound", "nodes / iterations", "checks"], lines))
+                          "presolve bound", "nodes / iterations", "probes", "checks"], lines))
         out.append("")
     return "\n".join(out), bool(serious)
 

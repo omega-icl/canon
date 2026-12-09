@@ -73,7 +73,7 @@ the time limit and the grace period), `CRASHED` (the process ended without a res
 | `status`, `phase`, `error` | outcome; the phase reached (`done` at the end) |
 | `incumbent`, `best_bound` | at the end; empty without one |
 | `presolve_status`, `presolve_incumbent`, `presolve_bound` | after `presolve`; a bound only where the presolve solves a relaxation (`PRESOLVE = 2`) or settles the model |
-| `iterations`, `nodes`, `unresolved_nodes` | relaxations solved (NCVX, PWREF: `MINLGO.iterations`); nodes explored and left unresolved (FSBB, RSBB: `MINLGO.nodes`, `MINLGO.unresolved_nodes`) |
+| `iterations`, `nodes`, `probes`, `unresolved_nodes` | relaxations solved (NCVX, PWREF: `MINLGO.iterations`); nodes explored, children bounded for strong branching and nodes left unresolved (FSBB, RSBB: `MINLGO.nodes`, `MINLGO.probes`, `MINLGO.unresolved_nodes`) |
 | `t_total`, `t_setup`, `t_presolve`, `t_local`, `t_mip` | wall-clock times of `MINLGO.stats`, in seconds |
 | `t_wall`, `maxrss_mb` | time and peak memory of the worker process |
 | `time_limit`, `mip_solver`, `nlp_solver`, `threads` | |

@@ -156,6 +156,8 @@ Both run a spatial branch-and-bound with mc::SBBSLV after presolve, RSBB after t
 -# the local search runs from that point in the node box, with the integer variables fixed at their rounded values;
 -# a node whose bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL of the incumbent value is fathomed, also among the open nodes when the incumbent improves; otherwise it is split on its widest variable relative to the root range. A continuous variable narrower than mc::MINLGO::Options::SBBMINDIAM times its root range, or an integer variable with a single value left, is not split; a node with no variable left to split is left unresolved.
 
+With mc::MINLGO::Options::STGBCHDEPTH > 0, the variable a node is split on is selected by strong branching at the depths below that value: the two children of each candidate variable are bounded, with mc::MINLGO::Options::STGBCHDRMAX rounds of bound tightening at most, and the variable with the best score is selected, where the score of a variable is the weighted sum of the bounds of its children (5/6 for the weaker bound, 1/6 for the stronger one). The variables whose scores are within mc::MINLGO::Options::STGBCHRTOL and mc::MINLGO::Options::STGBCHATOL of the best one are left to the range criterion. The candidates are the variables that can be split, or the mc::MINLGO::Options::STGBCHVMAX widest ones relative to the root range. The children of the variable selected inherit their bounds from strong branching, and are not created when found infeasible or dominated by the incumbent; a point of a child that improves the incumbent is kept. The children bounded are not counted as nodes (mc::MINLGO::probes). Strong branching costs two relaxations per candidate variable: it pays off where the choice of the variable matters more than that, typically in the first levels of the tree and on few candidates.
+
 The best bound reported is the weakest among the open nodes, the nodes fathomed within the tolerances, the unresolved nodes and the incumbent value. The status is SUCCESSFUL (or INFEASIBLE without incumbent) when no node is left, INTERRUPTED with nodes left open or unresolved, or at mc::MINLGO::Options::TIMELIMIT or after mc::MINLGO::Options::MAXITER nodes if not 0, and FAILED if the processing of a node aborted. With IPOPT before version 3.14 and its linear solver MUMPS, which cannot run in several threads, the search runs on one thread whatever mc::MINLGO::Options::SBBTHREADS.
 
 \section sec_MINLGO_optfile How are the options read from a file?
@@ -326,6 +328,16 @@ public:
     double      SBBDISPFREQ;
     //! @brief Width of a continuous variable, relative to its range at the root, below which SBBSLV no longer branches on it; a node with no variable left to branch on is left unresolved, and the search ends with status INTERRUPTED
     double      SBBMINDIAM;
+    //! @brief Depth below which SBBSLV selects the branching variable by strong branching: both children of every candidate variable are bounded, and the variable of best score is branched on; 0 for no strong branching
+    unsigned    STGBCHDEPTH;
+    //! @brief Maximal number of candidate variables in strong branching: those of widest range relative to the root; 0 for every branching variable
+    unsigned    STGBCHVMAX;
+    //! @brief Maximum rounds of optimization-based bound tightening in the children bounded for strong branching (at most MINLPBND.OBBTMAX)
+    unsigned    STGBCHDRMAX;
+    //! @brief Relative tolerance on the scores of strong branching: the variables whose score is within max(STGBCHATOL, STGBCHRTOL x |best score|) of the best one are left to the widest relative range
+    double      STGBCHRTOL;
+    //! @brief Absolute tolerance on the scores of strong branching, see STGBCHRTOL
+    double      STGBCHATOL;
 
     //! @brief MINLP local solver options, incl. the NLP solver in MINLPSLV.NLPSLV.SOLVER and the MIP solver of its master problems in MINLPSLV.MIPSLV.SOLVER
     typename MINLPSLV<T>::Options  MINLPSLV;
@@ -902,6 +914,12 @@ public:
     ()
     const
     { return SBBSLV<T>::stats.node_tot; }
+
+  //! @brief Get the number of child nodes bounded for strong branching by the last search with strategy FSBB or RSBB (see Options::STGBCHDEPTH); they are not counted in nodes
+  unsigned probes
+    ()
+    const
+    { return SBBSLV<T>::stats.node_probe; }
 
   //! @brief Get the bounds of the variables after presolve, as tightened with the incumbent value if any: they enclose the points that improve on the incumbent, not all the feasible points
   std::vector<T> const& variable_bounds
@@ -1509,8 +1527,14 @@ MINLGO<T>::subproblems
       for( auto const& Pi : node->P() ) std::cout << " " << Pi;
       std::cout << std::endl;
 #endif
-      // Bound reduction (not testing for infeasibility: LP round-off may cause false infeasibility)
-      _reduce_bounds( node->P().data(), _Pval.data(), &INC, true, false, wctxloc, os );
+      // Bound reduction (not testing for infeasibility: LP round-off may cause false infeasibility),
+      // with fewer rounds of bound tightening in a child bounded for strong branching
+      unsigned const OBBTMAX = minlpbnd.options.OBBTMAX;
+      if( node->strongbranch() && options.STGBCHDRMAX < OBBTMAX )
+        minlpbnd.options.OBBTMAX = options.STGBCHDRMAX;
+      try{ _reduce_bounds( node->P().data(), _Pval.data(), &INC, true, false, wctxloc, os ); }
+      catch(...){ minlpbnd.options.OBBTMAX = OBBTMAX; throw; }
+      minlpbnd.options.OBBTMAX = OBBTMAX;
 #ifdef CANON__MINLGO_DEBUG_SBB
       auto& nred = wctxloc? wctxloc->nred: _nred;
       std::cout << "Reduced box (" << nred << "):" << std::endl;
@@ -2150,6 +2174,11 @@ MINLGO<T>::_set_options_sbbslv
   SBBSLV<T>::options.MAX_THREADS         = options.SBBTHREADS;
   SBBSLV<T>::options.PARALLEL_LAZY_PRUNE = options.SBBLAZYPRUNE;
   SBBSLV<T>::options.BRANCHING_MIN_RELDIAM = options.SBBMINDIAM;
+  SBBSLV<T>::options.STRONG_BRANCHING_MAXDEPTH = options.STGBCHDEPTH;
+  SBBSLV<T>::options.STRONG_BRANCHING_MAXSIZE  = options.STGBCHVMAX;
+  SBBSLV<T>::options.STRONG_BRANCHING_RELTOL   = options.STGBCHRTOL;
+  SBBSLV<T>::options.STRONG_BRANCHING_ABSTOL   = options.STGBCHATOL;
+  SBBSLV<T>::options.SCORE_BRANCHING_USE       = false;
 
   // Ipopt older than 3.14 cannot run MUMPS in several threads: one thread then
 #ifdef CANON__USE_IPOPT
@@ -2210,6 +2239,11 @@ MINLGO<T>::Options::reset
   SBBLAZYPRUNE   = 1;
   SBBDISPFREQ    = 5.;
   SBBMINDIAM     = 1e-8;
+  STGBCHDEPTH    = 0;
+  STGBCHVMAX     = 0;
+  STGBCHDRMAX    = 1;
+  STGBCHRTOL     = 1e-6;
+  STGBCHATOL     = 1e-9;
 
   switch( STRATEGY ){
     default:
@@ -2357,6 +2391,11 @@ MINLGO<T>::Options::_add_keys
     ( "SBBLAZYPRUNE",     opt::value<bool>(&SBBLAZYPRUNE),        "use lazy pruning in parallel SBBSLV" )
     ( "SBBDISPLAYINTERVAL", opt::value<double>(&SBBDISPFREQ),     "wall-clock interval for SBBSLV progress display" )
     ( "SBBMINDIAM",       opt::value<double>(&SBBMINDIAM),        "width of a continuous variable, relative to its range at the root, below which SBBSLV no longer branches on it" )
+    ( "STGBCHDEPTH",      opt::value<unsigned>(&STGBCHDEPTH),     "depth below which SBBSLV selects the branching variable by strong branching, 0 for none" )
+    ( "STGBCHVMAX",       opt::value<unsigned>(&STGBCHVMAX),      "maximal number of candidate variables in strong branching, 0 for all" )
+    ( "STGBCHDRMAX",      opt::value<unsigned>(&STGBCHDRMAX),     "maximal rounds of bound tightening in the children bounded for strong branching" )
+    ( "STGBCHRTOL",       opt::value<double>(&STGBCHRTOL),        "relative tolerance on the scores of strong branching" )
+    ( "STGBCHATOL",       opt::value<double>(&STGBCHATOL),        "absolute tolerance on the scores of strong branching" )
     ( "LOGFILE",          opt::value<std::string>(&_LOGFILENAME), "log file" )
 //
     ( "MINLPBND.PREOBBTLIN",       opt::value<unsigned>(&MINLPPRE.OBBTLIN),              "optimization-based bounds tighteneting approach during presolve" )
@@ -2456,6 +2495,11 @@ MINLGO<T>::Options::operator=
   SBBLAZYPRUNE     = other.SBBLAZYPRUNE;
   SBBDISPFREQ      = other.SBBDISPFREQ;
   SBBMINDIAM       = other.SBBMINDIAM;
+  STGBCHDEPTH      = other.STGBCHDEPTH;
+  STGBCHVMAX       = other.STGBCHVMAX;
+  STGBCHDRMAX      = other.STGBCHDRMAX;
+  STGBCHRTOL       = other.STGBCHRTOL;
+  STGBCHATOL       = other.STGBCHATOL;
   MINLPSLV         = other.MINLPSLV;
   MINLPBND         = other.MINLPBND;
   MINLPPRE         = other.MINLPPRE;
@@ -2793,6 +2837,20 @@ MINLGO<T>::Options::display
   os << std::setw(60) << "  SBBSLV MINIMUM RELATIVE WIDTH OF A BRANCHING VARIABLE"
      << std::scientific << std::setprecision(1)
      << SBBMINDIAM << std::endl;
+  os << std::setw(60) << "  SBBSLV MAXIMUM DEPTH FOR STRONG BRANCHING";
+  if( !STGBCHDEPTH ){ os << "-" << std::endl; return; }
+  os << STGBCHDEPTH << std::endl;
+  os << std::setw(60) << "  SBBSLV MAXIMUM CANDIDATE VARIABLES FOR STRONG BRANCHING";
+  if( STGBCHVMAX ) os << STGBCHVMAX << std::endl;
+  else             os << "-" << std::endl;
+  os << std::setw(60) << "  SBBSLV MAXIMUM ROUNDS OF OBBT FOR STRONG BRANCHING"
+     << STGBCHDRMAX << std::endl;
+  os << std::setw(60) << "  SBBSLV RELATIVE TOLERANCE FOR STRONG BRANCHING"
+     << std::scientific << std::setprecision(1)
+     << STGBCHRTOL << std::endl;
+  os << std::setw(60) << "  SBBSLV ABSOLUTE TOLERANCE FOR STRONG BRANCHING"
+     << std::scientific << std::setprecision(1)
+     << STGBCHATOL << std::endl;
 }
 
 template <typename T>

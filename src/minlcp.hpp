@@ -210,13 +210,13 @@ public:
     std::set<unsigned> VARSEL;
     //! @brief Branching-variable selection criterion (mc::SBPSLV::Options::CRITERION)
     int         BRANCHVAR;
-    //! @brief Maximum depth for strong branching (0: no strong branching)
+    //! @brief Depth below which the branching variable of a box is selected by strong branching: the two children of each variable are assessed, and the variable with the smallest total measure of undetermined children is selected (0: no strong branching). The box is reduced to the hull of the children assessed, the parts removed being outer boxes
     unsigned    STGBCHDEPTH;
     //! @brief Maximum rounds of bound tightening in the boxes assessed for strong branching
     unsigned    STGBCHDRMAX;
-    //! @brief Relative tolerance for strong branching interruption
+    //! @brief Relative tolerance of strong branching: the variables whose measure is within STGBCHRTOL (relative) and STGBCHATOL (absolute) of the smallest one are left to BRANCHVAR; where all are, and the children are smaller than the box, strong branching is interrupted in the boxes below
     double      STGBCHRTOL;
-    //! @brief Absolute tolerance for strong branching interruption
+    //! @brief Absolute tolerance of strong branching, see STGBCHRTOL; a variable whose measure is not above it is branched on at once
     double      STGBCHATOL;
     //! @brief Maximum number of boxes processed (0-no limit), cumulated when the search is resumed
     unsigned    MAXITER;

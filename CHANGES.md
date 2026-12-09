@@ -177,6 +177,25 @@ gaps.
   (`FFANN`, `FFKAN`, ...) are as opaque to the solver and had none: the risk is documented instead (`minlgo.hpp`,
   "What about external operations in the model?") -- the bound of `NCVX` and `PWREF` may stall, the search then ends
   with a valid bound and an open gap, and `PWREF` with `MAXITER = 0` only at the time limit.
+* **Strong branching in `SBBSLV` and `SBPSLV`, and in `MINLGO`** (`MINLGO::Options::STGBCHDEPTH`, `STGBCHVMAX`,
+  `STGBCHDRMAX`, `STGBCHRTOL`, `STGBCHATOL`, new; `MINLGO::probes`; `SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`,
+  `STRONG_BRANCHING_RELTOL`, `STRONG_BRANCHING_ABSTOL`, `SBBSLV::Stats::node_probe`, new).  Strong branching was in
+  `SBBSLV` but out of reach from `MINLGO`; it is now selected with `STGBCHDEPTH`, off by default.  In `SBBSLV`: a
+  child bounded for strong branching starts from the bounds of its parent (the bounds reduced for the left child of a
+  variable were kept for its right child and, in part, for the next variables); a fatal child ends the search with
+  status `FATAL`, and children that all fail leave the choice to the range criterion (both read a variable out of
+  range, or stopped on an assertion); the variables whose scores are tied are left to the range criterion, not to
+  the lowest index; the children of the variable selected inherit their bounds from strong branching and are not
+  created when infeasible or dominated, and a point of a child that improves the incumbent is kept; the candidates
+  can be limited to the widest variables.  Branching on scores (`SCORE_BRANCHING_USE`): the limit
+  `SCORE_BRANCHING_MAXSIZE` keeps that many variables (it kept one fewer, none with a limit of 1, and the search
+  aborted), negative scores are compared with their best one (all the variables were removed, and the search
+  aborted), and the scores apply to the variables that can still be split (a node was left unresolved when its best
+  variable could not be split).  In `SBPSLV`, hence `MINLCP`: the parts of a box removed by strong branching are
+  kept as outer boxes with `STORE_OUTER` / `OUTERBOXES` (the boxes no longer partitioned the domain); a variable
+  that strong branching leaves with a single value is not branched on; tied variables are left to the range
+  criterion; and a box is flagged `converged` below the tolerance only, the interruption of strong branching being a
+  flag of its own (`SBPSLVNode::nostrongbranch`).  The unused `SBBSLV::_branch_node` is removed.
 * **Linear and mixed-integer linear models in `MINLGO`**: `MINLPSLV::setup` sets up the NLP solver for a model
   without nonlinear function too, where it is compiled in and can take the model.  It did so for a model with
   nonlinear functions only -- a linear one is solved with the MIP solver alone --, while `MINLPSLV::is_feasible` and

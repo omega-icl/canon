@@ -67,7 +67,7 @@ WORKER = os.path.join(HERE, "bench_worker.py")
 
 COLUMNS = ["model", "config", "strategy", "stage", "baseline", "class", "band", "status", "phase", "sense",
            "incumbent", "best_bound", "presolve_status", "presolve_incumbent", "presolve_bound",
-           "iterations", "nodes", "unresolved_nodes", "nvar",
+           "iterations", "nodes", "probes", "unresolved_nodes", "nvar",
            "t_total", "t_setup", "t_presolve", "t_local", "t_mip", "t_wall", "threads", "maxrss_mb",
            "time_limit", "mip_solver", "nlp_solver", "ref_sense", "ref_primal", "ref_dual",
            "canon", "pymcpp", "error", "log"]
@@ -320,10 +320,13 @@ def main(argv):
     outdir = os.path.abspath(opts["out"] or os.path.join("bench-out", stamp))
     results = os.path.join(outdir, "results.csv")
     done = set()
+    columns = COLUMNS
     if flags["resume"] and os.path.exists(results):
         with open(results, newline="") as f:
-            done = {(r["model"], r["config"]) for r in csv.DictReader(f)
+            reader = csv.DictReader(f)
+            done = {(r["model"], r["config"]) for r in reader
                     if not (flags["retry"] and r.get("status") in ("ERROR", "CRASHED", "KILLED"))}
+            columns = reader.fieldnames or COLUMNS    # a campaign keeps the columns it was started with
     elif os.path.exists(results) and not flags["dry-run"]:
         sys.exit("bench.py: %s exists; give --resume to add to it, or another --out" % results)
     todo = [j for j in jobs if (j["name"], j["config"]) not in done]
@@ -363,7 +366,7 @@ def main(argv):
     lock = threading.Lock()
     count = [0]
     with open(results, "a", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
+        writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         if new:
             writer.writeheader()
 
@@ -371,7 +374,7 @@ def main(argv):
             grace = float(opts["grace"]) if opts["grace"] else 60. + 0.5 * job["time_limit"]
             row = run_one(job, outdir, opts["python"], grace)
             with lock:
-                writer.writerow({k: fmt(row.get(k)) for k in COLUMNS})
+                writer.writerow({k: fmt(row.get(k)) for k in columns})
                 f.flush()
                 count[0] += 1
                 t = row.get("t_total") if isinstance(row.get("t_total"), (int, float)) else row.get("t_wall")
