@@ -92,6 +92,13 @@ py::enum_<MINLGO::Options::STRATEGY_TYPE>( pyMINLGOOptions, "STRATEGY_TYPE" )
  .export_values()
 ;
 
+py::enum_<MINLGO::Options::BCHINT_TYPE>( pyMINLGOOptions, "BCHINT_TYPE" )
+ .value( "ALL",  MINLGO::Options::ALL,  "every integer variable" )
+ .value( "TIED", MINLGO::Options::TIED, "the integer variables in a nonlinear operation, or in a constraint with a variable in a nonlinear operation" )
+ .value( "NLIN", MINLGO::Options::NLIN, "the integer variables in a nonlinear operation only" )
+ .export_values()
+;
+
 py::enum_<MINLGO::Options::BCHVAR_TYPE>( pyMINLGOOptions, "BCHVAR_TYPE" )
  .value( "RGREL", MINLGO::Options::RGREL, "widest variable relative to its root range" )
  .value( "RGABS", MINLGO::Options::RGABS, "widest variable" )
@@ -160,6 +167,10 @@ pyMINLGOOptions
  .def_readwrite( "STGBCHVMAX",   &MINLGO::Options::STGBCHVMAX,   "Maximal number of candidate variables in strong branching: those of widest range relative to the root; 0 for every branching variable [Default: 0]" )
  .def_readwrite( "STGBCHDRMAX",  &MINLGO::Options::STGBCHDRMAX,  "Maximum rounds of optimization-based bound tightening in the children bounded for strong branching, at most MINLPBND.OBBTMAX [Default: 1]" )
  .def_readwrite( "STGBCHRTOL",   &MINLGO::Options::STGBCHRTOL,   "Relative tolerance on the scores of strong branching: the variables whose score is within max(STGBCHATOL, STGBCHRTOL x |best score|) of the best one are left to the widest relative range [Default: 1e-6]" )
+ .def_property( "BCHINT",
+       []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHINT_TYPE)self.BCHINT; },
+       []( MINLGO::Options& self, MINLGO::Options::BCHINT_TYPE const v ){ self.BCHINT = v; },
+       "Integer variables branched on in the branch-and-bound strategies (BCHINT_TYPE): all, all but those in no nonlinear operation that no constraint ties to a variable in a nonlinear operation, or those in a nonlinear operation; the others are left to the MIP relaxation of a node, which enforces their integrality [Default: TIED]" )
  .def_property( "BCHVAR",
        []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHVAR_TYPE)self.BCHVAR; },
        []( MINLGO::Options& self, MINLGO::Options::BCHVAR_TYPE const v ){ self.BCHVAR = v; },
