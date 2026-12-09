@@ -587,7 +587,15 @@ def main():
   M.options.DISPLEVEL = 0
   check( refused( lambda: M.contains_dagext ), "contains_dagext before setup refused" )
   M.setup()
-  check( M.contains_dagext and reduced_space( M ) is True, "model given with an FFDAGEXT operation: contains_dagext" )
+  check( M.contains_dagext and M.contains_dagext_rangeonly and reduced_space( M ) is True,
+         "model given with an FFDAGEXT operation: contains_dagext, relaxed from the ranges of its operands only (McCormick relaxations)" )
+  # the same with its expression tree expanded in the relaxation (AUX)
+  DAG = pymc.FFGraph(); x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" )
+  Op = pymc.FFDAGEXT(); Op.options.RELAX = { Op.options.AUX }
+  F = Op( [x,y], pymc.DAGEXT( DAG, [x,y], [ pymc.sqr(x-2.) + pymc.sqr(y-1.), x*y - 2. ] ) )
+  M = MINLPREF(); M.set_dag( DAG ); M.add_decision( [x,y], 0.5, 4., 0 ); M.set_objective( M.MIN, F[0] ); M.add_constraint( M.LE, F[1] )
+  M.options.DISPLEVEL = 0; M.setup()
+  check( M.contains_dagext and not M.contains_dagext_rangeonly, "and with RELAX = { AUX }: contains_dagext, not among those relaxed from the ranges only" )
   # No invertible constraint: an inequality only, then an equality that cannot be inverted
   for name, ctr in ( ( "no equality constraint", lambda M, x, y: M.add_constraint( M.LE, x*y - 1. ) ),
                      ( "an equality that cannot be inverted", lambda M, x, y: M.add_constraint( M.EQ, pymc.sin( x )*pymc.cos( y ) + pymc.sin( y )*pymc.cos( x ) - 0.5 ) ) ):

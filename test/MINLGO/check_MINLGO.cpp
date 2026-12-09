@@ -415,7 +415,10 @@ int main( int argc, char** argv )
     // of the operation is valid, but depends on the ranges of its operands only, which neither
     // breakpoints nor the MIP solver refine. PWREF then returns the incumbent and a valid bound,
     // with the gap closed (SUCCESSFUL) or not (INTERRUPTED), and a warning is displayed -- whether
-    // the operation comes from the elimination of variables in presolve (REDUCE) or from the model
+    // the operation comes from the elimination of variables in presolve (REDUCE) or from the model.
+    // With AUX among its relaxation methods, the expression tree of the operation is expanded in
+    // the relaxation: the MIP solver of NCVX is given its terms, and there is no warning; the
+    // breakpoints of PWREF do not reach them, and the warning stays
     auto const valid = []( GO& M, int const stat, double const fstar ){
       // for a minimization: incumbent and bound on either side of the optimum, SUCCESSFUL only with the gap closed
       double const finc = M.get_incumbent_value(), fbnd = M.get_best_bound(), tol = 1e-5 * ( 1. + std::fabs( fstar ) ),
@@ -449,11 +452,12 @@ int main( int argc, char** argv )
     }
     // min (x-2)^2 + (y-1)^2 + 0.3 x y s.t. x y <= 2, with the two functions in one FFDAGEXT operation
     {
-      auto const build = []( GO& M, mc::FFGraph& DAG ){
+      auto const build = []( GO& M, mc::FFGraph& DAG, bool const aux ){
         std::vector<mc::FFVar> X( 2 ); for( auto& x: X ) x.set( &DAG );
         M.set_dag( &DAG ); M.add_var( X[0], 0.5, 4 ); M.add_var( X[1], 0.5, 4 );
         mc::DAGEXT<I> EXT( &DAG, X, { sqr(X[0]-2.) + sqr(X[1]-1.) + 0.3*X[0]*X[1], X[0]*X[1] - 2. } );
         mc::FFDAGEXT<I> Op;
+        if( aux ) Op.options.RELAX = { Op.options.AUX };
         std::vector<mc::FFVar> F = Op( X, &EXT );
         M.set_obj( mc::BASE_OPT::MIN, F[0] ); M.add_ctr( mc::BASE_OPT::LE, F[1] );
       };
@@ -463,7 +467,7 @@ int main( int argc, char** argv )
       for( int strategy : { OPT::FSBB, OPT::PWREF } ){
         if( only >= 0 && only != strategy ) continue;
         mc::FFGraph DAG; GO M; std::ostringstream os;
-        build( M, DAG ); setopt( M, strategy ); M.options.DISPLEVEL = 1; M.setup();
+        build( M, DAG, false ); setopt( M, strategy ); M.options.DISPLEVEL = 1; M.setup();
         int stat = M.presolve( nullptr, nullptr, nullptr, os );
         bool const pre = ( stat == GO::SUCCESSFUL );
         if( pre ) stat = M.optimize( os );
@@ -472,6 +476,45 @@ int main( int argc, char** argv )
                "model given with an FFDAGEXT operation, " << OPT::name( strategy ) << ( pwr? ": warning displayed, status ": ": status " ) << stat
                << ", incumbent " << M.get_incumbent_value() << ", valid bound " << M.get_best_bound() << " for the optimum " << fopt );
       }
+      // the same with AUX, then NCVX (GUROBI) without and with AUX
+      for( auto const& [strategy,aux] : { std::make_pair( (int)OPT::PWREF, true ), std::make_pair( (int)OPT::NCVX, false ), std::make_pair( (int)OPT::NCVX, true ) } ){
+        if( ( only >= 0 && only != strategy ) || ( strategy == OPT::NCVX && solver != MIP::GUROBI ) ) continue;
+        mc::FFGraph DAG; GO M; std::ostringstream os;
+        build( M, DAG, aux ); setopt( M, strategy ); M.options.DISPLEVEL = 1; M.setup();
+        int stat = M.presolve( nullptr, nullptr, nullptr, os );
+        bool const pre = ( stat == GO::SUCCESSFUL );
+        if( pre ) stat = M.optimize( os );
+        bool const warn = !( strategy == OPT::NCVX && aux );
+        MINLGO_CHECK( pre && valid( M, stat, fopt ) && ( warn? warned( os, false ): stat == GO::SUCCESSFUL && os.str().find( "WARNING" ) == std::string::npos ),
+               "model given with an FFDAGEXT operation relaxed " << ( aux? "with": "without" ) << " AUX, " << OPT::name( strategy )
+               << ( warn? ": warning displayed, status ": ": no warning, status " ) << stat
+               << ", incumbent " << M.get_incumbent_value() << ", valid bound " << M.get_best_bound() << " for the optimum " << fopt );
+      }
+    }
+
+    // Limit on the relaxations of PWREF and NCVX (MAXITER). PWREF: 1 stops the search after the
+    // first relaxation, not converged, and 0 is no limit. NCVX: 0 is taken as 1, its single relaxation
+    if( only < 0 || only == OPT::PWREF ){
+      int stat[2]; unsigned iter[2]; double fbnd[2];
+      for( unsigned k=0; k<2; ++k ){
+        mc::FFGraph DAG; GO M; std::ostringstream os;
+        probs[0].build( M, DAG ); setopt( M, OPT::PWREF ); M.options.MAXITER = 1-k; M.setup();
+        stat[k] = M.presolve( nullptr, nullptr, nullptr, os );
+        if( stat[k] == GO::SUCCESSFUL ) stat[k] = M.optimize( os );
+        iter[k] = M.iterations(); fbnd[k] = M.get_best_bound();
+      }
+      MINLGO_CHECK( stat[0] == GO::INTERRUPTED && iter[0] == 1 && fbnd[0] <= probs[0].fstar - 1e-2
+                 && stat[1] == GO::SUCCESSFUL && iter[1] >= 2 && std::fabs( fbnd[1] - probs[0].fstar ) <= 5e-3,
+             "HS071, PWREF with MAXITER = 1: status " << stat[0] << " after " << iter[0] << " relaxation, bound " << fbnd[0]
+             << "; with MAXITER = 0, no limit: status " << stat[1] << " after " << iter[1] << " relaxations, bound " << fbnd[1] );
+    }
+    if( ( only < 0 || only == OPT::NCVX ) && solver == MIP::GUROBI ){
+      mc::FFGraph DAG; GO M; std::ostringstream os;
+      probs[0].build( M, DAG ); setopt( M, OPT::NCVX ); M.options.MAXITER = 0; M.setup();
+      int stat = M.presolve( nullptr, nullptr, nullptr, os );
+      if( stat == GO::SUCCESSFUL ) stat = M.optimize( os );
+      MINLGO_CHECK( stat == GO::SUCCESSFUL && M.iterations() == 1 && std::fabs( M.get_best_bound() - probs[0].fstar ) <= 5e-3,
+             "HS071, NCVX with MAXITER = 0, taken as 1: status " << stat << " after " << M.iterations() << " relaxation, bound " << M.get_best_bound() );
     }
 
     // NLP solver that is not compiled in

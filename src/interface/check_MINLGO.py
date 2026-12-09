@@ -240,14 +240,19 @@ def main():
     try: M.presolve( X=[ I(1.,2.) ] )
     except ValueError: wrong = True
     check( wrong, "box of the wrong size refused (ValueError)" )
-    # No refinement iteration: the search ends with the incumbent of the presolve, not converged
-    M = MINLGO(); build_hs071( M ); setopt( M, OPT.PWREF ); M.options.MAXITER = 0; M.setup()
+    # Limit on the relaxations (MAXITER): 1 stops the search after the first one, not converged; 0 is no limit
+    M = MINLGO(); build_hs071( M ); setopt( M, OPT.PWREF ); M.options.MAXITER = 1; M.setup()
     pre = M.presolve()
     stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
     check( stat == MINLGO.INTERRUPTED and M.status == MINLGO.INTERRUPTED and len( M.incumbent.x ) == 4
            and M.best_bound < M.incumbent_value - 1e-3,
-           "HS071, PWREF with MAXITER = 0: status INTERRUPTED with an incumbent, bound %.6g" % M.best_bound )
-    check( M.iterations == 1 and M.nodes == 0, "and its counters: %d iteration (1 with MAXITER = 0), %d node" % ( M.iterations, M.nodes ) )
+           "HS071, PWREF with MAXITER = 1: status INTERRUPTED with an incumbent, bound %.6g" % M.best_bound )
+    check( M.iterations == 1 and M.nodes == 0, "and its counters: %d iteration, %d node" % ( M.iterations, M.nodes ) )
+    M = MINLGO(); build_hs071( M ); setopt( M, OPT.PWREF ); M.options.MAXITER = 0; M.setup()
+    pre = M.presolve()
+    stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+    check( stat == MINLGO.SUCCESSFUL and M.iterations >= 2 and M.nodes == 0 and abs( M.best_bound - 17.014017289 ) <= 5e-3,
+           "HS071, PWREF with MAXITER = 0, no limit: status %s after %d relaxations, bound %.6g" % ( stat, M.iterations, M.best_bound ) )
     # Refinement options, and the pooling problem
     def obbtmip( M ): M.options.BKPTINC = False; M.options.MINLPBND.OBBTCONT = False
     solve( "HS071", "PWREF", obbtmip, " without BKPTINC, bound tightening on the relaxation with partitions" )
@@ -256,6 +261,12 @@ def main():
     def it20( M ): M.options.MAXITER = 20
     M = solve( "HAVERLY2", "PWREF", it20 )
     check( M is not None and 1 <= M.iterations <= 20 and M.nodes == 0,
+           "and its counters: relaxations solved %s, nodes %s" % ( ( M.iterations, M.nodes ) if M is not None else ( "-", "-" ) ) )
+  if only in ( None, "NCVX" ) and solver == MIPSLV.GUROBI:
+    # With NCVX, MAXITER = 0 is taken as 1: its single relaxation
+    def it0( M ): M.options.MAXITER = 0
+    M = solve( "HS071", "NCVX", it0, " with MAXITER = 0" )
+    check( M is not None and M.iterations == 1 and M.nodes == 0,
            "and its counters: relaxations solved %s, nodes %s" % ( ( M.iterations, M.nodes ) if M is not None else ( "-", "-" ) ) )
   if only in ( None, "FSBB" ):
     # Elimination of variables before a search in the space of the remaining ones: with FSBB, through the linear constraints only

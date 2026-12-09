@@ -409,16 +409,22 @@ int main( int argc, char** argv )
         CHECK( B.eliminate_invertible_constraints( true, os ) && B.eliminated_variables().count( 3 ), "then with add2dag: p eliminated" );
         B.setup( os );
         CHECK( B.invertible_constraints().empty() && B.eliminated_variables().empty() && !B.contains_dagext(), "selection cleared by setup" ); }
-      // a model given with an FFDAGEXT operation
-      { mc::FFGraph DAG; TB B; setopt( B );
+      // a model given with an FFDAGEXT operation: relaxed from the ranges of its operands only
+      // (McCormick relaxations, its default), or with its expression tree expanded (AUX)
+      for( int aux=0; aux<3; ++aux ){
+        mc::FFGraph DAG; TB B; setopt( B );
         std::vector<mc::FFVar> X( 2 ); for( auto& x: X ) x.set( &DAG );
         mc::DAGEXT<I> EXT( &DAG, X, { sqr(X[0]-2.) + sqr(X[1]-1.), X[0]*X[1] - 2. } );
         mc::FFDAGEXT<I> Op;
+        if( aux == 1 ) Op.options.RELAX = { Op.options.AUX };
+        if( aux == 2 ) Op.options.RELAX = { Op.options.AUX, Op.options.MC };
         std::vector<mc::FFVar> F = Op( X, &EXT );
         B.set_dag( &DAG ); B.add_var( X[0], 0.5, 4 ); B.add_var( X[1], 0.5, 4 );
         B.set_obj( mc::BASE_OPT::MIN, F[0] ); B.add_ctr( mc::BASE_OPT::LE, F[1] );
         B.setup();
-        CHECK( B.contains_dagext(), "model given with an FFDAGEXT operation: contains_dagext" ); }
+        CHECK( B.contains_dagext() && B.contains_dagext( true ) == !aux, "model given with an FFDAGEXT operation, RELAX = "
+               << ( !aux? "{ MC }": aux == 1? "{ AUX }": "{ AUX, MC }" ) << ": contains_dagext, and "
+               << ( !aux? "relaxed from the ranges of its operands only": "not among those relaxed from the ranges only" ) ); }
       // a variable without bound in a function held by the reduced-space operation: c >= x^2*y - 20
       // after the elimination of z = x*y, with minimum c = 0. The operation is relaxed by McCormick
       // cuts at the mid-point of the ranges, whose constants are lost to rounding at the mid-point of

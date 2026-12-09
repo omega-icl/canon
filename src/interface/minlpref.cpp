@@ -34,7 +34,7 @@
 // mc::MINLPREF reformulates a factorable MINLP: constraint propagation, lifting, flattening,
 // quadratization, reduction constraints and variable elimination. The reformulated model lives
 // in a DAG owned by the object, and is read through the properties variables, functions,
-// lifted_variables, eliminated_variables, reduced_variables, invertible_constraints and contains_dagext.
+// lifted_variables, eliminated_variables, reduced_variables, invertible_constraints, contains_dagext and contains_dagext_rangeonly.
 // The options of the classes used by the reformulations are those of these classes: SElim.Options
 // (SELIM), SQuadOpt.Options (POLY.SQUAD) and FFRed.Options (SRED), bound in selim.cpp, squadopt.cpp
 // and sred.cpp, which must be registered before this binder; SLIFT and OPELIM are bound in the MC++
@@ -322,7 +322,12 @@ pyMINLPREF
  .def_property_readonly(
    "contains_dagext",
    []( MINLPREF const& self ){ return self.contains_dagext(); },
-   "whether the functions of the reformulated model hold an FFDAGEXT operation of the MC++ module: in the model as it was given, or after eliminate_invertible_constraints, which holds the functions of the reduced model in one. The relaxation of such an operation depends on the ranges of its operands only: breakpoints do not refine it"
+   "whether the functions of the reformulated model hold an FFDAGEXT operation of the MC++ module: in the model as it was given, or after eliminate_invertible_constraints, which holds the functions of the reduced model in one"
+ )
+ .def_property_readonly(
+   "contains_dagext_rangeonly",
+   []( MINLPREF const& self ){ return self.contains_dagext( true ); },
+   "whether the functions of the reformulated model hold an FFDAGEXT operation whose relaxation methods (options RELAX) do not include AUX: its relaxation depends on the ranges of its operands only, whereas AUX expands the expression tree of the operation in the relaxation, with the terms that the MIP solver is given retained. Breakpoints refine neither"
  )
  .def_property_readonly(
    "invertible_constraints",

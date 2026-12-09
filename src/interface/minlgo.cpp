@@ -135,7 +135,7 @@ pyMINLGOOptions
  .def_readwrite( "FEASTOL",      &MINLGO::Options::FEASTOL,      "Feasibility tolerance [Default: 1e-5]" )
  .def_readwrite( "CVATOL",       &MINLGO::Options::CVATOL,       "Convergence absolute tolerance [Default: 1e-5]" )
  .def_readwrite( "CVRTOL",       &MINLGO::Options::CVRTOL,       "Convergence relative tolerance [Default: 1e-3]" )
- .def_readwrite( "MAXITER",      &MINLGO::Options::MAXITER,      "Maximal number of iterations (NCVX, PWREF) or nodes (FSBB, RSBB), 0 for no limit [Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB]" )
+ .def_readwrite( "MAXITER",      &MINLGO::Options::MAXITER,      "Maximal number of relaxations (NCVX, PWREF) or nodes (FSBB, RSBB), 0 for no limit -- taken as 1 with NCVX, whose search is its single relaxation [Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB]" )
  .def_readwrite( "TIMELIMIT",    &MINLGO::Options::TIMELIMIT,    "Maximum run time of a solve (seconds), counted from stats.walltime_all: setup (and read before it), presolve and optimize [Default: 7200]" )
  .def_readwrite( "DISPLEVEL",    &MINLGO::Options::DISPLEVEL,    "Overall display level [Default: 1]" )
  .def_readwrite( "PRETIMELIMIT", &MINLGO::Options::PRETIMELIMIT, "Maximum run time for preprocessing (seconds) [Default: 7200]" )
@@ -242,7 +242,7 @@ pyMINLGO
  .def_property_readonly(
    "iterations",
    []( MINLGO const& self ){ return self.iterations(); },
-   "number of relaxations solved by the last search with strategy NCVX or PWREF: the first one and its refinements (1 as well where MAXITER is 0 and none is solved); 0 with the branch-and-bound strategies, and where the presolve settles the model"
+   "number of relaxations solved by the last search with strategy NCVX or PWREF: the first one and its refinements; 0 with the branch-and-bound strategies, and where the presolve settles the model"
  )
  .def_property_readonly(
    "nodes",

@@ -108,8 +108,8 @@ The strategy is selected with mc::MINLGO::Options::STRATEGY. The default values 
 
 <TABLE border="1">
 <TR><TH><b>Strategy</b> <TH><b>Description</b>
-<TR><TD><tt>NCVX</tt> <TD>Reformulation of the polynomial subexpressions as quadratic forms, then a single relaxation that retains the quadratic, nonlinear and disjunctive terms and is solved to global optimality by the MIP solver. Only GUROBI solves such relaxations: mc::MINLGO::optimize throws mc::MINLGO::Exceptions::SOLVER with another MIP solver, before anything is solved
-<TR><TD><tt>PWREF</tt> <TD>Hierarchy of piecewise-linear relaxations, refined with breakpoints and interleaved with local searches and bound tightening, for at most mc::MINLGO::Options::MAXITER iterations
+<TR><TD><tt>NCVX</tt> <TD>Reformulation of the polynomial subexpressions as quadratic forms, then a single relaxation that retains the quadratic, nonlinear and disjunctive terms and is solved to global optimality by the MIP solver (mc::MINLGO::Options::MAXITER is 1 by default, and 0 is taken as 1). Only GUROBI solves such relaxations: mc::MINLGO::optimize throws mc::MINLGO::Exceptions::SOLVER with another MIP solver, before anything is solved
+<TR><TD><tt>PWREF</tt> <TD>Hierarchy of piecewise-linear relaxations, refined with breakpoints and interleaved with local searches and bound tightening, for at most mc::MINLGO::Options::MAXITER iterations (0: no limit)
 <TR><TD><tt>FSBB</tt> (default) <TD>Spatial branch-and-bound in the full space of the variables, with mc::SBBSLV, on mc::MINLGO::Options::SBBTHREADS threads
 <TR><TD><tt>RSBB</tt> <TD>Spatial branch-and-bound after elimination of variables through invertible equality constraints, branching on the remaining variables only
 </TABLE>
@@ -136,7 +136,7 @@ After presolve (local search, bound tightening), each iteration:
 -# solves the piecewise-linear relaxation with mc::MINLPBND, to gaps <tt>MINLPBND.MIPSLV.MIPRELGAP</tt> and <tt>MIPABSGAP</tt> of at most a tenth of mc::MINLGO::Options::CVRTOL and mc::MINLGO::Options::CVATOL; the best bound over the iterations is kept;
 -# takes the point of the relaxation as incumbent if it is better, and feasible in the model within mc::MINLGO::Options::FEASTOL, integrality included;
 -# runs the local search from that point, with the integer variables fixed at their rounded values. A local solution is feasible if it satisfies the bounds and constraints within mc::MINLGO::Options::FEASTOL, or else within <tt>MINLPSLV.NLPSLV.FEASREL</tt> relative to the size of the terms (mc::NLPSLV::is_feasible_scaled), which accepts the solutions that the NLP solver pushes slightly out of the bounds;
--# stops if the gap between the incumbent value and the best bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL (status SUCCESSFUL), or after mc::MINLGO::Options::MAXITER iterations or at mc::MINLGO::Options::TIMELIMIT (status INTERRUPTED);
+-# stops if the gap between the incumbent value and the best bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL (status SUCCESSFUL), or after mc::MINLGO::Options::MAXITER iterations if not 0, or at mc::MINLGO::Options::TIMELIMIT (status INTERRUPTED);
 -# refines the relaxation with mc::MINLPBND::refine_polrelax: breakpoints at the point of the relaxation, also at a distance of the width of its active interval divided by <tt>MINLPBND.BKPTDELTA</tt> on either side if nonzero, and at the incumbent with mc::MINLGO::Options::BKPTINC (at the first refinement and whenever the incumbent changes), for the variables selected by <tt>MINLPBND.BKPTVARS</tt>. If nothing new is added, the widest interval of each variable is bisected; the search ends with status INTERRUPTED when no interval is left to divide. With the polynomial relaxations of <tt>MINLPBND.RELAXMETH</tt> (DRLQ, SCDRL, SCQ), the monomials are among the variables given breakpoints when <tt>MINLPBND.BKPTVARS</tt> selects all of them (default); those of SCDRL and SCQ are in the scaled variables of the Chebyshev models, which the other settings of <tt>MINLPBND.BKPTVARS</tt> leave out, and the remainder of a model narrows with the variable bounds only, not with breakpoints. The outer approximation of the convex side of a univariate term has at most <tt>MINLPBND.SANDWICHMAX</tt> cuts over its range, and the cuts at the breakpoints are added to them (<tt>MINLPBND.SANDWICHBKPT = 1</tt>, default; mc::PolImg::Options::SANDWICH_ADDBKPT), so that the relaxation only tightens from a refinement to the next over a given box. With <tt>MINLPBND.SANDWICHBKPT = 0</tt> the cuts at the breakpoints count in that number and take the place of others, which saves a few cuts for each term, and a refinement need not raise the bound;
 -# tightens the variable bounds with the incumbent value, on the continuous relaxation (<tt>MINLPBND.OBBTCONT = 1</tt>, default) or on the relaxation with its partitions (<tt>MINLPBND.OBBTCONT = 0</tt>). The latter takes fewer iterations on small models, but the bounds it gives rest on the bounds reported by the MIP solver, which are not proven (see mc::MIPSLV::Options::SAFEBND).
 
@@ -144,9 +144,9 @@ After presolve (local search, bound tightening), each iteration:
 
 An external operation in the model -- mc::FFDAGEXT, mc::FFANN, mc::FFKAN and the other operations derived from mc::FFEXTERN -- is relaxed by the methods in its options (mc::FFEXTERN_OPTIONS::RELAX). The relaxation is valid with all of them, so that the best bound always is; whether the gap closes depends on the method and on the strategy:
 - every method but AUX (interval bounds, McCormick relaxations, spectral bounds, Chebyshev models, superposition models) depends on the ranges of the operands only. Such a relaxation narrows as the variable bounds tighten -- by branching with FSBB and RSBB -- but neither the breakpoints of PWREF nor the MIP solver of NCVX refine it;
-- AUX expands the expression tree of the operation in the relaxation, with the options of the latter. It is exact where the tree is piecewise linear and its terms are retained for the MIP solver, e.g. a network of ReLUs with <tt>MAXF</tt> in <tt>MINLPBND.POLIMG.ALLOW_DISJ</tt>: NCVX then solves the model as a single MIP. The breakpoints of PWREF do not reach the other nonlinear terms of the tree.
+- AUX expands the expression tree of the operation in the relaxation, with the options of the latter. It is exact where the tree is piecewise linear and its terms are retained for the MIP solver, e.g. a network of ReLUs with <tt>MAXF</tt> in <tt>MINLPBND.POLIMG.ALLOW_DISJ</tt>: NCVX then solves the model as a single MIP, as it does with the quadratic and nonlinear terms that it retains. The breakpoints of PWREF do not reach the terms of the tree, whose relaxation is made anew from the ranges of the operands: PWREF only narrows it by tightening the variable bounds.
 
-With NCVX and PWREF, the search may therefore end with the incumbent, a valid bound, and a gap that is not closed (status INTERRUPTED): NCVX solves a single relaxation, and PWREF can then only narrow the gap by tightening the variable bounds between its refinements. This holds in particular after the elimination of variables in presolve (mc::MINLGO::Options::REDUCE), which holds the functions of the reduced model in one mc::FFDAGEXT operation, relaxed as set in <tt>MINLPBND.OPELIM</tt> (McCormick relaxations by default): mc::MINLGO::optimize displays a warning when it starts NCVX or PWREF on a model that holds an mc::FFDAGEXT operation.
+With NCVX and PWREF, the search may therefore end with the incumbent, a valid bound, and a gap that is not closed (status INTERRUPTED): NCVX solves a single relaxation, and PWREF can then only narrow the gap by tightening the variable bounds between its refinements. This holds in particular after the elimination of variables in presolve (mc::MINLGO::Options::REDUCE), which holds the functions of the reduced model in one mc::FFDAGEXT operation, relaxed as set in <tt>MINLPBND.OPELIM</tt> (McCormick relaxations by default): mc::MINLGO::optimize displays a warning when it starts PWREF on a model that holds an mc::FFDAGEXT operation, or NCVX on a model that holds one without AUX among its relaxation methods.
 
 \section sec_MINLGO_sbb How do FSBB and RSBB proceed?
 
@@ -156,7 +156,7 @@ Both run a spatial branch-and-bound with mc::SBBSLV after presolve, RSBB after t
 -# the local search runs from that point in the node box, with the integer variables fixed at their rounded values;
 -# a node whose bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL of the incumbent value is fathomed, also among the open nodes when the incumbent improves; otherwise it is split on its widest variable relative to the root range. A continuous variable narrower than mc::MINLGO::Options::SBBMINDIAM times its root range, or an integer variable with a single value left, is not split; a node with no variable left to split is left unresolved.
 
-The best bound reported is the weakest among the open nodes, the nodes fathomed within the tolerances, the unresolved nodes and the incumbent value. The status is SUCCESSFUL (or INFEASIBLE without incumbent) when no node is left, INTERRUPTED with nodes left open or unresolved, or at mc::MINLGO::Options::TIMELIMIT or after mc::MINLGO::Options::MAXITER nodes, and FAILED if the processing of a node aborted. With IPOPT before version 3.14 and its linear solver MUMPS, which cannot run in several threads, the search runs on one thread whatever mc::MINLGO::Options::SBBTHREADS.
+The best bound reported is the weakest among the open nodes, the nodes fathomed within the tolerances, the unresolved nodes and the incumbent value. The status is SUCCESSFUL (or INFEASIBLE without incumbent) when no node is left, INTERRUPTED with nodes left open or unresolved, or at mc::MINLGO::Options::TIMELIMIT or after mc::MINLGO::Options::MAXITER nodes if not 0, and FAILED if the processing of a node aborted. With IPOPT before version 3.14 and its linear solver MUMPS, which cannot run in several threads, the search runs on one thread whatever mc::MINLGO::Options::SBBTHREADS.
 
 \section sec_MINLGO_optfile How are the options read from a file?
 
@@ -310,7 +310,7 @@ public:
     double      CVATOL;
     //! @brief Convergence relative tolerance
     double      CVRTOL;
-    //! @brief Maximum number of iterations in complete-search algorithim (0-no limit)
+    //! @brief Maximum number of relaxations solved with the strategies NCVX and PWREF, or of nodes with FSBB and RSBB. 0: no limit -- with NCVX, whose search is its single relaxation, 0 is taken as 1. Default: 1 for NCVX, 10 for PWREF, 0 for FSBB and RSBB
     unsigned    MAXITER;
     //! @brief Maximum run time of a solve (seconds): reading and setup, then presolve and search
     double      TIMELIMIT;
@@ -797,6 +797,14 @@ protected:
     ()
     const;
     
+  //! @brief Largest number of relaxations of the strategies NCVX and PWREF: options.MAXITER, where
+  //!        0 is no limit with PWREF and is taken as 1 with NCVX, whose search is its single
+  //!        relaxation
+  unsigned _maxiter
+    ()
+    const
+    { return options.STRATEGY == Options::NCVX && !options.MAXITER? 1: options.MAXITER; }
+
   //! @brief Termination test for piecewise-linear relaxation approach 
   bool _interrupted
     ()
@@ -883,7 +891,7 @@ public:
     const
     { return SBBSLV<T>::unresolved_nodes(); }
 
-  //! @brief Get the number of relaxations solved by the last search with strategy NCVX or PWREF: the first one and its refinements (1 as well where mc::MINLGO::Options::MAXITER is 0 and none is solved); 0 with the branch-and-bound strategies, and where the presolve settles the model
+  //! @brief Get the number of relaxations solved by the last search with strategy NCVX or PWREF: the first one and its refinements; 0 with the branch-and-bound strategies, and where the presolve settles the model
   unsigned iterations
     ()
     const
@@ -1388,14 +1396,18 @@ MINLGO<T>::optimize
   switch( options.STRATEGY ){
     case Options::NCVX:
     case Options::PWREF:
-      // The relaxation of an mc::FFDAGEXT operation is valid, but depends on the ranges of its
-      // operands only (with any relaxation but AUX): neither the breakpoints of PWREF nor the
-      // MIP solver of NCVX refine it, and the gap may stay open. The model holds one after the
+      // The relaxation of an mc::FFDAGEXT operation is valid, but is made from the ranges of its
+      // operands: the breakpoints of PWREF do not refine it, and the gap may stay open. With NCVX,
+      // this holds unless AUX is among the relaxation methods of the operation: its expression
+      // tree is then expanded in the relaxation, with its quadratic, nonlinear and disjunctive
+      // terms retained for the MIP solver. The model holds such an operation after the
       // elimination of variables in presolve (options.REDUCE), or as it was given
-      if( options.DISPLEVEL && _MINLPBND.contains_dagext() )
+      if( bool const ncvx = ( options.STRATEGY == Options::NCVX );
+          options.DISPLEVEL && _MINLPBND.contains_dagext( ncvx ) )
         os << "# WARNING: FFDAGEXT OPERATION IN THE MODEL"
            << ( _MINLPBND.eliminated_variables().empty()? "": " AFTER THE ELIMINATION OF VARIABLES (REDUCE)" )
-           << " -- " << Options::name( options.STRATEGY ) << " DOES NOT REFINE ITS RELAXATION, THE GAP MAY NOT CLOSE" << std::endl;
+           << " -- " << ( ncvx? "RELAXED WITHOUT AUX, ": "" )
+           << Options::name( options.STRATEGY ) << " DOES NOT REFINE ITS RELAXATION, THE GAP MAY NOT CLOSE" << std::endl;
       flag = _optimize_pwr( os );
       break;
 
@@ -1600,7 +1612,7 @@ MINLGO<T>::_optimize_pwr
   _Xbndi.resize( _var.size() ); // storing bounds for local NLP solver
   bool locfeas = false, updinc = false;
   unsigned nrelfail = 0; // consecutive relaxations reported infeasible despite the incumbent
-  for( ++_iter; options.MAXITER; ++_iter ){
+  for( ++_iter; ; ++_iter ){
 
     // Set-up and solve MIP relaxation; the best bound is kept, every relaxation bounding the
     // points of the current box, which holds those better than the incumbent
@@ -1757,7 +1769,7 @@ MINLGO<T>::_optimize_pwr
 #endif
   }
 
-  // The loop is left on convergence, or without any iteration if MAXITER is zero
+  // The loop is left on convergence
   return _finalize( _converged()? STATUS::SUCCESSFUL: STATUS::INTERRUPTED, os );
 }
 
@@ -1939,7 +1951,7 @@ MINLGO<T>::_interrupted
 const
 {
   if( stats.to_time( stats.walltime_all + stats.walltime( _tstart ) ) > options.TIMELIMIT
-   || ( options.MAXITER && _iter >= options.MAXITER ) )
+   || ( _maxiter() && _iter >= _maxiter() ) )
 //   || ( _iter && _MINLPBND.problem_class() <= FFDep::Q ) )
     return true;
   return false;
@@ -2347,7 +2359,7 @@ MINLGO<T>::Options::_add_keys
     ( "INIINC",           opt::value<bool>(&INIINC),              "initialize relaxation at current incumbent point" )
     ( "CUTINC",           opt::value<bool>(&CUTINC),              "add cut at current incumbent in relaxation" )
     ( "BKPTINC",          opt::value<bool>(&BKPTINC),             "add breakpoint at current incumbent in piecewise relaxation" )
-    ( "MAXITER",          opt::value<unsigned>(&MAXITER),         "maximal number of refinement iterations" )
+    ( "MAXITER",          opt::value<unsigned>(&MAXITER),         "maximal number of relaxations (NCVX, PWREF) or nodes (FSBB, RSBB); 0: no limit (taken as 1 with NCVX)" )
     ( "TIMELIMIT",        opt::value<double>(&TIMELIMIT),         "overall runtime limit" )
     ( "DISPLEVEL",        opt::value<int>(&DISPLEVEL),            "overall display level" )
     ( "PRETIMELIMIT",     opt::value<double>(&PRETIMELIMIT),      "runtime limit of preprocessing" )

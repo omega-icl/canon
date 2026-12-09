@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
 #define NS 4       // <-- select here number of stages
-#undef CACB
+#define CACB
 ////////////////////////////////////////////////////////////////////////
 
 #undef MC__MINLPBND_DEBUG_DRL
@@ -65,10 +65,10 @@ int main()
     //OpNN.options.RELAX     = { OpNN.options.AUX };
     //OpNN.options.RELAX     = { OpNN.options.MC };
     //OpNN.options.RELAX     = { OpNN.options.SB };
-    //OpNN.options.RELAX     = { OpNN.options.SCM, OpNN.options.AUX };
-    OpNN.options.RELAX     = { OpNN.options.PWCS };
+    //OpNN.options.RELAX     = { OpNN.options.SCM, OpNN.options.MC };//, OpNN.options.AUX };
+    OpNN.options.RELAX     = { OpNN.options.PWCS, OpNN.options.AUX };
     //OpNN.options.RELAX     = { OpNN.options.PWLS };//, OpNN.options.AUX };
-    OpNN.options.SCMODORD  = 3;
+    OpNN.options.SCMODORD  = 4;
     OpNN.options.SCBERNORD = 0;
     OpNN.options.PWCDIV    = 16;
     //OpNN.options.PWCREL    = 0;
@@ -110,9 +110,9 @@ int main()
     Model.set_obj( mc::BASE_OPT::MAX, FNN[0] );
 #endif
     // Set optimization options
-    Model.options.reset( Model.options.FSBB );
+    Model.options.reset( Model.options.FSBB ); //NCVX );//
     Model.options.SBBDISPFREQ                 = 5;//0;
-    Model.options.SBBTHREADS                  = 1;
+    Model.options.SBBTHREADS                  = 12;
     //Model.options.GAMSEXPORT                  = "test_DYNOPT2.gms";
     //Model.options.PRESOLVE                    = 0;
     //Model.options.STRATEGY                    = Model.options.FSBB;
@@ -134,9 +134,9 @@ int main()
     //Model.options.MINLPBND.MIPSLV.FEASTOL     = 1e-7;
     //Model.options.MINLPBND.MIPSLV.OPTIMTOL    = 1e-7;
     //Model.options.MINLPBND.MIPSLV.DUALRED     = 0;
-    Model.options.MINLPBND.MIPSLV.THREADS     = 1;
-    Model.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
-    Model.options.MINLPBND.MIPSLV.OUTPUTFILE  = "";//"test_DYNOPT2.lp";
+    //Model.options.MINLPBND.MIPSLV.THREADS     = 1;
+    //Model.options.MINLPBND.MIPSLV.DISPLEVEL   = 0;
+    //Model.options.MINLPBND.MIPSLV.OUTPUTFILE  = "";//"test_DYNOPT2.lp";
     //Model.options.MINLPPRE                    = Model.options.MINLPBND;
     Model.options.MINLPSLV.NLPSLV.DISPLEVEL   = 0;
     Model.options.MINLPSLV.NLPSLV.MAXTHREAD   = 1;
