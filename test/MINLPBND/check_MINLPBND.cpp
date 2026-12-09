@@ -1261,6 +1261,26 @@ int main( int argc, char** argv )
     }
   }
 
+  // Variables in no nonlinear operation, and those of them that no constraint ties to a variable in a
+  // nonlinear operation: min -x8*x9 + 0.5*b + 0.3*c s.t. x2+...+x9 = 10 + 2*b, x2 + x3 >= 1 - c. All
+  // but x8 and x9 are in no nonlinear operation; the first constraint ties b and x2 to x7 to x8 and
+  // x9, and c is in the second only, with variables in no nonlinear operation
+  {
+    std::cout << "\n=== Linear and untied variables" << std::endl;
+    mc::FFGraph DAG; TB B; setopt( B );
+    std::vector<mc::FFVar> X( 10 ); for( auto& x : X ) x.set( &DAG );
+    B.set_dag( &DAG ); B.add_var( X[0], 0., 1., 1 ); B.add_var( X[1], 0., 1., 1 );
+    for( unsigned i=2; i<10; i++ ) B.add_var( X[i], 0., 10. );
+    B.set_obj( mc::BASE_OPT::MIN, -X[8]*X[9] + 0.5*X[0] + 0.3*X[1] );
+    mc::FFVar S = X[2]; for( unsigned i=3; i<10; i++ ) S += X[i];
+    B.add_ctr( mc::BASE_OPT::EQ, S - 10. - 2.*X[0] );
+    B.add_ctr( mc::BASE_OPT::GE, X[2] + X[3] + X[1] - 1. );
+    B.setup();
+    std::set<unsigned> const lin = B.linear_variables(), untied = B.untied_linear_variables();
+    CHECK( lin == std::set<unsigned>( { 0, 1, 2, 3, 4, 5, 6, 7 } ) && untied == std::set<unsigned>( { 1 } ),
+           "variables in no nonlinear operation: b, c, x2 to x7; untied: c only (" << lin.size() << " and " << untied.size() << ")" );
+  }
+
   std::cout << "\n" << nok << " ok, " << nfail << " failed" << std::endl;
   return nfail? 1: 0;
 }

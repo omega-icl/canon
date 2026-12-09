@@ -628,6 +628,12 @@ protected:
     ( NODE const* node, unsigned ip )
     const
     override;
+  //! @brief Whether variable <a>ip</a> is integer, for the parts of a box that a contraction removes
+  virtual bool _integer
+    ( unsigned ip )
+    const
+    override
+    { return _isint( ip ); }
 
   //! @brief Boxes of a stack of nodes
   static std::vector< std::vector<T> > _boxes

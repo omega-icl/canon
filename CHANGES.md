@@ -177,6 +177,19 @@ gaps.
   (`FFANN`, `FFKAN`, ...) are as opaque to the solver and had none: the risk is documented instead (`minlgo.hpp`,
   "What about external operations in the model?") -- the bound of `NCVX` and `PWREF` may stall, the search then ends
   with a valid bound and an open gap, and `PWREF` with `MAXITER = 0` only at the time limit.
+* **Integer variables branched on in `MINLGO`** (`MINLGO::Options::BCHINT`, new; `MINLPREF::linear_variables`,
+  `MINLPREF::untied_linear_variables`, new).  FSBB and RSBB branched on every variable, integer ones included, while
+  the relaxation of a node is a MIP that enforces their integrality.  With `BCHINT = TIED` (the default), an integer
+  variable in no nonlinear operation is left to the MIP solver unless a constraint ties it to a variable in a
+  nonlinear operation -- e.g. a binary that switches such a variable on or off in a big-M constraint, whose splitting
+  propagates to the bounds over which the nonlinear operations are relaxed; `ALL` branches on every integer variable
+  (as before), `NLIN` only on those in a nonlinear operation.  Every integer variable is branched on where the
+  relaxations relax the integer variables (`CONTRELAX`, or safe bounds `SAFEALL`).
+* **Outer boxes of `SBPSLV` with integer variables** (`SBPSLV::_integer`, new hook, overridden by `MINLCP`): the parts
+  of a box removed by a contraction or by strong branching are now the slabs of the integer values removed, as the
+  presolve of `MINLCP` already did; they held the end values left in the box, so that, with `MINLCP::Options::
+  OUTERBOXES`, an outer box could hold feasible points (a binary contracted to 1 left an outer slab with b in
+  [0,1]).  Inner, open and unresolved boxes were not affected.
 * **Branching variable from the violation of the nonlinear operations in `MINLGO`** (`MINLGO::Options::BCHVAR`,
   `BCHVIOLRTOL`, `BCHVIOLSPLIT`, new; `MINLPBND::violation_scores`, new).  With `BCHVAR = VIOL` (FSBB, RSBB), the
   variable a node is split on is selected from the violation |w - f(y)| of each nonlinear operation w = f(y) of the

@@ -614,6 +614,17 @@ public:
     const
     { return _Xred; }
 
+  //! @brief Get set of the variables on which every function of the current model depends at most linearly -- in no nonlinear operation (indices in variables)
+  std::set<unsigned> const& linear_variables
+    ()
+    const
+    { return _Xlin; }
+
+  //! @brief Get set of the variables in no nonlinear operation that no constraint ties to a variable in a nonlinear operation: they are in no constraint that depends on such a variable, the objective aside (indices in variables)
+  std::set<unsigned> untied_linear_variables
+    ()
+    const;
+
   //! @brief Get the invertible constraints selected by the last call of eliminate_invertible_constraints: pairs of a variable and of the function through which it can be eliminated (indices in the variables and in the functions at that call), in the order of elimination. With options.ELIMGSBND, an elimination whose inverse is not proven unique is refused afterwards: the variables eliminated are those of eliminated_variables
   std::vector<std::pair<unsigned,unsigned>> const& invertible_constraints
     ()
@@ -1144,6 +1155,33 @@ MINLPREF<T>::_set_optimality_cuts
     }
   }
   return true;
+}
+
+template <typename T>
+inline std::set<unsigned>
+MINLPREF<T>::untied_linear_variables
+()
+const
+{
+  // Variables of the DAG by their index in the dependencies
+  std::map<long,unsigned> ndx;
+  for( unsigned i=0; i<_nX; i++ ) ndx[ (long)_Xvar[i].id().second ] = i;
+
+  // A constraint that depends on a variable in a nonlinear operation ties all its variables
+  std::set<unsigned> untied = _Xlin;
+  std::vector<unsigned> vars;
+  for( unsigned j=1; j<_nF && j<_Fdep.size(); j++ ){
+    vars.clear();
+    bool tie = false;
+    for( auto const& [id,typ] : _Fdep[j].dep() ){
+      auto itn = ndx.find( (long)id );
+      if( itn == ndx.end() ) continue; // parameter
+      vars.push_back( itn->second );
+      if( !_Xlin.count( itn->second ) ) tie = true;
+    }
+    if( tie ) for( unsigned const i : vars ) untied.erase( i );
+  }
+  return untied;
 }
 
 template <typename T>
