@@ -154,6 +154,41 @@ baseline = "FSBB"
 [config.FSBB-presolve2.keys]
 "PRESOLVE" = 2
 
+# Branching variable from the violation of the nonlinear operations at the point of the relaxation (BCHVAR = VIOL):
+# shares by width (the default with VIOL), in equal parts; the variable of largest score only (tolerance 0); with
+# strong branching on the four best at depth 3
+[config.FSBB-viol]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-viol.keys]
+"BCHVAR" = "VIOL"
+
+[config.FSBB-viol-uniform]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol"
+[config.FSBB-viol-uniform.keys]
+"BCHVAR" = "VIOL"
+"BCHVIOLSPLIT" = "UNIFORM"
+
+[config.FSBB-viol-rtol0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol"
+[config.FSBB-viol-rtol0.keys]
+"BCHVAR" = "VIOL"
+"BCHVIOLRTOL" = 0
+
+[config.FSBB-viol-stgbch3-vmax4]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol"
+[config.FSBB-viol-stgbch3-vmax4.keys]
+"BCHVAR" = "VIOL"
+"STGBCHDEPTH" = 3
+"STGBCHVMAX" = 4
+
 # Strong branching in the first levels of the tree (1, 3; every level): both children of every candidate variable
 # are bounded, with one round of bound tightening, and the variable of best score is branched on
 [config.FSBB-stgbch1]

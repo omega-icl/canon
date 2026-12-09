@@ -202,7 +202,7 @@ public:
     double BRANCHING_MIN_RELDIAM;
     //! @brief Depth below which the branching variable is selected by strong branching: the two children of each candidate variable are bounded, and the variable of best score selected, where the score is the weighted sum of the bounds of the children; 0 for no strong branching [Default: 0]
     unsigned STRONG_BRANCHING_MAXDEPTH;
-    //! @brief Maximal number of candidate variables in strong branching: the first ones under BRANCHING_VARIABLE_CRITERION; 0 for every branching variable [Default: 0]
+    //! @brief Maximal number of candidate variables in strong branching: those of best score where the node has scores (SBBNode::scores), then the first ones under BRANCHING_VARIABLE_CRITERION; 0 for every branching variable [Default: 0]
     unsigned STRONG_BRANCHING_MAXSIZE;
     //! @brief Weight (between 0 and 1) of the better of the two child bounds in the score of strong branching, the worse one having the complement to 1 [Default: 1/6]
     double STRONG_BRANCHING_WEIGHT;
@@ -1448,12 +1448,21 @@ SBBSLV<T>::_strong_branching
     pNode->data() ) );
   pSubnode->strongbranch() = true;
 
-  // Candidate variables: the branching set, or its first variables under the range criterion
+  // Candidate variables: the branching set, or its variables of best score where the node has
+  // scores, then the first ones under the range criterion
   std::set<unsigned> set_cand;
   if( options.STRONG_BRANCHING_MAXSIZE && set_branch.size() > options.STRONG_BRANCHING_MAXSIZE ){
     std::set<unsigned> set_left = set_branch;
     while( set_cand.size() < options.STRONG_BRANCHING_MAXSIZE ){
-      unsigned const ip = _range_branching( pNode, set_left ).first;
+      std::set<unsigned> set_top;
+      double smax = -INF;
+      for( unsigned const ip : set_left ){
+        auto its = pNode->scores().find( ip );
+        if( its == pNode->scores().end() || its->second < smax ) continue;
+        if( its->second > smax ){ smax = its->second; set_top.clear(); }
+        set_top.insert( ip );
+      }
+      unsigned const ip = _range_branching( pNode, set_top.empty()? set_left: set_top ).first;
       set_cand.insert( ip );
       set_left.erase( ip );
     }

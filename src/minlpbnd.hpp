@@ -100,6 +100,7 @@ Other options can be modified to tailor the relaxations, tune the MIP solver, se
 
 #include <stdexcept>
 #include <chrono>
+#include <functional>
 
 #include "minlpref.hpp"
 #include "mipslv.hpp"
@@ -596,6 +597,22 @@ public:
   unsigned refine_polrelax
     ( double const* Xinc=nullptr, bool const resetcuts=true );
 
+  //! @brief Violation scores of the model variables at the point of the last relaxation, for the
+  //!        selection of a branching variable. The violation of a nonlinear operation w = f(y) of the
+  //!        DAG that has cuts in the polyhedral image is |w - f(y)|, at the values of w and of its
+  //!        operands y in the relaxation; it is shared among the model variables that the operands
+  //!        depend on -- through their expressions for the lifted and eliminated variables --, in
+  //!        equal parts with <a>width</a> false, or in proportion to their widths relative to
+  //!        <a>Xroot</a> otherwise, a variable of zero width taking no share. The scores are the sums
+  //!        of the shares, divided by the largest one; a variable without violation has no score.
+  //!        Returns false where the last relaxation has no solution or no operation is violated beyond
+  //!        Options::MIPSLV::FEASTOL (relative to |f(y)| if larger than 1). The operations relaxed
+  //!        through the DAG are scored: those of the relaxation method DRL, and of DRLQ for the
+  //!        functions without quadratic form; not the monomials of DRLQ, SCDRL and SCQ, nor the
+  //!        external operations
+  bool violation_scores
+    ( std::map<unsigned,double>& scores, T const* Xroot=nullptr, bool const width=true );
+
   //! @brief Setup and solve model relaxation in the variable subdomain <a>Xbnd</a>, with optional model constants <a>Pval</a>, for the incumbent value <a>Finc</a> at point <a>Xinc</a>, and applying <a>nref</a> breakpoint refinements
   int relax_model
     ( T const* Xbnd=nullptr, double const* Pval=nullptr, double const* Finc=nullptr,
@@ -682,6 +699,15 @@ private:
   //! @brief Set model linear cuts
   void _set_cuts_LIN
    ();
+
+  //! @brief Whether an operation of the DAG is scored by violation_scores: nonlinear in its operands
+  static bool _scored_operation
+    ( FFOp const* pop );
+  //! @brief Value of an operation of the DAG at the values <a>yval</a> of its operands, in <a>fval</a>;
+  //!        false if it cannot be evaluated or is not finite
+  bool _eval_operation
+    ( FFOp const* pop, std::vector<double>& yval, double& fval )
+    const;
 
   //! @brief Set model McCormick-derived cuts
   void _set_cuts_DRL
@@ -1867,6 +1893,153 @@ MINLPBND<T>::refine_polrelax
   }
   stats.walltime_polimg += stats.walltime( tstart );
   return nadd;
+}
+
+template <typename T>
+inline bool
+MINLPBND<T>::violation_scores
+( std::map<unsigned,double>& scores, T const* Xroot, bool const width )
+{
+  scores.clear();
+  if( !_issetup || !_MIPSLV || !_MIPSLV->has_solution() ) return false;
+
+  // Model variables that a DAG variable depends on: a model variable itself, a lifted or eliminated
+  // variable the model variables of its expression, a parameter or a constant none, and the result
+  // of an operation those of its operands
+  std::map<FFVar::pt_idVar,unsigned> ndx;
+  for( unsigned i=0; i<_nX; i++ ) ndx[_Xvar[i].id()] = i;
+  std::map<FFVar::pt_idVar,std::set<unsigned>> memo;
+  std::function<std::set<unsigned> const&( FFVar const& )> deps
+  = [&]( FFVar const& X ) -> std::set<unsigned> const& {
+    auto itm = memo.find( X.id() );
+    if( itm != memo.end() ) return itm->second;
+    std::set<unsigned> D;
+    auto itn = ndx.find( X.id() );
+    if( X.cst() ){}
+    else if( itn != ndx.end() ){
+      unsigned const i = itn->second;
+      auto itl = _Xlift.find( i ), ite = _Xelim.find( i );
+      if(      itl != _Xlift.end() ) D = deps( itl->second );
+      else if( ite != _Xelim.end() ) D = deps( ite->second );
+      else if( i < _nX0 )            D.insert( i );
+    }
+    else if( X.opdef().first && X.opdef().first->type != FFOp::VAR ){
+      for( FFVar const* pY : X.opdef().first->varin ){
+        std::set<unsigned> const& Dy = deps( *pY );
+        D.insert( Dy.begin(), Dy.end() );
+      }
+    }
+    return memo.emplace( X.id(), std::move( D ) ).first->second;
+  };
+
+  // Share of a model variable in a violation
+  auto weight = [&]( unsigned const i ){
+    double const d = Op<T>::diam( _Xbnd[i] );
+    if( !( d > 0. ) ) return 0.;
+    if( !width ) return 1.;
+    double const d0 = ( Xroot? Op<T>::diam( Xroot[i] ): d );
+    return ( std::isfinite( d ) && std::isfinite( d0 ) && d0 > 0.? std::min( d / d0, 1. ): 1. );
+  };
+
+  // Violation of every scored operation with cuts, at the values of the relaxation
+  double const FEASTOL = options.MIPSLV.FEASTOL;
+  std::vector<double> yval;
+  for( auto const& [id,pW] : _POLenv.Vars() ){
+    if( !pW->has_cuts() ) continue;
+    FFOp const* pop = pW->var().opdef().first;
+    if( !pop || !_scored_operation( pop ) ) continue;
+
+    // Values of the operands, clipped to their ranges in the image, and of the result
+    bool ok = true;
+    yval.resize( pop->varin.size() );
+    for( size_t k=0; ok && k<pop->varin.size(); k++ ){
+      FFVar const* pY = pop->varin[k];
+      if( pY->cst() ){ yval[k] = pY->num().val(); continue; }
+      auto itY = _POLenv.Vars().find( pY->id() );
+      if( itY == _POLenv.Vars().end() ){ ok = false; break; }
+      try{ yval[k] = _MIPSLV->get_variable( *itY->second ); }
+      catch(...){ ok = false; break; }
+      T const& Y = itY->second->range();
+      yval[k] = std::min( std::max( yval[k], Op<T>::l( Y ) ), Op<T>::u( Y ) );
+    }
+    double wval = 0., fval = 0.;
+    if( !ok ) continue;
+    try{ wval = _MIPSLV->get_variable( *pW ); }
+    catch(...){ continue; }
+    if( !_eval_operation( pop, yval, fval ) ) continue;
+    double const viol = std::fabs( wval - fval );
+    if( !( viol > FEASTOL * std::max( 1., std::fabs( fval ) ) ) ) continue;
+
+    // Shares of the model variables that the operands depend on
+    std::set<unsigned> const& D = deps( pW->var() );
+    double wsum = 0.;
+    for( unsigned const i : D ) wsum += weight( i );
+    if( !( wsum > 0. ) ) continue;
+    for( unsigned const i : D ){
+      double const wi = weight( i );
+      if( wi > 0. ) scores[i] += viol * wi / wsum;
+    }
+  }
+
+  // Scores relative to the largest one
+  double smax = 0.;
+  for( auto const& [i,si] : scores ) smax = std::max( smax, si );
+  if( !( smax > 0. ) || !std::isfinite( smax ) ){ scores.clear(); return false; }
+  for( auto& [i,si] : scores ) si /= smax;
+  return true;
+}
+
+template <typename T>
+inline bool
+MINLPBND<T>::_scored_operation
+( FFOp const* pop )
+{
+  switch( pop->type ){
+    case FFOp::CNST:  case FFOp::VAR:   case FFOp::PLUS:  case FFOp::SHIFT: case FFOp::NEG:
+    case FFOp::MINUS: case FFOp::SCALE: case FFOp::INTER: case FFOp::EXTERN:
+      return false;
+    case FFOp::TIMES:
+      return !pop->varin[0]->cst() && !pop->varin[1]->cst();
+    case FFOp::DIV:
+      return !pop->varin[1]->cst();
+    default:
+      return true;
+  }
+}
+
+template <typename T>
+inline bool
+MINLPBND<T>::_eval_operation
+( FFOp const* pop, std::vector<double>& yval, double& fval )
+const
+{
+  // The operands are pointed at the values given, as in the evaluation of the DAG, and restored
+  // after, in reverse order where an operand appears twice; the DAG is that of this bounder
+  size_t const n = pop->varin.size();
+  if( n != yval.size() || pop->varout.size() != 1 ) return false;
+  std::vector<void*> val0( n );
+  std::vector<unsigned> mov0( n );
+  for( size_t k=0; k<n; k++ ){
+    val0[k] = pop->varin[k]->val();
+    mov0[k] = pop->varin[k]->mov();
+    pop->varin[k]->val() = &yval[k];
+    pop->varin[k]->mov() = 0;
+  }
+  FFVar const* pres = pop->varout.front();
+  void* const rval0 = pres->val();
+  unsigned const rmov0 = pres->mov();
+  std::vector<double> wk( n );
+  std::vector<unsigned> wkmov( n );
+  bool ok = true;
+  try{ pop->evaluate( &fval, 0u, wk.data(), wkmov.data() ); }
+  catch(...){ ok = false; }
+  pres->val() = rval0;
+  pres->mov() = rmov0;
+  for( size_t k=n; k-- > 0; ){
+    pop->varin[k]->val() = val0[k];
+    pop->varin[k]->mov() = mov0[k];
+  }
+  return ok && std::isfinite( fval );
 }
 
 template <typename T>

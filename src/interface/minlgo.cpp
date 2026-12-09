@@ -92,6 +92,19 @@ py::enum_<MINLGO::Options::STRATEGY_TYPE>( pyMINLGOOptions, "STRATEGY_TYPE" )
  .export_values()
 ;
 
+py::enum_<MINLGO::Options::BCHVAR_TYPE>( pyMINLGOOptions, "BCHVAR_TYPE" )
+ .value( "RGREL", MINLGO::Options::RGREL, "widest variable relative to its root range" )
+ .value( "RGABS", MINLGO::Options::RGABS, "widest variable" )
+ .value( "VIOL",  MINLGO::Options::VIOL,  "variables of largest violation score, then widest relative to its root range among them" )
+ .export_values()
+;
+
+py::enum_<MINLGO::Options::BCHSPLIT_TYPE>( pyMINLGOOptions, "BCHSPLIT_TYPE" )
+ .value( "UNIFORM", MINLGO::Options::UNIFORM, "violation of an operation shared among its variables in equal parts" )
+ .value( "WIDTH",   MINLGO::Options::WIDTH,   "violation of an operation shared among its variables in proportion to their widths relative to the root ranges" )
+ .export_values()
+;
+
 pyMINLGOOptions
  .def( py::init<>() )
  .def( py::init( []( MINLGO::Options::STRATEGY_TYPE const s ){ return new MINLGO::Options( s ); } ),
@@ -147,6 +160,15 @@ pyMINLGOOptions
  .def_readwrite( "STGBCHVMAX",   &MINLGO::Options::STGBCHVMAX,   "Maximal number of candidate variables in strong branching: those of widest range relative to the root; 0 for every branching variable [Default: 0]" )
  .def_readwrite( "STGBCHDRMAX",  &MINLGO::Options::STGBCHDRMAX,  "Maximum rounds of optimization-based bound tightening in the children bounded for strong branching, at most MINLPBND.OBBTMAX [Default: 1]" )
  .def_readwrite( "STGBCHRTOL",   &MINLGO::Options::STGBCHRTOL,   "Relative tolerance on the scores of strong branching: the variables whose score is within max(STGBCHATOL, STGBCHRTOL x |best score|) of the best one are left to the widest relative range [Default: 1e-6]" )
+ .def_property( "BCHVAR",
+       []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHVAR_TYPE)self.BCHVAR; },
+       []( MINLGO::Options& self, MINLGO::Options::BCHVAR_TYPE const v ){ self.BCHVAR = v; },
+       "Selection of the branching variable in the branch-and-bound strategies (BCHVAR_TYPE): widest relative to its root range, widest, or from the violation of the nonlinear operations at the point of the relaxation [Default: RGREL]" )
+ .def_readwrite( "BCHVIOLRTOL",  &MINLGO::Options::BCHVIOLRTOL,  "Relative tolerance of the selection by violation: the variables whose score is within this fraction of the best one are kept, and the widest of them relative to its root range is branched on [Default: 0.1]" )
+ .def_property( "BCHVIOLSPLIT",
+       []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHSPLIT_TYPE)self.BCHVIOLSPLIT; },
+       []( MINLGO::Options& self, MINLGO::Options::BCHSPLIT_TYPE const v ){ self.BCHVIOLSPLIT = v; },
+       "Split of the violation of an operation among its variables with BCHVAR = VIOL (BCHSPLIT_TYPE) [Default: WIDTH]" )
  .def_readwrite( "STGBCHATOL",   &MINLGO::Options::STGBCHATOL,   "Absolute tolerance on the scores of strong branching, see STGBCHRTOL [Default: 1e-9]" )
  .def_readwrite( "MINLPSLV",     &MINLGO::Options::MINLPSLV,     "Options of the local search (MINLPSLV.Options), incl. the NLP solver MINLPSLV.NLPSLV.SOLVER and the MIP solver MINLPSLV.MIPSLV.SOLVER" )
  .def_readwrite( "MINLPBND",     &MINLGO::Options::MINLPBND,     "Options of the relaxations during the global search (MINLPBND.Options), incl. the MIP solver MINLPBND.MIPSLV.SOLVER" )

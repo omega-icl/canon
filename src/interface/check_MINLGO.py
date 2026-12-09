@@ -309,6 +309,31 @@ def main():
     solve( "HS071", "FSBB", strong2, " with strong branching at every depth on 2 variables, no bound tightening" )
     solve( "HAVERLY2", "FSBB", strong, " with strong branching" )
     solve( "HS071", "FSBB", strongthr, " with strong branching on 2 threads" )
+    # Branching variables from the violation scores: shares by width, in equal parts, on 2 threads, with strong
+    # branching on the best two
+    def viol( M ): M.options.BCHVAR = OPT.VIOL
+    def violuni( M ): M.options.BCHVAR = OPT.VIOL; M.options.BCHVIOLSPLIT = OPT.UNIFORM
+    def violthr( M ): M.options.BCHVAR = OPT.VIOL; M.options.SBBTHREADS = 2
+    def violstg( M ): M.options.BCHVAR = OPT.VIOL; M.options.STGBCHDEPTH = 3; M.options.STGBCHVMAX = 2
+    solve( "HS071", "FSBB", viol, " with BCHVAR = VIOL" )
+    solve( "HS071", "FSBB", violuni, " with BCHVAR = VIOL, BCHVIOLSPLIT = UNIFORM" )
+    solve( "HAVERLY2", "FSBB", violthr, " with BCHVAR = VIOL on 2 threads" )
+    solve( "HS071", "FSBB", violstg, " with BCHVAR = VIOL, strong branching on 2 variables" )
+    # min -x6*x7 s.t. x0+...+x7 = 10 on [0,10]^8, without presolve nor bound tightening: x0 to x5 are in no
+    # nonlinear operation, and BCHVAR = VIOL needs fewer nodes than the widest variable
+    nodes = []
+    for bv in ( OPT.RGREL, OPT.VIOL ):
+      M = MINLGO(); DAG = pymc.FFGraph(); X = [ pymc.FFVar( DAG, "x%d" % i ) for i in range( 8 ) ]
+      M.set_dag( DAG ); M.add_decision( X, 0., 10., 0 )
+      M.set_objective( M.MIN, -X[6]*X[7] ); S8 = X[0]
+      for x in X[1:]: S8 = S8 + x
+      M.add_constraint( M.EQ, S8 - 10. )
+      setopt( M, OPT.FSBB ); M.options.PRESOLVE = 0; M.options.MINLPBND.OBBTMAX = 0; M.options.BCHVAR = bv
+      M.setup(); pre = M.presolve(); stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+      nodes.append( ( stat, M.nodes, M.incumbent_value, M.best_bound ) )
+    check( all( n[0] == MINLGO.SUCCESSFUL and abs( n[2] + 25. ) < 1e-6 and n[3] <= -25. + 1e-6 for n in nodes ) and nodes[1][1] < nodes[0][1],
+           "-x6*x7 with 6 linear variables, FSBB: %d nodes with BCHVAR = RGREL, %d with BCHVAR = VIOL; optimum -25 and bound valid with both"
+           % ( nodes[0][1], nodes[1][1] ) )
   if only in ( None, "FSBB" ):
     # Elimination of variables before a search in the space of the remaining ones: with FSBB, through the linear constraints only
     def reduce2( M ): M.options.REDUCE = 2
@@ -421,6 +446,8 @@ def main():
          "NCVX: one iteration, quadratization, quadratic terms retained in the relaxations but not in presolve, safe bounds" )
   check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
          "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
+  check( O.BCHVAR == OPT.RGREL and O.BCHVIOLRTOL == 0.1 and O.BCHVIOLSPLIT == OPT.WIDTH,
+         "defaults: branching on the widest variable relative to its root range; with violations, tolerance 0.1, shares by width" )
   check( O.STGBCHDEPTH == 0 and O.STGBCHVMAX == 0 and O.STGBCHDRMAX == 1 and O.STGBCHRTOL == 1e-6 and O.STGBCHATOL == 1e-9,
          "defaults: no strong branching; every variable, one round of bound tightening, tolerances 1e-6 and 1e-9 with it" )
   check( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 and O.MINLPBND.BKPTDELTA == 0. and O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS
@@ -463,7 +490,7 @@ def main():
     check( O.MINLPPRE.MIPSLV.GUROBI.PRESOLVE == 2, "solver key passed on to the GUROBI options" )
   if MIPSLV.available( MIPSLV.HIGHS ):
     check( O.MINLPPRE.MIPSLV.HIGHS.PRESOLVE == True, "solver key passed on to the HIGHS options" )
-  name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
+  name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nBCHVAR = viol\nBCHVIOLSPLIT = uniform\nBCHVIOLRTOL = 0.2\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
                   "POLYDCCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYPRODUCT = 1\nSCPOLYBASIS = 0\nBKPTDELTA = 8\nBKPTVARS = 2\n[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nNLPFEASREL = 1e-6\n" )
   O = OPT(); O.CVRTOL = 0.5; O.read( name ); os.remove( name )
   B = O.MINLPBND
@@ -471,8 +498,9 @@ def main():
          and O.MINLPPRE.MIPSLV.SOLVER == MIPSLV.CPLEX and O.MINLPSLV.MIPSLV.SOLVER == MIPSLV.GUROBI and O.MINLPSLV.NLPSLV.SOLVER == NLPSLV.SLSQP
          and B.MIPSLV.SAFEBND == MIPSLV.SAFEALL and B.RELAXMETH == { B.DRL, B.SCDRL } and B.POLY.DCCUTS == 1
          and B.SCPOLY.DCCUTS == 2 and B.SCPOLY.PRODUCT == B.SCPOLY.MULTILINEAR and B.SCPOLY.BASIS == B.SCPOLY.MONOM
-         and B.BKPTDELTA == 8. and B.BKPTVARS == B.ORIGVARS and O.MINLPSLV.NLPSLV.FEASREL == 1e-6,
-         "option file with the new keys: strategy (which resets the options first), solvers, safe bounds, relaxation methods, polynomial relaxations, refinement, relative feasibility tolerance" )
+         and B.BKPTDELTA == 8. and B.BKPTVARS == B.ORIGVARS and O.MINLPSLV.NLPSLV.FEASREL == 1e-6
+         and O.BCHVAR == OPT.VIOL and O.BCHVIOLSPLIT == OPT.UNIFORM and O.BCHVIOLRTOL == 0.2,
+         "option file with the new keys: strategy (which resets the options first), branching variable selection, solvers, safe bounds, relaxation methods, polynomial relaxations, refinement, relative feasibility tolerance" )
   # NLP solver in all places with the key NLPSOLVER, as MIPSOLVER for the MIP solvers; the key of the local search
   # takes precedence, wherever the two stand in the file
   for s in ( NLPSLV.SNOPT, NLPSLV.IPOPT, NLPSLV.SLSQP, NLPSLV.TORCH ):
@@ -487,12 +515,13 @@ def main():
     check( got == [ s, s, s ], "option file: NLPSOLVER = %s selects the NLP solver in all places; MINLPSLV.NLPSOLVER takes precedence" % s.name )
   check( "--NLPSOLVER " in OPT().keys and "--MINLPSLV.NLPSOLVER " in OPT().keys, "NLPSOLVER among the keys listed, with MINLPSLV.NLPSOLVER" )
   bad = True
-  for text in ( "NOSUCHKEY = 1\n", "STRATEGY = XYZ\n", "MIPSOLVER = XYZ\n", "NLPSOLVER = XYZ\n", "[MINLPSLV]\nNLPSOLVER = XYZ\n", "MAXITER = abc\n", "[MINLPBND]\nBKPTVARS = 3\n" ):
+  for text in ( "NOSUCHKEY = 1\n", "STRATEGY = XYZ\n", "MIPSOLVER = XYZ\n", "NLPSOLVER = XYZ\n", "[MINLPSLV]\nNLPSOLVER = XYZ\n", "MAXITER = abc\n", "[MINLPBND]\nBKPTVARS = 3\n",
+                "BCHVAR = XYZ\n", "BCHVIOLSPLIT = XYZ\n" ):
     name = optfile( text )
     if not refused( lambda: OPT().read( name ) ): bad = False
     os.remove( name )
   check( bad and refused( lambda: OPT().read( "/nonexistent/check_MINLGO.opt" ), disp=True ),
-         "option file errors raise RuntimeError: missing file, unknown key, strategy, solvers, value, breakpoint variables" )
+         "option file errors raise RuntimeError: missing file, unknown key, strategy, solvers, value, breakpoint variables, branching variable selection, split of the violation" )
   check( "MINLPBND.MIPSOLVER" in O.keys and "STRATEGY" in O.keys and "FSBB" in str( O ) and O.logfile == "",
          "description of the keys, display of the options" )
 

@@ -428,6 +428,18 @@ int main()
     SBBSLV_CHECK( optimum( S, st ) && S.stats.node_probe > 0 && !nbad, "strong branching, one candidate: the widest variable, incumbent and bound (" << nbad << " not the widest)" );
   }
 
+  // 16b. Strong branching, candidate limit with scores: the variable of best score, whatever its width
+  {
+    PROBE S; set_quad( S ); S.options.STRONG_BRANCHING_MAXDEPTH = 100; S.options.STRONG_BRANCHING_MAXSIZE = 1;
+    S.options.MAX_NODES = 7; // the scores do not depend on the node: a complete search would not end
+    S.score = []( mc::SBBNode<I>* node ){ node->scores() = { { 0, 0.2 }, { 1, 1. } }; };
+    I Q4[2] = { I(-2.,4.), I(-2.,1.) }; // variable 0 wider, at the root and below
+    auto const st = S.solve( mc::BASE_OPT::MIN, 2, Q4, nullptr, nullptr, nullptr, std::set<unsigned>(), nul );
+    unsigned nprobe = 0, nbad = 0;
+    for( auto const& c : S.calls ) if( c.probe ){ ++nprobe; if( c.bvar != 1 ) ++nbad; }
+    SBBSLV_CHECK( st == SBB::FAILURE && nprobe == 14 && !nbad, "strong branching, one candidate, scores: the variable of best score (" << nbad << " of " << nprobe << " children on the other)" );
+  }
+
   // 17. Strong branching: the incumbent is the best point of the root and its children
   {
     PROBE S; set_quad( S ); S.point_eval = false;

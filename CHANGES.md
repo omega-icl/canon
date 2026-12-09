@@ -177,6 +177,17 @@ gaps.
   (`FFANN`, `FFKAN`, ...) are as opaque to the solver and had none: the risk is documented instead (`minlgo.hpp`,
   "What about external operations in the model?") -- the bound of `NCVX` and `PWREF` may stall, the search then ends
   with a valid bound and an open gap, and `PWREF` with `MAXITER = 0` only at the time limit.
+* **Branching variable from the violation of the nonlinear operations in `MINLGO`** (`MINLGO::Options::BCHVAR`,
+  `BCHVIOLRTOL`, `BCHVIOLSPLIT`, new; `MINLPBND::violation_scores`, new).  With `BCHVAR = VIOL` (FSBB, RSBB), the
+  variable a node is split on is selected from the violation |w - f(y)| of each nonlinear operation w = f(y) of the
+  relaxation at its point, as in BARON, Couenne and SCIP: the violation is shared among the model variables that the
+  operands depend on (through the expressions of the lifted and eliminated variables), in proportion to their
+  widths relative to the root (`WIDTH`, default) or in equal parts (`UNIFORM`); the variables whose score is within
+  `BCHVIOLRTOL` (0.1) of the best one are kept, and the widest of them relative to the root is branched on.  The
+  default stays `RGREL`, the widest variable relative to the root.  With strong branching, its candidates are the
+  variables kept, and `STGBCHVMAX` (`SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`) takes those of best score first.
+  The operations relaxed through the DAG are scored (relaxation method DRL; DRLQ for the functions without quadratic
+  form); not yet the monomials of DRLQ, SCDRL and SCQ, nor the external operations.
 * **Strong branching in `SBBSLV` and `SBPSLV`, and in `MINLGO`** (`MINLGO::Options::STGBCHDEPTH`, `STGBCHVMAX`,
   `STGBCHDRMAX`, `STGBCHRTOL`, `STGBCHATOL`, new; `MINLGO::probes`; `SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`,
   `STRONG_BRANCHING_RELTOL`, `STRONG_BRANCHING_ABSTOL`, `SBBSLV::Stats::node_probe`, new).  Strong branching was in

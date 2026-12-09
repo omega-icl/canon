@@ -156,6 +156,8 @@ Both run a spatial branch-and-bound with mc::SBBSLV after presolve, RSBB after t
 -# the local search runs from that point in the node box, with the integer variables fixed at their rounded values;
 -# a node whose bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL of the incumbent value is fathomed, also among the open nodes when the incumbent improves; otherwise it is split on its widest variable relative to the root range. A continuous variable narrower than mc::MINLGO::Options::SBBMINDIAM times its root range, or an integer variable with a single value left, is not split; a node with no variable left to split is left unresolved.
 
+With mc::MINLGO::Options::BCHVAR = VIOL, the variable a node is split on is selected from the violation of the nonlinear operations at the point of its relaxation (mc::MINLPBND::violation_scores): the violation |w - f(y)| of an operation w = f(y), at the values of w and of its operands in the relaxation, is shared among the model variables that the operands depend on, in proportion to their widths relative to the root range (mc::MINLGO::Options::BCHVIOLSPLIT = WIDTH) or in equal parts (UNIFORM); the variables whose score is within mc::MINLGO::Options::BCHVIOLRTOL of the best one, relative to it, are kept, and the widest of them relative to the root range is branched on. A node whose relaxation shows no violation, or that has no relaxation point, is split on its widest variable. The operations relaxed through the DAG are scored -- those of the relaxation method DRL (the default), and of DRLQ for the functions without quadratic form --, not the monomials of DRLQ, SCDRL and SCQ, nor the external operations.
+
 With mc::MINLGO::Options::STGBCHDEPTH > 0, the variable a node is split on is selected by strong branching at the depths below that value: the two children of each candidate variable are bounded, with mc::MINLGO::Options::STGBCHDRMAX rounds of bound tightening at most, and the variable with the best score is selected, where the score of a variable is the weighted sum of the bounds of its children (5/6 for the weaker bound, 1/6 for the stronger one). The variables whose scores are within mc::MINLGO::Options::STGBCHRTOL and mc::MINLGO::Options::STGBCHATOL of the best one are left to the range criterion. The candidates are the variables that can be split, or the mc::MINLGO::Options::STGBCHVMAX widest ones relative to the root range. The children of the variable selected inherit their bounds from strong branching, and are not created when found infeasible or dominated by the incumbent; a point of a child that improves the incumbent is kept. The children bounded are not counted as nodes (mc::MINLGO::probes). Strong branching costs two relaxations per candidate variable: it pays off where the choice of the variable matters more than that, typically in the first levels of the tree and on few candidates.
 
 The best bound reported is the weakest among the open nodes, the nodes fathomed within the tolerances, the unresolved nodes and the incumbent value. The status is SUCCESSFUL (or INFEASIBLE without incumbent) when no node is left, INTERRUPTED with nodes left open or unresolved, or at mc::MINLGO::Options::TIMELIMIT or after mc::MINLGO::Options::MAXITER nodes if not 0, and FAILED if the processing of a node aborted. With IPOPT before version 3.14 and its linear solver MUMPS, which cannot run in several threads, the search runs on one thread whatever mc::MINLGO::Options::SBBTHREADS.
@@ -270,6 +272,19 @@ public:
       RSBB	//!< Reduced-space spatial branch-and-bound, after elimination of variables
     };
 
+    //! @brief Selection of the branching variable in the branch-and-bound strategies
+    enum BCHVAR_TYPE{
+      RGREL=0,	//!< Widest variable relative to its root range
+      RGABS,	//!< Widest variable
+      VIOL	//!< Variables of largest violation score, then widest relative to its root range among them
+    };
+
+    //! @brief Split of the violation of an operation among its variables with BCHVAR = VIOL
+    enum BCHSPLIT_TYPE{
+      UNIFORM=0,	//!< In equal parts
+      WIDTH	//!< In proportion to the widths relative to the root ranges
+    };
+
     //! @brief Constructor, with the default options of global search strategy <a>STRATEGY</a>
     Options
       ( int const STRATEGY = FSBB );
@@ -338,6 +353,12 @@ public:
     double      STGBCHRTOL;
     //! @brief Absolute tolerance on the scores of strong branching, see STGBCHRTOL
     double      STGBCHATOL;
+    //! @brief Selection of the branching variable (BCHVAR_TYPE)
+    int         BCHVAR;
+    //! @brief Relative tolerance of the selection by violation: the variables whose score is within this fraction of the best one are kept
+    double      BCHVIOLRTOL;
+    //! @brief Split of the violation of an operation among its variables (BCHSPLIT_TYPE)
+    int         BCHVIOLSPLIT;
 
     //! @brief MINLP local solver options, incl. the NLP solver in MINLPSLV.NLPSLV.SOLVER and the MIP solver of its master problems in MINLPSLV.MIPSLV.SOLVER
     typename MINLPSLV<T>::Options  MINLPSLV;
@@ -419,6 +440,8 @@ public:
     std::string _NLPSOLVER;
     std::string _NLPSOLVERSLV;
     std::string _RELAXMETH;
+    std::string _BCHVAR;
+    std::string _BCHVIOLSPLIT;
     unsigned    _MINLPBND_ALLOW_NLIN = 0;
     bool        _MINLPBND_ALLOW_DISJ = false;
     unsigned    _MINLPBND_POLYOPTIM  = 0;
@@ -1561,6 +1584,12 @@ MINLGO<T>::subproblems
           f = minlpbnd.relax_solver()->get_objective_bound();
           for( unsigned i=0; i<_var.size(); i++ )
             p[i] = minlpbnd.relax_solver()->get_variable( _var[i] );
+          // Violation scores of the variables, for their selection by SBBSLV -- not for a child
+          // bounded for strong branching -- the variables in no violated operation scoring 0
+          node->scores().clear();
+          if( options.BCHVAR == Options::VIOL && !node->strongbranch()
+           && minlpbnd.violation_scores( node->scores(), SBBSLV<T>::_P_root.data(), options.BCHVIOLSPLIT == Options::WIDTH ) )
+            for( unsigned i=0; i<_var.size(); i++ ) node->scores().emplace( i, 0. );
 #ifdef CANON__MINLGO_DEBUG_SBB
           std::cout << "Relaxed bound: " << f << std::endl;
 #endif
@@ -2178,7 +2207,12 @@ MINLGO<T>::_set_options_sbbslv
   SBBSLV<T>::options.STRONG_BRANCHING_MAXSIZE  = options.STGBCHVMAX;
   SBBSLV<T>::options.STRONG_BRANCHING_RELTOL   = options.STGBCHRTOL;
   SBBSLV<T>::options.STRONG_BRANCHING_ABSTOL   = options.STGBCHATOL;
-  SBBSLV<T>::options.SCORE_BRANCHING_USE       = false;
+  SBBSLV<T>::options.BRANCHING_VARIABLE_CRITERION = ( options.BCHVAR == Options::RGABS? SBBSLV<T>::Options::RGABS:
+                                                                                           SBBSLV<T>::Options::RGREL );
+  SBBSLV<T>::options.SCORE_BRANCHING_USE     = ( options.BCHVAR == Options::VIOL );
+  SBBSLV<T>::options.SCORE_BRANCHING_RELTOL  = options.BCHVIOLRTOL;
+  SBBSLV<T>::options.SCORE_BRANCHING_ABSTOL  = 0.;
+  SBBSLV<T>::options.SCORE_BRANCHING_MAXSIZE = 0;
 
   // Ipopt older than 3.14 cannot run MUMPS in several threads: one thread then
 #ifdef CANON__USE_IPOPT
@@ -2244,6 +2278,9 @@ MINLGO<T>::Options::reset
   STGBCHDRMAX    = 1;
   STGBCHRTOL     = 1e-6;
   STGBCHATOL     = 1e-9;
+  BCHVAR         = RGREL;
+  BCHVIOLRTOL    = 1e-1;
+  BCHVIOLSPLIT   = WIDTH;
 
   switch( STRATEGY ){
     default:
@@ -2396,6 +2433,9 @@ MINLGO<T>::Options::_add_keys
     ( "STGBCHDRMAX",      opt::value<unsigned>(&STGBCHDRMAX),     "maximal rounds of bound tightening in the children bounded for strong branching" )
     ( "STGBCHRTOL",       opt::value<double>(&STGBCHRTOL),        "relative tolerance on the scores of strong branching" )
     ( "STGBCHATOL",       opt::value<double>(&STGBCHATOL),        "absolute tolerance on the scores of strong branching" )
+    ( "BCHVAR",           opt::value<std::string>(&_BCHVAR),      "selection of the branching variable in SBBSLV (RGREL, RGABS, VIOL)" )
+    ( "BCHVIOLRTOL",      opt::value<double>(&BCHVIOLRTOL),       "relative tolerance of the selection of the branching variable by violation" )
+    ( "BCHVIOLSPLIT",     opt::value<std::string>(&_BCHVIOLSPLIT), "split of the violation of an operation among its variables (UNIFORM, WIDTH)" )
     ( "LOGFILE",          opt::value<std::string>(&_LOGFILENAME), "log file" )
 //
     ( "MINLPBND.PREOBBTLIN",       opt::value<unsigned>(&MINLPPRE.OBBTLIN),              "optimization-based bounds tighteneting approach during presolve" )
@@ -2500,6 +2540,9 @@ MINLGO<T>::Options::operator=
   STGBCHDRMAX      = other.STGBCHDRMAX;
   STGBCHRTOL       = other.STGBCHRTOL;
   STGBCHATOL       = other.STGBCHATOL;
+  BCHVAR           = other.BCHVAR;
+  BCHVIOLRTOL      = other.BCHVIOLRTOL;
+  BCHVIOLSPLIT     = other.BCHVIOLSPLIT;
   MINLPSLV         = other.MINLPSLV;
   MINLPBND         = other.MINLPBND;
   MINLPPRE         = other.MINLPPRE;
@@ -2714,6 +2757,27 @@ MINLGO<T>::Options::_set_keys
     MINLPBND.SRED.NODIV = (REDCUTS>=0? 1: 0 );
   }
 
+  if( map.count( "BCHVAR" ) ){
+    std::string const val = _upper( _BCHVAR );
+    if(      val == "RGREL" ) BCHVAR = RGREL;
+    else if( val == "RGABS" ) BCHVAR = RGABS;
+    else if( val == "VIOL"  ) BCHVAR = VIOL;
+    else{
+      os << "# Error: unknown selection " << _BCHVAR << " for key BCHVAR" << std::endl;
+      return false;
+    }
+  }
+
+  if( map.count( "BCHVIOLSPLIT" ) ){
+    std::string const val = _upper( _BCHVIOLSPLIT );
+    if(      val == "UNIFORM" ) BCHVIOLSPLIT = UNIFORM;
+    else if( val == "WIDTH"   ) BCHVIOLSPLIT = WIDTH;
+    else{
+      os << "# Error: unknown split " << _BCHVIOLSPLIT << " for key BCHVIOLSPLIT" << std::endl;
+      return false;
+    }
+  }
+
   if( map.count( "MINLPBND.BKPTVARS" ) && ( MINLPBND.BKPTVARS < MINLPBND.ALLVARS || MINLPBND.BKPTVARS > MINLPBND.ORIGVARS ) ){
     os << "# Error: invalid value " << MINLPBND.BKPTVARS << " for key MINLPBND.BKPTVARS" << std::endl;
     return false;
@@ -2837,6 +2901,16 @@ MINLGO<T>::Options::display
   os << std::setw(60) << "  SBBSLV MINIMUM RELATIVE WIDTH OF A BRANCHING VARIABLE"
      << std::scientific << std::setprecision(1)
      << SBBMINDIAM << std::endl;
+  os << std::setw(60) << "  SBBSLV SELECTION OF THE BRANCHING VARIABLE";
+  switch( BCHVAR ){
+    case RGABS: os << "RGABS" << std::endl; break;
+    case VIOL:  os << "VIOL" << std::endl;
+                os << std::setw(60) << "  SBBSLV RELATIVE TOLERANCE OF THE SELECTION BY VIOLATION"
+                   << std::scientific << std::setprecision(1) << BCHVIOLRTOL << std::endl;
+                os << std::setw(60) << "  SBBSLV SPLIT OF THE VIOLATION OF AN OPERATION"
+                   << ( BCHVIOLSPLIT == UNIFORM? "UNIFORM": "WIDTH" ) << std::endl; break;
+    case RGREL: default: os << "RGREL" << std::endl; break;
+  }
   os << std::setw(60) << "  SBBSLV MAXIMUM DEPTH FOR STRONG BRANCHING";
   if( !STGBCHDEPTH ){ os << "-" << std::endl; return; }
   os << STGBCHDEPTH << std::endl;

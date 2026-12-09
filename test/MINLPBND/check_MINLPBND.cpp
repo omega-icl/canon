@@ -1212,6 +1212,55 @@ int main( int argc, char** argv )
       }
   }
 
+  // Violation scores at the point of the relaxation. min x*y + z s.t. x = y on [-1,1]^3: the
+  // McCormick relaxation of x*y is smallest, -1, at x = y = 0, where x*y = 0: violation 1, shared
+  // between x and y; z is in no nonlinear operation. With x and y wider at the root than at the node,
+  // their shares follow their relative widths. With x*y lifted, the violation of the lifted variable
+  // goes to x and y through its expression. min 3*x + x*x on [-1,1] has no violation: the minimum of
+  // its relaxation is at the bound x = -1, where the square is exact
+  {
+    std::cout << "\n=== Violation scores" << std::endl;
+    auto build = []( TB& B, mc::FFGraph& DAG, std::vector<mc::FFVar>& X ){
+      X.resize( 3 ); for( auto& x: X ) x.set( &DAG );
+      B.set_dag( &DAG ); B.set_var( 3, X.data(), -1, 1 );
+      B.set_obj( mc::BASE_OPT::MIN, X[0]*X[1] + X[2] );
+      B.add_ctr( mc::BASE_OPT::EQ, X[0] - X[1] );
+    };
+    for( unsigned lift : { 0u, 1u } ){
+      mc::FFGraph DAG; TB B; setopt( B ); std::vector<mc::FFVar> X;
+      build( B, DAG, X );
+      B.setup();
+      if( lift ){ B.propagate_bounds(); B.lift_polynomial_subexpressions( true ); B.flatten_linear_functions( true ); }
+      std::string const tag = lift? "x*y lifted": "x*y";
+      std::map<unsigned,double> sc;
+      bool const none = !B.violation_scores( sc );
+      int const stat = B.relax_model();
+      double const lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): 1e30;
+      bool const ok = B.violation_scores( sc );
+      CHECK( none && ( stat==0 || stat==1 ) && std::fabs( lb + 2. ) < 1e-6 && ok && sc.size() == 2 && sc.count( 0 ) && sc.count( 1 )
+          && std::fabs( sc[0] - 1. ) < 1e-9 && std::fabs( sc[1] - 1. ) < 1e-9,
+             tag << ": no score before a relaxation; relaxation bound " << lb << ", scores of x and y equal to 1, none for z ("
+             << sc.size() << " scores)" );
+      I const Xroot[3] = { I(-2.,2.), I(-1.,1.), I(-1.,1.) };
+      bool ok2 = B.violation_scores( sc, Xroot, true );
+      CHECK( ok2 && sc.size() == 2 && std::fabs( sc[0] - 0.5 ) < 1e-9 && std::fabs( sc[1] - 1. ) < 1e-9,
+             tag << ", x twice as wide at the root: score of x half that of y (" << sc[0] << ", " << sc[1] << ")" );
+      ok2 = B.violation_scores( sc, Xroot, false );
+      CHECK( ok2 && sc.size() == 2 && std::fabs( sc[0] - 1. ) < 1e-9 && std::fabs( sc[1] - 1. ) < 1e-9,
+             tag << ", shares in equal parts: scores of x and y equal" );
+    }
+    {
+      mc::FFGraph DAG; TB B; setopt( B ); std::vector<mc::FFVar> X(1); X[0].set( &DAG );
+      B.set_dag( &DAG ); B.set_var( 1, X.data(), -1, 1 );
+      B.set_obj( mc::BASE_OPT::MIN, 3.*X[0] + X[0]*X[0] );
+      B.setup();
+      int const stat = B.relax_model();
+      std::map<unsigned,double> sc;
+      CHECK( ( stat==0 || stat==1 ) && !B.violation_scores( sc ) && sc.empty(),
+             "min 3x + x^2: no violation at the point of the relaxation, no score" );
+    }
+  }
+
   std::cout << "\n" << nok << " ok, " << nfail << " failed" << std::endl;
   return nfail? 1: 0;
 }
