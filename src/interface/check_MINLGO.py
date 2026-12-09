@@ -6,7 +6,8 @@
 #  - a model that holds an FFDAGEXT operation, as it was given or after the elimination of
 #    variables (REDUCE): solved by FSBB; a valid bound from PWREF, whose gap may stay open
 #  - statistics and time limit of one solve, not of the earlier solves of the same object
-#  - infeasible model, model with a parameter, maximization, mixed-integer model
+#  - infeasible model, model with a parameter, maximization, mixed-integer model, linear and mixed-integer linear
+#    models, also given through an FFDAGEXT operation
 #  - PWREF on a pooling problem whose local solutions violate the bounds slightly (relative
 #    feasibility test), and with the refinement options
 #  - options: defaults by strategy, copies, option file, solver selection
@@ -119,6 +120,27 @@ def build_mixint( M ):
   M.set_objective( M.MIN, pymc.sqr(x-1.5) + pymc.sqr(n-1.6) - 0.5*x*n + pymc.exp(0.3*x) )
   M.add_constraint( M.LE, x + n - 4.5 )
 
+def build_lp( M, wrap=False ):
+  # max x + 2y s.t. x + y <= 5, y - x <= 2 on [0,4]^2, at (1.5, 3.5); with wrap, the three functions in one
+  # FFDAGEXT operation
+  DAG = pymc.FFGraph()
+  x = pymc.FFVar( DAG, "x" ); y = pymc.FFVar( DAG, "y" )
+  M.set_dag( DAG )
+  M.add_decision( [x,y], 0., 4., 0 )
+  F = [ x + 2.*y, x + y - 5., y - x - 2. ]
+  if wrap: F = pymc.FFDAGEXT()( [x,y], pymc.DAGEXT( DAG, [x,y], F ) )
+  M.set_objective( M.MAX, F[0] )
+  M.add_constraint( M.LE, F[1] ); M.add_constraint( M.LE, F[2] )
+
+def build_milp( M ):
+  # min x - 2n s.t. x + n <= 4.5, x in [0.5,4], n integer in [0,3], at (0.5, 3)
+  DAG = pymc.FFGraph()
+  x = pymc.FFVar( DAG, "x" ); n = pymc.FFVar( DAG, "n" )
+  M.set_dag( DAG )
+  M.add_decision( [x], 0.5, 4., 0 ); M.add_decision( [n], 0., 3., 1 )
+  M.set_objective( M.MIN, x - 2.*n )
+  M.add_constraint( M.LE, x + n - 4.5 )
+
 def build_param( M ):
   # p = 1: min (x-p)^2 + y s.t. x*y >= 1, i.e. min (x-1)^2 + 1/x
   DAG = pymc.FFGraph()
@@ -166,6 +188,11 @@ MODELS = {
   "MIXINT": ( build_mixint, 1., fintstar, lambda p: fint( p[0], p[1] ),
               lambda p: max( p[0]+p[1]-4.5, abs( p[1]-round(p[1]) ) ), [] ),
   "PARAM":  ( build_param, 1., fparstar, lambda p: (p[0]-1.)**2 + p[1], lambda p: 1.-p[0]*p[1], [ 1. ] ),
+  # linear models: the local solver solves them with the MIP solver alone, and the NLP solver tests the points and
+  # runs the local searches of the global search all the same
+  "LP":     ( build_lp, -1., 8.5, lambda p: p[0]+2.*p[1], lambda p: max( p[0]+p[1]-5., p[1]-p[0]-2. ), [] ),
+  "MILP":   ( build_milp, 1., -5.5, lambda p: p[0]-2.*p[1], lambda p: max( p[0]+p[1]-4.5, abs( p[1]-round(p[1]) ) ), [] ),
+  "LPEXT":  ( lambda M: build_lp( M, True ), -1., 8.5, lambda p: p[0]+2.*p[1], lambda p: max( p[0]+p[1]-5., p[1]-p[0]-2. ), [] ),
 }
 # Models for some strategies only
 EXTRA = {

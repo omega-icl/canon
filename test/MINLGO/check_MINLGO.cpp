@@ -10,6 +10,7 @@
 //  - a model that holds an FFDAGEXT operation, as it was given or after the elimination of
 //    variables (REDUCE): solved by FSBB; a valid bound from PWREF, whose gap may stay open
 //  - statistics and time limit of one solve, not of the earlier solves of the same object
+//  - linear and mixed-integer linear models, also given through an FFDAGEXT operation
 //  - infeasible models, a model with parameters, a maximization, a mixed-integer model, and
 //    the branch-and-bound strategies on several threads
 //  - PWREF on a pooling problem whose local solutions violate the bounds slightly (relative
@@ -235,6 +236,41 @@ int main( int argc, char** argv )
   }, 1., fparstar,
   []( std::vector<double> const& p ){ return (p[0]-1.)*(p[0]-1.) + p[1]; },
   []( std::vector<double> const& p ){ return 1.-p[0]*p[1]; }, { 1. } } );
+
+  // Linear models: the local solver solves them with the MIP solver alone, and the NLP solver
+  // tests the points and runs the local searches of the global search all the same.
+  // LP: max x + 2y s.t. x + y <= 5, y - x <= 2 on [0,4]^2, at (1.5, 3.5)
+  probs.push_back( { "LP", []( GO& M, mc::FFGraph& DAG ){
+    mc::FFVar x( &DAG ), y( &DAG );
+    M.set_dag( &DAG ); M.add_var( x, 0, 4 ); M.add_var( y, 0, 4 );
+    M.set_obj( mc::BASE_OPT::MAX, x + 2*y );
+    M.add_ctr( mc::BASE_OPT::LE, x + y - 5 ); M.add_ctr( mc::BASE_OPT::LE, y - x - 2 );
+  }, -1., 8.5,
+  []( std::vector<double> const& p ){ return p[0]+2.*p[1]; },
+  []( std::vector<double> const& p ){ return std::max( p[0]+p[1]-5., p[1]-p[0]-2. ); } } );
+
+  // MILP: min x - 2n s.t. x + n <= 4.5, x in [0.5,4], n integer in [0,3], at (0.5, 3)
+  probs.push_back( { "MILP", []( GO& M, mc::FFGraph& DAG ){
+    mc::FFVar x( &DAG ), n( &DAG );
+    M.set_dag( &DAG ); M.add_var( x, 0.5, 4 ); M.add_var( n, 0, 3, 1 );
+    M.set_obj( mc::BASE_OPT::MIN, x - 2*n );
+    M.add_ctr( mc::BASE_OPT::LE, x + n - 4.5 );
+  }, 1., -5.5,
+  []( std::vector<double> const& p ){ return p[0]-2.*p[1]; },
+  []( std::vector<double> const& p ){ return std::max( p[0]+p[1]-4.5, std::fabs( p[1]-std::round(p[1]) ) ); } } );
+
+  // LPEXT: the LP above with its three functions in one FFDAGEXT operation
+  probs.push_back( { "LPEXT", []( GO& M, mc::FFGraph& DAG ){
+    std::vector<mc::FFVar> X( 2 ); for( auto& x: X ) x.set( &DAG );
+    M.set_dag( &DAG ); M.add_var( X[0], 0, 4 ); M.add_var( X[1], 0, 4 );
+    mc::DAGEXT<I> EXT( &DAG, X, { X[0] + 2*X[1], X[0] + X[1] - 5, X[1] - X[0] - 2 } );
+    mc::FFDAGEXT<I> Op;
+    std::vector<mc::FFVar> F = Op( X, &EXT );
+    M.set_obj( mc::BASE_OPT::MAX, F[0] );
+    M.add_ctr( mc::BASE_OPT::LE, F[1] ); M.add_ctr( mc::BASE_OPT::LE, F[2] );
+  }, -1., 8.5,
+  []( std::vector<double> const& p ){ return p[0]+2.*p[1]; },
+  []( std::vector<double> const& p ){ return std::max( p[0]+p[1]-5., p[1]-p[0]-2. ); } } );
 
   // Pooling problem (Haverly 2): the local solver returns the optimum -600 with bounds violated
   // by about 1.5e-5, beyond FEASTOL = 1e-5 but within the relative tolerance FEASREL

@@ -54,7 +54,9 @@ latter does not. Selecting a solver that is not compiled in is refused before an
 solved, with mc::NLPSLV::Exceptions (UNAVAILABLE) thrown by mc::MINLPSLV::setup or
 mc::MIPSLV::Exceptions (UNAVAILABLE) thrown by mc::MINLPSLV::optimize. A solver is only needed
 where it is used: no NLP solver for a mixed-integer linear model, no MIP solver for a
-continuous model or for the branch-and-bound search. The solver-specific options are set in
+continuous model or for the branch-and-bound search. The NLP solver is set up for a linear model
+too where it is compiled in and can take the model, since mc::MINLPSLV::is_feasible and the callers of
+mc::MINLPSLV::local_solver test and evaluate points with it. The solver-specific options are set in
 the same place, e.g. <tt>options.NLPSLV.IPOPT.LINMETH</tt> or
 <tt>options.MIPSLV.GUROBI.NONCONVEX</tt>. The solver types are available as
 mc::MINLPSLV::NLP and mc::MINLPSLV::MIP.
@@ -490,6 +492,10 @@ protected:
   //! @brief Flag for setup function
   bool                      _issetup;
 
+  //! @brief Whether setup has set up the NLP solver: for a model with nonlinear functions, and
+  //!        for a linear one where the solver is compiled in and can take the model
+  bool                      _nlpsetup;
+
   //! @brief Wall-clock time of the setup, and of the reading before it: the statistics of each solve start from it
   std::chrono::microseconds _tsetup;
 
@@ -848,6 +854,7 @@ public:
       _status( FAILURE ),
       _isread( false ),
       _issetup( false ),
+      _nlpsetup( false ),
       _tsetup( 0 ),
       _nP( 0 ),
       _nX( 0 ),
@@ -925,7 +932,7 @@ public:
       }
       return _isbnd; }
 
-  //! @brief Test primal feasibility
+  //! @brief Test primal feasibility, with the NLP solver: for a mixed-integer linear model too, which needs the NLP solver compiled in for this test
   bool is_feasible
     ( double const CTRTOL, double const* x, double const* p=nullptr )
     { return x && _is_integer_feasible( CTRTOL, x ) && _NLPSLV.is_feasible( CTRTOL, x, p ) ?
@@ -1240,13 +1247,27 @@ MINLPSLV<T>::setup
   }
   //std::cout << "MINLPSLV<T>::setup::_dag = " << _dag << std::endl;
 
-  if( !_Fnlin.empty() ){
+  // The NLP solver is needed by the search for a model with nonlinear functions. A mixed-integer
+  // linear model is solved without one, but the solver is set up for it too where it can be --
+  // compiled in, and able to take the model: local_solver() and is_feasible() test and evaluate
+  // points with it, whatever the model (mc::MINLGO does for the points of its relaxations)
+  _nlpsetup = !_Fnlin.empty();
+  if( _nlpsetup ){
 #ifdef CANON__MINLPSLV_DEBUG
     std::cout << "Setup NLP subproblem" << std::endl;
 #endif
     _NLPSLV.options = options.NLPSLV;
     _NLPSLV.set( *this );
     _NLPSLV.setup( _dag );
+  }
+  else if( NLP::available( options.NLPSLV.SOLVER ) ){
+    try{
+      _NLPSLV.options = options.NLPSLV;
+      _NLPSLV.set( *this );
+      _NLPSLV.setup( _dag );
+      _nlpsetup = true;
+    }
+    catch( NLP::Exceptions const& ){} // e.g. TORCH with general constraints: not needed to solve the model
   }
   
   stats.walltime_setup += stats.walltime( _tstart );
@@ -1383,7 +1404,8 @@ MINLPSLV<T>::deep_copy_from
   }
 
   _MIPSLV.options = src._MIPSLV.options;
-  if( !_Fnlin.empty() ){
+  _nlpsetup = src._nlpsetup;
+  if( _nlpsetup ){
     if( !_NLPSLV.deep_copy_from( src._NLPSLV, *_dag ) ) return false;
   }
   else

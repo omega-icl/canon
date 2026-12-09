@@ -177,6 +177,12 @@ gaps.
   (`FFANN`, `FFKAN`, ...) are as opaque to the solver and had none: the risk is documented instead (`minlgo.hpp`,
   "What about external operations in the model?") -- the bound of `NCVX` and `PWREF` may stall, the search then ends
   with a valid bound and an open gap, and `PWREF` with `MAXITER = 0` only at the time limit.
+* **Linear and mixed-integer linear models in `MINLGO`**: `MINLPSLV::setup` sets up the NLP solver for a model
+  without nonlinear function too, where it is compiled in and can take the model.  It did so for a model with
+  nonlinear functions only -- a linear one is solved with the MIP solver alone --, while `MINLPSLV::is_feasible` and
+  `MINLGO` test points and run their local searches with the NLP solver: every linear or mixed-integer linear model,
+  given as it is or through an `mc::FFDAGEXT` operation, ended `MINLGO::presolve` with `mc::NLPSLV::Exceptions`
+  ("call setup() first"), with every strategy.
 
 ### Model readers
 
