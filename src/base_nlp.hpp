@@ -472,14 +472,10 @@ BASE_NLP::set_nco
     vPCNT.push_back( _var[ip] );
   }
   FFVar const* dlagr = nullptr;
-  switch( BADIFF ){
-   case false: // Forward differentiation
+  if( !BADIFF ) // Forward differentiation
     dlagr = _dag->FAD( 1, &lagr, vPCNT.size(), vPCNT.data() );
-    break;
-   case true:  // Backward differentiation
+  else          // Backward differentiation
     dlagr = _dag->BAD( 1, &lagr, vPCNT.size(), vPCNT.data() );
-    break;
-  }
   for( unsigned ip=0; ip<vPCNT.size(); ip++ ){
     std::get<0>(_nco).push_back( BASE_OPT::EQ );
     std::get<1>(_nco).push_back( dlagr[ip] );

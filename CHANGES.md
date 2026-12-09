@@ -296,6 +296,11 @@ gaps.
   (`tools/ci/run_checks.py`), with the Community Edition of CPLEX and the GAMS system of GAMSPy, and its bundled
   libraries against the notices (`tools/ci/check_notices.py`).  `INSTALL.md` describes the installation from PyPI,
   Gurobi on Google Colab, and the packages that bring Gurobi, CPLEX, GAMS and AMPL.
+* **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
+  with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
+  broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and
+  ClangCL, `_CRT_SECURE_NO_WARNINGS` (`std::getenv` is standard) and no warnings for the GAMS API sources (as `-w`
+  elsewhere).  A `switch` on a boolean in `base_nlp.hpp` becomes an `if`.
 * **Built against MC++ 5.2.1** (`MCPP_REF`, `pymcpp~=5.2.1`) and the `ffblock.hpp` of CRONOS 5.3.0 (`CRONOS_REF`):
   the elimination with `ELIMGSBND` above relies on the Boost intervals of MC++ 5.2.1, which refuse a range outside the
   domain of a function where those of 5.2.0 took the part of the range within it.

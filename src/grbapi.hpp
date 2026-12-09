@@ -35,6 +35,10 @@
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
+  // no min and max macros: they break std::min, std::numeric_limits<T>::max and the headers of HiGHS included after
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
   #include <windows.h>
 #else
   #include <dlfcn.h>

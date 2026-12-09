@@ -964,9 +964,16 @@ endif()
 
 # Match the classical Make warning flags and add backend-specific compile options such as -frounding-math only
 # when required, e.g. with FILIB.
+if(WIN32)
+  # windows.h (included by the run-time loaders of Gurobi and CPLEX) defines min and max as macros unless NOMINMAX,
+  # which breaks std::min, std::numeric_limits<T>::max and the headers of HiGHS
+  target_compile_definitions(canon_headers INTERFACE NOMINMAX)
+endif()
 if(MSVC)
-  # /bigobj: the template-heavy translation units exceed the default COFF section limit (MSVC and ClangCL accept it)
+  # /bigobj: the template-heavy translation units exceed the default COFF section limit (MSVC and ClangCL accept it);
+  # _CRT_SECURE_NO_WARNINGS: std::getenv is standard C++, not to be replaced by _dupenv_s
   target_compile_options(canon_headers INTERFACE ${INTERVAL_COMPILE_OPTIONS} /bigobj)
+  target_compile_definitions(canon_headers INTERFACE _CRT_SECURE_NO_WARNINGS)
 else()
   target_compile_options(
     canon_headers
@@ -984,7 +991,9 @@ if(CANON_HAVE_GAMS)
   add_library(canon_gamsapi STATIC ${CANON_GAMS_API_SOURCES})
   target_include_directories(canon_gamsapi PUBLIC "${CANON_GAMS_API_DIR}")
   target_link_libraries(canon_gamsapi PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
-  if(NOT MSVC)
+  if(MSVC)
+    target_compile_options(canon_gamsapi PRIVATE /w)   # third-party sources
+  else()
     target_compile_options(canon_gamsapi PRIVATE -w)   # third-party sources
   endif()
   target_link_libraries(canon_headers INTERFACE canon_gamsapi)
