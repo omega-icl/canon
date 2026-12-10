@@ -21,7 +21,6 @@ The tutorials introduce one class each:
 | `MINLGO_elimination_tutorial` | variables eliminated through the equality constraints of a model with `MINLPREF` (safe eliminations, variables to keep), and the global search of `MINLGO` in the reduced space (strategy `RSBB`) |
 | `MINLCP_tutorial` | all the solutions of a system of nonlinear equations, and the enclosure of a set defined by inequalities, with `MINLCP` |
 | `MINLCP_integer_tutorial` | sets with integer and continuous variables enclosed with `MINLCP`: the design space of a number of parallel units (an integer variable in a nonlinear constraint), and the operating windows of two modes selected by a binary variable in big-M constraints |
-| `MINLCP_bifurcation_tutorial` | the bifurcation points of dynamic systems enclosed with `MINLCP`: the equilibrium branches of a food chain in a chemostat and of an anaerobic digester (AM2), their steady-state bifurcations from the determinant of the Jacobian as one `FFDet` operation, a Hopf bifurcation from the Routh-Hurwitz condition, and the determinant written as `FFDet`, as a Laplace expansion or by the LeVerrier recurrence |
 | `Reader_tutorial` | `ModelReader` on its own: a model read from an AMPL `.nl` or `.mod` file, its objective and constraints evaluated, bounded and differentiated on the DAG |
 
 The applications combine several classes:
@@ -34,6 +33,7 @@ The applications combine several classes:
 | `NeuralNet_optimization` | a ReLU network or a piecewise-linear Kolmogorov-Arnold network read from a `.pt` file and optimized to global optimality with `MINLGO` |
 | `Peaks_ANN_analysis` | a network trained with `NLPSLV`, its global maximum found with `MINLGO`, and the region where it is close to that maximum enclosed with `MINLCP`; `ann_peaks.py` is the same as a script |
 | `Roots_identification` | all the roots of a system of eight nonlinear equations, enclosed with `MINLCP` |
+| `Bifurcation_analysis` | the bifurcation points of dynamic systems enclosed with `MINLCP`: the equilibrium branches of a food chain in a chemostat and of an anaerobic digester (AM2), their steady-state bifurcations from the determinant of the Jacobian as one `FFDet` operation, a Hopf bifurcation from the Routh-Hurwitz condition, and the determinant written as `FFDet` |
 
 The solvers are selected at run time among those that the build of `canon` holds (`canon.build_info()`), by
 default the first ones available.
