@@ -55,8 +55,10 @@ library, and the strategy `NCVX` of `MINLGO` needs Gurobi. `MINLCP_integer_tutor
 to add up to that of the declared box.
 
 `MINLCP_bifurcation_tutorial` needs a MIP solver in `canon` and modules built with a verified interval library, and
-`FFDet` in `pymcpp` (5.2.0 or later). With HiGHS, it needs the treatment of the small coefficients of a cut as
-corrected on 10 December 2026: before, HiGHS discarded them and a bifurcation point of the digester was lost.
+`FFDet` in `pymcpp` (5.2.0 or later; its comparison of the formulations of the determinant is that of 5.2.1, where
+`FFDet` leaves out the zero entries of the matrix). With HiGHS, it needs the treatment of the small coefficients of
+a cut as corrected on 10 December 2026: before, HiGHS discarded them and a bifurcation point of the digester was
+lost.
 
 `MINLPSLV_tutorial` needs a MIP solver for the outer approximation, and the GAMS reader for its last cell.
 `Reader_tutorial` needs the reader of `.nl` files (AMPL MP), and the AMPL executable for a `.mod` file.
