@@ -655,6 +655,44 @@ static void test_solver( SLV slv )
                    + ": min y and max x" + res.str() + " (0.25 and 1.5)" );
       }
   }
+
+  // A cut with a coefficient under the threshold of HIGHS (1e-9) among large ones: HIGHS would
+  // discard the term, and the row would no longer hold where the cut does; the term is moved into
+  // the bounds of the row with the range of its variable. With x in [0,2], y in [0,1e4] and the cut
+  // x + e*y >= 1, or = 1, min x is 1 - 1e4*e: the bound must not exceed it, and max x is 1 for the
+  // equality: the bound must not fall below it
+  if( slv == MIP::HIGHS ){
+    for( auto const type : { mc::PolCut<I>::GE, mc::PolCut<I>::EQ } )
+      for( double const e : { 1e-10, 2e-12 } ){
+        IMAGE G; G.variables( { I(0.,2.), I(0.,1e4) } );
+        G.Env.add_cut( nullptr, type, 1., G.PX[0], 1., G.PX[1], e );
+        double const xmin = 1. - 1e4*e;
+        bool ok = true;
+        std::ostringstream res;
+        for( auto const safe : { MIP::NOSAFE, MIP::SAFELP } ){
+          MIP M;
+          configure( M, slv );
+          M.options.SAFEBND = safe;
+          M.set_cuts( &G.Env );
+          M.set_objective( G.PX[0], MIN );
+          M.solve();
+          bool const okmin = ( M.get_status() == MIP::OPTIMAL && M.get_objective_bound() <= xmin && M.get_objective_bound() > xmin - 1e-9 );
+          res << ( safe == MIP::NOSAFE? " ": ", with safe bounds " ) << ( M.get_status() == MIP::OPTIMAL? str( M.get_objective_bound() ): str( M.get_status() ) );
+          bool okmax = true;
+          if( type == mc::PolCut<I>::EQ ){
+            M.set_objective( G.PX[0], MAX );
+            M.solve();
+            okmax = ( M.get_status() == MIP::OPTIMAL && M.get_objective_bound() >= 1. && M.get_objective_bound() < 1. + 1e-9 );
+            res << " and " << ( M.get_status() == MIP::OPTIMAL? str( M.get_objective_bound() ): str( M.get_status() ) );
+          }
+          ok = ok && okmin && okmax;
+        }
+        std::ostringstream scale; scale << e;
+        check( ok, std::string( type == mc::PolCut<I>::EQ? "equality": "inequality" ) + " x + " + scale.str()
+                   + "*y with y in [0,1e4]: min x" + ( type == mc::PolCut<I>::EQ? " and max x": "" ) + res.str()
+                   + " (min x = 1 - 1e4*" + scale.str() + ( type == mc::PolCut<I>::EQ? ", max x = 1)": ")" ) );
+      }
+  }
 }
 
 ////////////////////////////////////////////////////////////////////////

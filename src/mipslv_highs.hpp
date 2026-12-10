@@ -469,6 +469,10 @@ private:
   //! @brief Vector of coefficients in the linear terms of a row multiplied by a power of two
   std::vector<double> _cutcoef;
 
+  //! @brief Column indices and coefficients of a row without its terms under small_matrix_value
+  std::vector<HighsInt> _rowvar;
+  std::vector<double>   _rowcoef;
+
   //! @brief Private methods to block default compiler methods
   MIPSLV_HIGHS
     (const MIPSLV_HIGHS&);
@@ -791,8 +795,42 @@ MIPSLV_HIGHS<T>::_add_ctr
     if( up <  kHighsInf ) up *= scal;
   }
 
+  // HiGHS discards a coefficient under its small_matrix_value (1e-9) also where other coefficients of the
+  // row are large, which leaves a row that need not hold where the cut does: such a term is moved into
+  // the bounds of the row instead, with the range of its variable, rounded outward
+  HighsInt nrow = (HighsInt)pCut->nvar();
+  HighsInt const* var = _cutvar.data();
+  double small = 1e-9;
+  _HGSmodel->getOptionValue( "small_matrix_value", small );
+  bool drop = false;
+  for( unsigned k=0; k<pCut->nvar() && !drop; k++ )
+    if( coef[k] != 0. && std::fabs( coef[k] ) <= small ) drop = true;
+  if( drop ){
+    _rowvar.clear();
+    _rowcoef.clear();
+    for( unsigned k=0; k<pCut->nvar(); k++ ){
+      double const c = coef[k];
+      if( c == 0. || std::fabs( c ) > small ){
+        _rowvar.push_back( _cutvar[k] );
+        _rowcoef.push_back( c );
+        continue;
+      }
+      // range [tl,tu] of the term c*x
+      double const xl = Op<T>::l( _bndvar[k] ), xu = Op<T>::u( _bndvar[k] );
+      double const tl = std::nextafter( c > 0.? c*xl: c*xu, -kHighsInf );
+      double const tu = std::nextafter( c > 0.? c*xu: c*xl,  kHighsInf );
+      if( lo > -kHighsInf )
+        lo = ( std::isfinite( tu ) && tu < kHighsInf )? std::nextafter( lo - tu, -kHighsInf ): -kHighsInf;
+      if( up <  kHighsInf )
+        up = ( std::isfinite( tl ) && tl > -kHighsInf )? std::nextafter( up - tl,  kHighsInf ):  kHighsInf;
+    }
+    nrow = (HighsInt)_rowvar.size();
+    var  = _rowvar.data();
+    coef = _rowcoef.data();
+  }
+
   HighsInt row = _HGSmodel->getNumRow();
-  _HGSmodel->addRow( lo, up, (HighsInt)pCut->nvar(), _cutvar.data(), coef );
+  _HGSmodel->addRow( lo, up, nrow, var, coef );
   return row;
 }
 
