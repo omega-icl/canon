@@ -1002,7 +1002,27 @@ MIPSLV_GUROBI<T>::_add_ctr
       coef = _cutcoef.data();
       rhs *= scal;
     }
-    _new_lin( pCut->nvar(), _cutvar.data(), coef, GRB_Type, rhs );
+
+    // GUROBI discards a coefficient under 1e-13 also where other coefficients of the row are
+    // large: such a term, once the terms of a same variable are summed, is moved into the
+    // right-hand side instead, and an equality becomes two inequalities -- or one, or none,
+    // where a side becomes infinite (1e20 or more in magnitude)
+    _merge( pCut->nvar(), _cutvar.data(), coef );
+    double const infrhs = 1e20;
+    double lo = ( GRB_Type == grb::LESS_EQUAL?    -infrhs: rhs );
+    double up = ( GRB_Type == grb::GREATER_EQUAL?  infrhs: rhs );
+    auto range = [&]( unsigned const k ){
+      unsigned const j = std::find( _cutvar.begin(), _cutvar.end(), _linind[k] ) - _cutvar.begin();
+      return std::make_pair( Op<T>::l( _bndvar[j] ), Op<T>::u( _bndvar[j] ) ); };
+    std::vector<int> ind;
+    std::vector<double> val;
+    if( !BASE_OPT::move_small_terms( (unsigned)_linind.size(), _linind.data(), _linval.data(), range, 1e-13,
+                                     false, lo, up, infrhs, ind, val ) ){
+      _new_lin( pCut->nvar(), _cutvar.data(), coef, GRB_Type, rhs );
+      return;
+    }
+    if( lo > -infrhs ) _new_lin( (unsigned)ind.size(), ind.data(), val.data(), grb::GREATER_EQUAL, lo );
+    if( up <  infrhs ) _new_lin( (unsigned)ind.size(), ind.data(), val.data(), grb::LESS_EQUAL,    up );
   }
 }
 

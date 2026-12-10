@@ -116,10 +116,11 @@ mc::BASE_OPT::row_scale: the row is the same one, no digit of it changes, and th
 below are those of the row as the solver holds it; the constraints of a model built term by
 term are such cuts. The other rows are passed as they are, and so are quadratic cuts and the
 constraints added to the model of a polyhedral image with mc::MIPSLV::add_constraint, whose
-right-hand side may be changed later. With HIGHS, a term of a cut whose coefficient is under the
-threshold among larger ones is moved into the bounds of the row, with the range of its variable
-rounded outward, so that the row holds wherever the cut does; GUROBI still discards such a
-coefficient.
+right-hand side may be changed later. With HIGHS and GUROBI, a term of a cut whose coefficient
+is under the threshold among larger ones is moved into the bounds of the row, with the range of
+its variable rounded outward (mc::BASE_OPT::move_small_terms), so that the row holds wherever the
+cut does; with GUROBI, an equality then becomes two inequalities. The rows passed to CPLEX are
+left as they are.
 
 The solution is read with mc::MIPSLV::get_variable, mc::MIPSLV::get_objective and
 mc::MIPSLV::get_objective_bound, which throw mc::MIPSLV::Exceptions::SOLUTION if the model was

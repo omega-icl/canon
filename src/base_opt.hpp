@@ -50,6 +50,41 @@ public:
       return bmax * scal < binf? scal: 1.;
     }
 
+  //! @brief Terms of the linear row <a>lo</a> <= sum_k <a>coef</a>[k] x[<a>var</a>[k]] <= <a>up</a> that an LP solver would discard: a solver drops a coefficient under its threshold <a>thres</a> (at it too with <a>inclusive</a>) also where other coefficients of the row are large, which leaves a row that need not hold where the cut does. Each such term is moved into the bounds of the row instead, with the range [l,u] = <a>range</a>(k) of its variable, rounded outward, so that the row still holds wherever the cut does; a side of the row becomes infinite -- <a>inf</a> or -<a>inf</a>, the value from which the solver takes a side as infinite -- where a range is not bounded or the side reaches that value. The other terms are written to <a>keepvar</a> and <a>keepcoef</a>. Returns false, with nothing changed or written, if no coefficient is under the threshold
+  template <typename I, typename RANGE>
+  static bool move_small_terms
+    ( unsigned const n, I const* var, double const* coef, RANGE const& range, double const thres,
+      bool const inclusive, double& lo, double& up, double const inf, std::vector<I>& keepvar,
+      std::vector<double>& keepcoef )
+    {
+      auto small = [&]( double const c ){
+        return c != 0. && ( inclusive? std::fabs( c ) <= thres: std::fabs( c ) < thres ); };
+      unsigned k = 0;
+      while( k < n && !small( coef[k] ) ) ++k;
+      if( k == n ) return false;
+      keepvar.clear();
+      keepcoef.clear();
+      for( k=0; k<n; ++k ){
+        double const c = coef[k];
+        if( !small( c ) ){
+          keepvar.push_back( var[k] );
+          keepcoef.push_back( c );
+          continue;
+        }
+        // range [tl,tu] of the term c*x, rounded outward
+        auto const [xl, xu] = range( k );
+        double const tl = std::nextafter( c > 0.? c*xl: c*xu, -HUGE_VAL );
+        double const tu = std::nextafter( c > 0.? c*xu: c*xl,  HUGE_VAL );
+        if( lo > -inf )
+          lo = ( std::isfinite( tu ) && std::fabs( tu ) < inf )? std::nextafter( lo - tu, -HUGE_VAL ): -inf;
+        if( up <  inf )
+          up = ( std::isfinite( tl ) && std::fabs( tl ) < inf )? std::nextafter( up - tl,  HUGE_VAL ):  inf;
+        if( lo <= -inf ) lo = -inf;
+        if( up >=  inf ) up =  inf;
+      }
+      return true;
+    }
+
   //! @brief Class constructor
   BASE_OPT()
     {}

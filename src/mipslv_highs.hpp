@@ -795,35 +795,18 @@ MIPSLV_HIGHS<T>::_add_ctr
     if( up <  kHighsInf ) up *= scal;
   }
 
-  // HiGHS discards a coefficient under its small_matrix_value (1e-9) also where other coefficients of the
-  // row are large, which leaves a row that need not hold where the cut does: such a term is moved into
-  // the bounds of the row instead, with the range of its variable, rounded outward
+  // HiGHS discards a coefficient at or under its small_matrix_value (1e-9) also where other
+  // coefficients of the row are large: such a term is moved into the bounds of the row instead
   HighsInt nrow = (HighsInt)pCut->nvar();
   HighsInt const* var = _cutvar.data();
-  double small = 1e-9;
+  double small = 1e-9, infbnd = 1e20;
   _HGSmodel->getOptionValue( "small_matrix_value", small );
-  bool drop = false;
-  for( unsigned k=0; k<pCut->nvar() && !drop; k++ )
-    if( coef[k] != 0. && std::fabs( coef[k] ) <= small ) drop = true;
-  if( drop ){
-    _rowvar.clear();
-    _rowcoef.clear();
-    for( unsigned k=0; k<pCut->nvar(); k++ ){
-      double const c = coef[k];
-      if( c == 0. || std::fabs( c ) > small ){
-        _rowvar.push_back( _cutvar[k] );
-        _rowcoef.push_back( c );
-        continue;
-      }
-      // range [tl,tu] of the term c*x
-      double const xl = Op<T>::l( _bndvar[k] ), xu = Op<T>::u( _bndvar[k] );
-      double const tl = std::nextafter( c > 0.? c*xl: c*xu, -kHighsInf );
-      double const tu = std::nextafter( c > 0.? c*xu: c*xl,  kHighsInf );
-      if( lo > -kHighsInf )
-        lo = ( std::isfinite( tu ) && tu < kHighsInf )? std::nextafter( lo - tu, -kHighsInf ): -kHighsInf;
-      if( up <  kHighsInf )
-        up = ( std::isfinite( tl ) && tl > -kHighsInf )? std::nextafter( up - tl,  kHighsInf ):  kHighsInf;
-    }
+  _HGSmodel->getOptionValue( "infinite_bound", infbnd );
+  auto range = [&]( unsigned const k ){ return std::make_pair( Op<T>::l( _bndvar[k] ), Op<T>::u( _bndvar[k] ) ); };
+  if( BASE_OPT::move_small_terms( pCut->nvar(), _cutvar.data(), coef, range, small, true, lo, up, infbnd,
+                                  _rowvar, _rowcoef ) ){
+    if( lo <= -infbnd ) lo = -kHighsInf;
+    if( up >=  infbnd ) up =  kHighsInf;
     nrow = (HighsInt)_rowvar.size();
     var  = _rowvar.data();
     coef = _rowcoef.data();

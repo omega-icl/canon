@@ -55,6 +55,7 @@
 #include <string>
 #include <vector>
 #include <cmath>
+#include <random>
 #include <limits>
 
 #ifdef MC__USE_PROFIL
@@ -656,14 +657,15 @@ static void test_solver( SLV slv )
       }
   }
 
-  // A cut with a coefficient under the threshold of HIGHS (1e-9) among large ones: HIGHS would
-  // discard the term, and the row would no longer hold where the cut does; the term is moved into
-  // the bounds of the row with the range of its variable. With x in [0,2], y in [0,1e4] and the cut
+  // A cut with a coefficient under the threshold of the solver (1e-9 in HIGHS, 1e-13 in GUROBI)
+  // among large ones: the solver would discard the term, and the row would no longer hold where the
+  // cut does; the term is moved into the bounds of the row with the range of its variable. With x in
+  // [0,2], y in [0,1e4] and the cut
   // x + e*y >= 1, or = 1, min x is 1 - 1e4*e: the bound must not exceed it, and max x is 1 for the
   // equality: the bound must not fall below it
-  if( slv == MIP::HIGHS ){
+  if( slv == MIP::HIGHS || slv == MIP::GUROBI ){
     for( auto const type : { mc::PolCut<I>::GE, mc::PolCut<I>::EQ } )
-      for( double const e : { 1e-10, 2e-12 } ){
+      for( double const e : { 1e-10, 2e-12, 5e-14 } ){
         IMAGE G; G.variables( { I(0.,2.), I(0.,1e4) } );
         G.Env.add_cut( nullptr, type, 1., G.PX[0], 1., G.PX[1], e );
         double const xmin = 1. - 1e4*e;
@@ -676,13 +678,13 @@ static void test_solver( SLV slv )
           M.set_cuts( &G.Env );
           M.set_objective( G.PX[0], MIN );
           M.solve();
-          bool const okmin = ( M.get_status() == MIP::OPTIMAL && M.get_objective_bound() <= xmin && M.get_objective_bound() > xmin - 1e-9 );
+          bool const okmin = ( M.get_status() == MIP::OPTIMAL && M.get_objective_bound() <= xmin + 1e-12 && M.get_objective_bound() > xmin - 1e-9 );
           res << ( safe == MIP::NOSAFE? " ": ", with safe bounds " ) << ( M.get_status() == MIP::OPTIMAL? str( M.get_objective_bound() ): str( M.get_status() ) );
           bool okmax = true;
           if( type == mc::PolCut<I>::EQ ){
             M.set_objective( G.PX[0], MAX );
             M.solve();
-            okmax = ( M.get_status() == MIP::OPTIMAL && M.get_objective_bound() >= 1. && M.get_objective_bound() < 1. + 1e-9 );
+            okmax = ( M.get_status() == MIP::OPTIMAL && M.get_objective_bound() >= 1. - 1e-12 && M.get_objective_bound() < 1. + 1e-9 );
             res << " and " << ( M.get_status() == MIP::OPTIMAL? str( M.get_objective_bound() ): str( M.get_status() ) );
           }
           ok = ok && okmin && okmax;
@@ -878,6 +880,74 @@ static void test_change( std::vector<SLV> const& usable )
 // Options of mc::MIPSLV over another interval type: mc::MIPSLV<T>::Options is a distinct type for
 // each T, and a class holding a solver over mc::Interval (mc::SElimEnv, mc::SQuad, mc::SRed) is
 // given the options of mc::MIPSLV<T> by converting construction or assignment
+////////////////////////////////////////////////////////////////////////
+// Terms that a solver would discard, moved into the bounds of the row (any solver)
+////////////////////////////////////////////////////////////////////////
+
+static void test_small_terms()
+{
+  std::cout << "Terms under the threshold of a solver, moved into the bounds of the row" << std::endl;
+  double const INF = 1e20;   // the value from which the solvers take a side of a row as infinite
+  std::vector<int> kv; std::vector<double> kc;
+  auto R = []( std::vector<std::pair<double,double>> const& r ){ return [r]( unsigned k ){ return r[k]; }; };
+
+  // No coefficient under the threshold: nothing changed
+  { int const v[2] = { 0, 1 }; double const c[2] = { 1., 1e-12 }; double lo = 1., up = INF;
+    bool const moved = mc::BASE_OPT::move_small_terms( 2, v, c, R( {{0.,2.},{0.,1e8}} ), 1e-13, false, lo, up, INF, kv, kc );
+    check( !moved && lo == 1. && up == INF, "no coefficient under 1e-13: row left as it is" ); }
+
+  // 1 <= x + 5e-14 y with y in [0,1e8]: 1 - 5e-6 <= x, rounded outward
+  { int const v[2] = { 0, 1 }; double const c[2] = { 1., 5e-14 }; double lo = 1., up = INF;
+    bool const moved = mc::BASE_OPT::move_small_terms( 2, v, c, R( {{0.,2.},{0.,1e8}} ), 1e-13, false, lo, up, INF, kv, kc );
+    check( moved && kv.size() == 1 && kv[0] == 0 && kc[0] == 1. && lo < 1. - 5e-6 && lo > 1. - 5e-6 - 1e-15 && up == INF,
+           "1 <= x + 5e-14 y, y in [0,1e8]: x >= 1 - 5e-6 (" + str( lo ) + ")" ); }
+
+  // x - 5e-14 y = 1 with y in [-1e8,1e8]: 1 - 5e-6 <= x <= 1 + 5e-6
+  { int const v[2] = { 0, 1 }; double const c[2] = { 1., -5e-14 }; double lo = 1., up = 1.;
+    bool const moved = mc::BASE_OPT::move_small_terms( 2, v, c, R( {{0.,2.},{-1e8,1e8}} ), 1e-13, false, lo, up, INF, kv, kc );
+    check( moved && kv.size() == 1 && lo < 1. - 5e-6 && lo > 1. - 5e-6 - 1e-15 && up > 1. + 5e-6 && up < 1. + 5e-6 + 1e-15,
+           "x - 5e-14 y = 1, y in [-1e8,1e8]: 1 - 5e-6 <= x <= 1 + 5e-6 (" + str( lo ) + ", " + str( up ) + ")" ); }
+
+  // y unbounded above: the side that the term can lower becomes infinite, the other one stays
+  { int const v[2] = { 0, 1 }; double const c[2] = { 1., 5e-14 }; double lo = 1., up = 1.;
+    bool const moved = mc::BASE_OPT::move_small_terms( 2, v, c, R( {{0.,2.},{0.,HUGE_VAL}} ), 1e-13, false, lo, up, INF, kv, kc );
+    check( moved && lo == -INF && up >= 1. && up < 1. + 1e-15, "x + 5e-14 y = 1, y in [0,inf): x <= 1, no lower side" ); }
+
+  // At the threshold: moved where the solver discards it too (inclusive, as HiGHS), kept otherwise
+  { int const v[2] = { 0, 1 }; double const c[2] = { 1., 1e-9 }; double lo = 1., up = INF, lo2 = 1., up2 = INF;
+    bool const in  = mc::BASE_OPT::move_small_terms( 2, v, c, R( {{0.,2.},{0.,1e4}} ), 1e-9, true,  lo,  up,  INF, kv, kc );
+    bool const out = mc::BASE_OPT::move_small_terms( 2, v, c, R( {{0.,2.},{0.,1e4}} ), 1e-9, false, lo2, up2, INF, kv, kc );
+    check( in && !out && lo < 1. - 1e-5 && lo2 == 1., "coefficient 1e-9 at the threshold: moved if inclusive only" ); }
+
+  // Random rows of coefficients from 1e-16 to 1e2 and points of the box that satisfy them: the row
+  // without its small terms holds at those points, within rounding of its own evaluation
+  { std::mt19937 gen( 7 );
+    std::uniform_real_distribution<double> U( 0., 1. );
+    unsigned nbad = 0, nmoved = 0;
+    for( unsigned t=0; t<2000; t++ ){
+      unsigned const n = 2 + gen() % 6;
+      std::vector<int> v( n ); std::vector<double> c( n ); std::vector<std::pair<double,double>> r( n ); std::vector<double> x( n );
+      for( unsigned k=0; k<n; k++ ){
+        v[k] = k;
+        c[k] = ( U( gen ) < 0.5? -1.: 1. ) * std::pow( 10., -16. + 18. * U( gen ) );
+        double const l = -std::pow( 10., 8. * U( gen ) ), u = std::pow( 10., 8. * U( gen ) );
+        r[k] = { l, u };
+        x[k] = l + ( u - l ) * U( gen );
+      }
+      long double act = 0.;
+      for( unsigned k=0; k<n; k++ ) act += (long double)c[k] * x[k];
+      double lo = (double)act - 1e-6 * U( gen ), up = (double)act + 1e-6 * U( gen );   // a row that x satisfies
+      if( !mc::BASE_OPT::move_small_terms( n, v.data(), c.data(), R( r ), 1e-9, true, lo, up, INF, kv, kc ) ) continue;
+      ++nmoved;
+      long double rest = 0., mag = 0.;
+      for( unsigned k=0; k<kv.size(); k++ ){ rest += (long double)kc[k] * x[kv[k]]; mag += std::fabs( kc[k] * x[kv[k]] ); }
+      double const tol = 1e-15 * (double)mag;
+      if( ( lo > -INF && rest < lo - tol ) || ( up < INF && rest > up + tol ) ) ++nbad;
+    }
+    check( nmoved > 1000 && !nbad, "random rows with small terms: the rows without them hold at the points of the rows ("
+                                   + std::to_string( nbad ) + " of " + std::to_string( nmoved ) + " do not)" ); }
+}
+
 static void test_options()
 {
   std::cout << "Options over another interval type" << std::endl;
@@ -965,6 +1035,7 @@ int main( int argc, char* argv[] )
   for( SLV slv : usable ) test_terms( slv );
   if( !usable.empty() ) test_change( usable );
   test_options();
+  test_small_terms();
 
   if( usable.empty() ){
     std::cout << ( nfail? "FAILED: " + std::to_string( nfail ): std::string( "SKIPPED: no solver to test" ) ) << std::endl;

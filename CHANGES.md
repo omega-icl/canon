@@ -42,13 +42,14 @@ gaps.
   infinite -- the tangent of `x^0.6` or `x*log(x)` at `x = 0` in MC++ 5.2 -- is left out of the model, which stays a
   relaxation, and counted (`dropped()`); a variable whose range is NaN still refuses the image (`refused()`), with
   status `OTHER`.
-* **Small coefficients among large ones with HiGHS** (`MIPSLV_HIGHS`): HiGHS discards a matrix coefficient under its
-  `small_matrix_value` (1e-9) wherever it is, so that a cut whose terms span many orders of magnitude -- the McCormick
+* **Small coefficients among large ones** (`MIPSLV_HIGHS`, `MIPSLV_GUROBI`, `BASE_OPT::move_small_terms`, new): a
+  solver discards a matrix coefficient under its threshold wherever it is -- at or under `small_matrix_value` (1e-9)
+  in HiGHS, under 1e-13 in GUROBI -- so that a cut whose terms span many orders of magnitude -- the McCormick
   relaxation of an `FFDet` determinant over a narrow box, with coefficients from 1e-10 to 40 -- no longer held as
-  passed, and `MINLCP` discarded a box that held a bifurcation point of a 6-state model (the row that HiGHS held
-  excluded the point by 3e-8).  Such a term is now moved into the bounds of the row with the range of its variable,
-  rounded outward; the rows whose coefficients are all small are scaled by a power of two as before.  GUROBI still
-  discards a coefficient under 1e-13 among large ones.
+  passed, and `MINLCP` with HiGHS discarded a box that held a bifurcation point of a 6-state model (the row that HiGHS
+  held excluded the point by 3e-8).  Such a term is now moved into the bounds of the row with the range of its
+  variable, rounded outward; with GUROBI, after the terms of a same variable are summed, and an equality becomes two
+  inequalities.  The rows whose coefficients are all small are scaled by a power of two as before.
 * **`mc::NLPSLV`** (`nlpslv.hpp`, new): one interface to Ipopt (`NLPSLV_IPOPT`), SNOPT (`NLPSLV_SNOPT`), SLSQP
   (`NLPSLV_SLSQP`, new, from `extern/slsqp`) and the optimizers of PyTorch (`NLPSLV_TORCH`, new, bound constraints
   only), selected at run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over interval bounds; an
