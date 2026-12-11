@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/images/canon-logo-dark.svg">
+    <img src="doc/images/canon-logo.svg" alt="CANON logo" width="300">
+  </picture>
+</p>
+
 # CANON: Complete-Search Algorithms for Nonlinear Optimisation on Factorable-Function DAGs
 
 CANON is a header-only C++ library for the local and global optimisation of nonlinear and mixed-integer nonlinear
@@ -88,7 +95,7 @@ src/interface/       the Python binders and the Python check scripts
 test/                the C++ check drivers and examples, one directory per class (MIPSLV, NLPSLV, MINLPSLV, ...)
 test/Reader          models in the three file formats, for the reader tests
 notebook/            tutorials and applications (Jupyter notebooks)
-doc/                 the Doxygen configuration (CANON.dox) and main page (CANON.txt); ENVIRONMENT.md
+doc/                 the Doxygen configuration (CANON.dox) and main page (CANON.txt); ENVIRONMENT.md; the logos (images/)
 cmake/               the find modules of the solvers, and the helpers of the CMake build
 tools/               the checks of the sources run by `make check` (versions, licence headers, environment variables)
 tools/bench          a benchmark of MINLGO: strategies and options compared on models of MINLPLib (see its README.md)

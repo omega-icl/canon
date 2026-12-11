@@ -297,6 +297,8 @@ gaps.
 * **Licence**: EPL-2.0 with GPL-2.0-or-later as a Secondary License (`LICENSE`, `LICENSES/`), stated with an SPDX line
   in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `doc/CANON.dox` documents
   every header.
+* **Logo** (`doc/images/canon-logo.svg`, and `-dark.svg`, `-55.svg` whose colours follow the colour scheme, `-256.png`):
+  in the README and in the header of the Doxygen pages.
 * **Python wheels** (`pyproject.toml`, `tools/ci/build_deps.sh`, `.github/workflows/wheels.yml`, `README_PYPI.md`,
   `THIRD_PARTY_NOTICES.txt`): the distribution `canon-mcpp` (module `canon`), with HiGHS, Ipopt with MUMPS, SLSQP
   (not yet on Windows), the optimizers of PyTorch (`extern/torch`) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL
