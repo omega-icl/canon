@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="doc/images/canon-logo-dark.svg">
-    <img src="doc/images/canon-logo.svg" alt="CANON logo" width="300">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/canon-logo-dark.svg">
+    <img src="docs/images/canon-logo.svg" alt="CANON logo" width="300">
   </picture>
 </p>
 
@@ -54,10 +54,11 @@ can itself become an external operation of a DAG.
 
 The tutorials and applications in `notebook/` (Jupyter notebooks; see [notebook/README.md](notebook/README.md)):
 `NLPSLV_tutorial`, `MINLPSLV_tutorial`, `MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial`,
-`MINLCP_tutorial` and `Reader_tutorial` introduce one class each; `Semibatch_optimization`,
-`Semibatch2_optimization` and `Batch_optimization` optimise dynamic systems simulated by CRONOS;
-`NeuralNet_optimization`, `Peaks_ANN_analysis` and `Roots_identification` combine several classes on neural networks
-and systems of equations.
+`MINLCP_tutorial`, `MINLCP_integer_tutorial` and `Reader_tutorial` introduce one class each;
+`Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` optimise dynamic systems simulated by
+CRONOS; `NeuralNet_optimization`, `Peaks_ANN_analysis`, `Roots_identification` and `Bifurcation_analysis` combine
+several classes on neural networks, systems of equations and the bifurcations of dynamic systems.  They are also
+rendered in the documentation (below).
 
 ## Configuration
 
@@ -65,7 +66,7 @@ CANON is configured through its options -- `MINLGO::Options`, `NLPSLV::Options`,
 (`options.MINLPBND.MIPSLV.SOLVER`, say), and available in Python as `options` on each object with their documentation.
 The command-line solver reads the same options from an option file or as `--KEY VALUE`.  A few environment variables
 remain -- where to find the AMPL and GAMS executables and the HSL library at run time -- and none is needed to solve
-a model built in code; they are listed in [doc/ENVIRONMENT.md](doc/ENVIRONMENT.md).
+a model built in code; they are listed in [docs/doxygen/ENVIRONMENT.md](docs/doxygen/ENVIRONMENT.md).
 
 ## Setting up CANON
 
@@ -84,8 +85,20 @@ cmake --build build --target check        # the source checks and the Python che
 cmake --install build --prefix <prefix>
 ```
 
-The API documentation is generated with [Doxygen](https://www.doxygen.nl): `cmake --build build --target doc`, then
-open `build/doc/html/index.html` (or `cd doc && doxygen CANON.dox`, then `doc/html/index.html`).
+## Documentation
+
+The documentation is on Read the Docs, in one site for the Python module and the C++ library:
+
+* [canon-mcpp.readthedocs.io](https://canon-mcpp.readthedocs.io/en/latest/) -- the Python module `canon`: a
+  quickstart, the tutorial notebooks and the API reference;
+* [C++ reference](https://canon-mcpp.readthedocs.io/en/latest/cpp/index.html) -- the C++ library, generated with
+  [Doxygen](https://www.doxygen.nl) from the headers.
+
+The C++ reference can also be generated locally: `cmake --build build --target doc` in a CMake build directory
+(pages in `build/doc/html`), or `cd docs/doxygen && doxygen CANON.dox` (pages in `docs/doxygen/html`); open
+`index.html`.  Graphviz's `dot` draws the diagrams, which are left out without it.  The Python pages are built with
+Sphinx: `pip install -r docs/requirements.txt && sphinx-build docs docs/_build`, with the `canon` module to document
+on the Python path.
 
 ## Layout
 
@@ -95,7 +108,10 @@ src/interface/       the Python binders and the Python check scripts
 test/                the C++ check drivers and examples, one directory per class (MIPSLV, NLPSLV, MINLPSLV, ...)
 test/Reader          models in the three file formats, for the reader tests
 notebook/            tutorials and applications (Jupyter notebooks)
-doc/                 the Doxygen configuration (CANON.dox) and main page (CANON.txt); ENVIRONMENT.md; the logos (images/)
+docs/                the documentation: the Sphinx pages of the Python module (conf.py, *.rst) and, for Read the Docs,
+                     requirements.txt
+docs/doxygen/        the Doxygen configuration (CANON.dox), main page (CANON.txt), figures (fig/) and ENVIRONMENT.md
+docs/images/         the logos
 cmake/               the find modules of the solvers, and the helpers of the CMake build
 tools/               the checks of the sources run by `make check` (versions, licence headers, environment variables)
 tools/bench          a benchmark of MINLGO: strategies and options compared on models of MINLPLib (see its README.md)

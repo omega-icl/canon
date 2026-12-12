@@ -124,14 +124,19 @@ py::register_exception_translator(
   }
 );
 
-py::class_<MINLPREF,BASE> pyMINLPREF( m, "MINLPREF", py::multiple_inheritance() );
+py::class_<MINLPREF,BASE> pyMINLPREF( m, "MINLPREF", py::multiple_inheritance(),
+  "Reformulation of a model declared on an MC++ DAG: lifting of the nonlinear subexpressions, quadratic forms of\n"
+  "sparse polynomials (SQuadOpt), elimination of variables through invertible equality constraints (SElim), and the\n"
+  "reduction constraints implied by polynomial equalities (SRed).  MINLPBND derives from it." );
 
 // Options of the bounding of eliminated variables. The options of the other classes used in the
 // reformulations (SELIM, POLY.SQUAD, SRED) are those of SElim, SQuadOpt and FFRed, bound in
 // selim.cpp, squadopt.cpp and sred.cpp
 
 typedef MINLPREF::t_aebnd::Options OPTAEBND;
-py::class_<OPTAEBND> pyOptionsAEBND( pyMINLPREF, "OptionsAEBND" );
+py::class_<OPTAEBND> pyOptionsAEBND( pyMINLPREF, "OptionsAEBND",
+  "Options of the bounding of the solutions of the equality constraints that eliminate variables, which proves them\n"
+  "uniquely solvable over the ranges of the variables (MINLPREF.Options.AEBND)." );
 
 py::enum_<OPTAEBND::ALGORITHM>( pyOptionsAEBND, "ALGORITHM" )
  .value( "AUTO",  OPTAEBND::ALGORITHM::AUTO,  "Automatic selection" )
@@ -206,7 +211,9 @@ pyOptionsPOLY
 
 // Options of MINLPREF
 
-py::class_<MINLPREF::Options> pyMINLPREFOptions( pyMINLPREF, "Options" );
+py::class_<MINLPREF::Options> pyMINLPREFOptions( pyMINLPREF, "Options",
+  "Options of MINLPREF: the reformulation level, the elimination of variables, the reduction constraints, and the\n"
+  "options of the classes it calls." );
 
 py::enum_<MINLPREF::Options::SENS>( pyMINLPREFOptions, "SENS" )
  .value( "FSA", MINLPREF::Options::SENS::FSA, "Forward sensitivity analysis" )

@@ -49,7 +49,10 @@ py::register_exception_translator(
   }
 );
 
-py::class_<MINLPSLV,BASE> pyMINLPSLV( m, "MINLPSLV", py::multiple_inheritance() );
+py::class_<MINLPSLV,BASE> pyMINLPSLV( m, "MINLPSLV", py::multiple_inheritance(),
+  "Local solution of a mixed-integer nonlinear program declared on an MC++ DAG, by outer approximation or by\n"
+  "branch-and-bound on the integer variables with a nonlinear program at each node; the NLP and MIP solvers are\n"
+  "selected at run time (NLPSLV, MIPSLV)." );
 
 pyMINLPSLV
  .def(
@@ -102,14 +105,16 @@ py::enum_<MINLPSLV::STATUS>(pyMINLPSLV, "STATUS")
  .export_values()
 ;
 
-py::class_<MINLPSLV::Options> pyMINLPSLVOptions( pyMINLPSLV, "Options" );
+py::class_<MINLPSLV::Options> pyMINLPSLVOptions( pyMINLPSLV, "Options",
+  "Options of MINLPSLV: the method, its tolerances and limits, and the options of the NLP and MIP solvers." );
 
 // After MINLPSLV.STATUS and MINLPSLV.Options are registered: the signature of a property is written when it is
 // defined, with the C++ name of a type that pybind11 does not know yet
 pyMINLPSLV
  .def_readwrite(
    "options",
-   &MINLPSLV::options
+   &MINLPSLV::options,
+   "options (MINLPSLV.Options)"
  )
  .def_property_readonly(
    "status",

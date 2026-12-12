@@ -47,9 +47,12 @@ void bind_sred
     }
   );
 
-  py::class_<SR> pySR( m, name );
+  py::class_<SR> pySR( m, name,
+    "Reduction constraints of a set of sparse polynomial equality constraints (reduced RLT): new equality\n"
+    "constraints obtained by multiplying or dividing the constraints by monomials of their variables, searched in one\n"
+    "graph by a MIP, which make some monomials of the model linear in others -- tightening its relaxation." );
 
-  py::class_<OPT> pyOPT( pySR, "Options" );
+  py::class_<OPT> pyOPT( pySR, "Options", "Options of the search of reduction constraints" );
 
   py::enum_<typename OPT::PRIORITY_TYPE>( pyOPT, "PRIORITY_TYPE" )
    .value( "COUNT",  OPT::COUNT,  "Monomials found in most reduction constraints first" )

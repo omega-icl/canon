@@ -69,7 +69,12 @@ py::register_exception_translator(
   }
 );
 
-py::class_<MINLCP,BASE> pyMINLCP( m, "MINLCP", py::multiple_inheritance() );
+py::class_<MINLCP,BASE> pyMINLCP( m, "MINLCP", py::multiple_inheritance(),
+  "Complete search of the feasible set of a nonlinear or mixed-integer model declared on an MC++ DAG, by\n"
+  "branch-and-prune: the declared box is partitioned into boxes proven inner, boxes proven infeasible and\n"
+  "discarded, and open boxes refined to a tolerance -- e.g. every solution of a system of nonlinear equations.  The\n"
+  "call sequence is setup, presolve, solve; the boxes are read from inner_boxes and open_boxes, and gathered with\n"
+  "clusters." );
 
 py::enum_<MINLCP::STATUS>( pyMINLCP, "STATUS" )
  .value( "SUCCESSFUL",  MINLCP::STATUS::SUCCESSFUL,  "presolve completed; search: every open box is below the tolerance" )
@@ -83,7 +88,9 @@ py::enum_<MINLCP::STATUS>( pyMINLCP, "STATUS" )
 
 // Options
 
-py::class_<MINLCP::Options> pyMINLCPOptions( pyMINLCP, "Options" );
+py::class_<MINLCP::Options> pyMINLCPOptions( pyMINLCP, "Options",
+  "Options of MINLCP: the tolerance and measure of the boxes, branching, the limits of the search, and the options\n"
+  "of the classes it calls -- MINLPBND for the relaxations, MINLPPRE for the presolve." );
 
 py::enum_<MINLCP::Options::STRATEGY_TYPE>( pyMINLCPOptions, "STRATEGY_TYPE" )
  .value( "FSBP", MINLCP::Options::FSBP, "full-space branch-and-prune" )
@@ -134,7 +141,7 @@ pyMINLCPOptions
  .def_readwrite( "PRESOLVE",     &MINLCP::Options::PRESOLVE,     "Level of preprocessing - 0: constraint propagation only; 1: also optimization-based bound tightening [Default: 1]" )
  .def_readwrite( "REFORM",       &MINLCP::Options::REFORM,       "Level of reformulation of the model used for contraction and relaxation, as in MINLGO - 0: none; 1: lifting of polynomial subexpressions preserving factorization; 2: same as 1 plus quadratization; 3: same as 1 without preserving factorization; 4: same as 3 plus quadratization [Default: 0]" )
  .def_readwrite( "REDUCE",       &MINLCP::Options::REDUCE,       "Level of search-space reduction - 0: none; 1 or 2: elimination of variables through invertible equality constraints [Default: 2 for RSBP, 0 for FSBP]" )
- .def_readwrite( "REDCUTS",      &MINLCP::Options::REDCUTS,      "Reduction constraints - 0: none; k > 0: search and append the reduction constraints of order k; k < 0: of order |k|, with divisions (sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search) [Default: 0]" )
+ .def_readwrite( "REDCUTS",      &MINLCP::Options::REDCUTS,      "Reduction constraints - 0: none; k > 0: search and append the reduction constraints of order k; k < 0: of order abs(k), with divisions (sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search) [Default: 0]" )
  .def_readwrite( "FEASTOL",      &MINLCP::Options::FEASTOL,      "Margin of the inclusion tests: a box is discarded if a constraint is violated by more than FEASTOL at all its points, and is an inner box if all the constraints are satisfied with margin FEASTOL at all its points [Default: 1e-5]" )
  .def_readwrite( "CTRBACKOFF",   &MINLCP::Options::CTRBACKOFF,   "Widening of the constraint ranges in the contraction of a box and in the feasibility test of its relaxation, as a safeguard against numerical error; the inclusion tests keep the ranges as declared [Default: 0]" )
  .def_readwrite( "INCLCHEB",     &MINLCP::Options::INCLCHEB,     "Order of the sparse Chebyshev models in the inclusion test, for the constraints the interval enclosures leave undecided; 0 for interval enclosures only [Default: 2]" )
@@ -171,7 +178,8 @@ pyMINLCPOptions
 
 // Statistics
 
-py::class_<MINLCP::Stats> pyMINLCPStats( pyMINLCP, "Stats" );
+py::class_<MINLCP::Stats> pyMINLCPStats( pyMINLCP, "Stats",
+  "Statistics of the last solve of MINLCP: wall-clock times of its phases, and the number of threads." );
 
 pyMINLCPStats
  .def( "reset", []( MINLCP::Stats& self ){ self.reset(); }, "Reset statistics. The statistics are those of one solve: setup starts them anew, keeping the time of read if a model was just read, and presolve starts a new solve, keeping the time of the setup; a resumed search adds to them" )
@@ -199,8 +207,8 @@ pyMINLCPStats
 
 pyMINLCP
  .def( py::init<>() )
- .def_readwrite( "options", &MINLCP::options )
- .def_readonly( "stats", &MINLCP::stats )
+ .def_readwrite( "options", &MINLCP::options, "options (MINLCP.Options)" )
+ .def_readonly( "stats", &MINLCP::stats, "statistics of the last solve (MINLCP.Stats)" )
 #if defined( CANON__WITH_GAMS ) || defined( MC__WITH_GAMS ) || defined( CANON__WITH_MP ) || defined( CANON__WITH_AMPL )
  .def(
    "read",

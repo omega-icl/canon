@@ -31,9 +31,10 @@ py::register_exception_translator(
 
 // Options of the AMPL reader, shared by all the classes that read a model:
 // canon.AMPLIO.options.PRESOLVE = True, before the call to read
-py::class_<mc::AMPLIO> pyAMPLIO( m, "AMPLIO" );
+py::class_<mc::AMPLIO> pyAMPLIO( m, "AMPLIO",
+  "The reader of AMPL files: its options (AMPLIO.options), shared by all the objects that read a model." );
 
-py::class_<mc::AMPLIO::Options>( pyAMPLIO, "Options" )
+py::class_<mc::AMPLIO::Options>( pyAMPLIO, "Options", "Options of the AMPL reader" )
  .def_readwrite( "PRESOLVE", &mc::AMPLIO::Options::PRESOLVE, "Whether AMPL presolves the model of a .mod file before it writes the .nl file that is read; a model file that sets option presolve itself keeps its setting; no effect on a .nl file [False]" )
 ;
 

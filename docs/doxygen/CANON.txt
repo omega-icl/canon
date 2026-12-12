@@ -33,7 +33,7 @@ The installation is described in the files <tt>INSTALL.md</tt> and <tt>BUILD_CMA
 - <tt>src</tt>: the headers of CANON, the command-line solver (<tt>minlgo.cpp</tt>), and in <tt>src/interface</tt> the Python binders and check scripts;
 - <tt>test</tt>: the C++ check drivers and examples, one directory per class;
 - <tt>notebook</tt>: tutorials and applications, as Jupyter notebooks;
-- <tt>doc</tt>: this documentation, generated with <tt>cmake --build build --target doc</tt> (or <tt>doxygen CANON.dox</tt> in this directory) and read from <tt>html/index.html</tt>.
+- <tt>docs</tt>: the documentation -- the Python module's (Sphinx) and, in <tt>docs/doxygen</tt>, this one, published together at <A href="https://canon-mcpp.readthedocs.io/en/latest/cpp/index.html">canon-mcpp.readthedocs.io</A>; generated locally with <tt>cmake --build build --target doc</tt> (into <tt>build/doc/html</tt>), or with <tt>cd docs/doxygen && doxygen CANON.dox</tt> (into <tt>docs/doxygen/html</tt>).
 .
 
 <CENTER><TABLE border="1">

@@ -124,7 +124,11 @@ struct Incumbent
 void mc_minlpbnd( py::module_ &m )
 {
 
-py::class_<MINLPBND,MINLPREF> pyMINLPBND( m, "MINLPBND", py::multiple_inheritance() );
+py::class_<MINLPBND,MINLPREF> pyMINLPBND( m, "MINLPBND", py::multiple_inheritance(),
+  "Rigorous bounds on the global solution value of a nonlinear or mixed-integer nonlinear program declared on an\n"
+  "MC++ DAG: polyhedral relaxations of the DAG -- decomposition-relaxation-linearization, sparse Chebyshev models,\n"
+  "quadratic and polynomial cuts, piecewise refinement -- solved by the MIP solver, with constraint propagation and\n"
+  "optimization-based bound tightening.  The reformulations of MINLPREF come first." );
 
 // Options for the polynomial parts of the Chebyshev models
 
@@ -152,7 +156,9 @@ pyOptionsSCPOLY.attr( "MULTILINEAR" ) = py::cast( OPTSCPOLY::PRODUCT_TYPE( OPTSC
 
 // Options
 
-py::class_<MINLPBND::Options,MINLPREF::Options> pyMINLPBNDOptions( pyMINLPBND, "Options" );
+py::class_<MINLPBND::Options,MINLPREF::Options> pyMINLPBNDOptions( pyMINLPBND, "Options",
+  "Options of MINLPBND: those of the reformulations (MINLPREF.Options), the relaxation methods, bound tightening, and\n"
+  "the options of the MIP solver (MIPSLV)." );
 
 py::enum_<MINLPBND::Options::BKPT_VARS>( pyMINLPBNDOptions, "BKPT_VARS" )
  .value( "ALLVARS",   MINLPBND::Options::BKPT_VARS::ALLVARS,   "every variable of the polyhedral image that takes part in cuts, intermediate factors included" )
@@ -206,7 +212,8 @@ pyMINLPBNDOptions
 
 // Statistics
 
-py::class_<MINLPBND::Stats> pyMINLPBNDStats( pyMINLPBND, "Stats" );
+py::class_<MINLPBND::Stats> pyMINLPBNDStats( pyMINLPBND, "Stats",
+  "Statistics of MINLPBND since the last setup: wall-clock times and counts of the relaxations solved." );
 
 pyMINLPBNDStats
  .def( "reset", []( MINLPBND::Stats& self ){ self.reset(); }, "Reset statistics" )
@@ -366,7 +373,7 @@ pyMINLPBND
    []( MINLPBND& self, int const level, int const redcuts ){ self.reformulate_model( level, redcuts ); },
    py::arg("level"),
    py::arg("redcuts")=0,
-   "reformulate the model by level - 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening; 2: as 1, with quadratization; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization - then, unless redcuts is 0, search and append reduction constraints of order |redcuts|, with divisions if redcuts < 0 (this sets options.SRED.ORDER and options.SRED.NODIV). options.TIMELIMIT is the time allowed for the whole"
+   "reformulate the model by level - 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening; 2: as 1, with quadratization; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization - then, unless redcuts is 0, search and append reduction constraints of order abs(redcuts), with divisions if redcuts < 0 (this sets options.SRED.ORDER and options.SRED.NODIV). options.TIMELIMIT is the time allowed for the whole"
  )
  .def(
    "enclose_functions",

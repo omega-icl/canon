@@ -68,7 +68,13 @@ py::register_exception_translator(
   }
 );
 
-py::class_<MINLGO,BASE> pyMINLGO( m, "MINLGO", py::multiple_inheritance() );
+py::class_<MINLGO,BASE> pyMINLGO( m, "MINLGO", py::multiple_inheritance(),
+  "Global optimization of a nonlinear or mixed-integer nonlinear program declared on an MC++ DAG.  Four strategies\n"
+  "(options.STRATEGY) share the preprocessing and the options: spatial branch-and-bound in the full space (FSBB, the\n"
+  "default) or in the reduced space after elimination of variables (RSBB); a hierarchy of piecewise-linear\n"
+  "relaxations refined with breakpoints (PWREF); a single relaxation that keeps the quadratic, nonlinear and\n"
+  "disjunctive terms, solved to global optimality by Gurobi (NCVX).  The call sequence is setup, presolve,\n"
+  "optimize; the result is read from status, incumbent, incumbent_value and best_bound." );
 
 py::enum_<MINLGO::STATUS>( pyMINLGO, "STATUS" )
  .value( "SUCCESSFUL",  MINLGO::STATUS::SUCCESSFUL,  "global solution found within tolerances" )
@@ -82,7 +88,9 @@ py::enum_<MINLGO::STATUS>( pyMINLGO, "STATUS" )
 
 // Options
 
-py::class_<MINLGO::Options> pyMINLGOOptions( pyMINLGO, "Options" );
+py::class_<MINLGO::Options> pyMINLGOOptions( pyMINLGO, "Options",
+  "Options of MINLGO: the strategy, the tolerances and limits of the search, branching, and the options of the\n"
+  "classes it calls -- MINLPSLV for the local searches, MINLPBND for the relaxations, MINLPPRE for the presolve." );
 
 py::enum_<MINLGO::Options::STRATEGY_TYPE>( pyMINLGOOptions, "STRATEGY_TYPE" )
  .value( "NCVX",  MINLGO::Options::NCVX,  "single relaxation retaining quadratic, nonlinear and disjunctive terms, solved to global optimality by the MIP solver (GUROBI only)" )
@@ -153,7 +161,7 @@ pyMINLGOOptions
  .def_readwrite( "PRESOLVE",     &MINLGO::Options::PRESOLVE,     "Level of preprocessing - 0: bound propagation only; 1: local search and bound tightening; 2: also a relaxation and a second local search [Default: 1]" )
  .def_readwrite( "REFORM",       &MINLGO::Options::REFORM,       "Level of reformulation - 0: none; 1: lifting of polynomial subexpressions preserving factorization; 2: same as 1 plus quadratization; 3: same as 1 without preserving factorization; 4: same as 3 plus quadratization [Default: 2 for NCVX and PWREF, 0 for FSBB and RSBB]" )
  .def_readwrite( "REDUCE",       &MINLGO::Options::REDUCE,       "Level of search-space reduction - 0: none; 1 or 2: bound propagation and elimination of variables through invertible equality constraints. The reduced model is held in an FFDAGEXT operation, whose relaxation depends on the variable ranges only: branching narrows it (FSBB, RSBB), but NCVX and PWREF do not refine it: their bound may stall, and the gap not close [Default: 2 for RSBB, 0 otherwise]" )
- .def_readwrite( "REDCUTS",      &MINLGO::Options::REDCUTS,      "Reduction constraints - 0: none; k > 0: search and append the reduction constraints of order k; k < 0: of order |k|, with divisions (sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search) [Default: 0]" )
+ .def_readwrite( "REDCUTS",      &MINLGO::Options::REDCUTS,      "Reduction constraints - 0: none; k > 0: search and append the reduction constraints of order k; k < 0: of order abs(k), with divisions (sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search) [Default: 0]" )
  .def_readwrite( "CORRINC",      &MINLGO::Options::CORRINC,      "Correct the incumbent for feasibility using multipliers [Default: True]" )
  .def_readwrite( "INIINC",       &MINLGO::Options::INIINC,       "Initialize relaxed problem at incumbent point [Default: True]" )
  .def_readwrite( "CUTINC",       &MINLGO::Options::CUTINC,       "Add a cut at incumbent value in relaxed problem [Default: False]" )
@@ -172,7 +180,7 @@ pyMINLGOOptions
  .def_readwrite( "STGBCHDEPTH",  &MINLGO::Options::STGBCHDEPTH,  "Depth below which branch-and-bound selects the branching variable by strong branching: both children of every candidate variable are bounded, and the variable of best score is branched on; 0 for none [Default: 0]" )
  .def_readwrite( "STGBCHVMAX",   &MINLGO::Options::STGBCHVMAX,   "Maximal number of candidate variables in strong branching: those of widest range relative to the root; 0 for every branching variable [Default: 0]" )
  .def_readwrite( "STGBCHDRMAX",  &MINLGO::Options::STGBCHDRMAX,  "Maximum rounds of optimization-based bound tightening in the children bounded for strong branching, at most MINLPBND.OBBTMAX [Default: 1]" )
- .def_readwrite( "STGBCHRTOL",   &MINLGO::Options::STGBCHRTOL,   "Relative tolerance on the scores of strong branching: the variables whose score is within max(STGBCHATOL, STGBCHRTOL x |best score|) of the best one are left to the widest relative range [Default: 1e-6]" )
+ .def_readwrite( "STGBCHRTOL",   &MINLGO::Options::STGBCHRTOL,   "Relative tolerance on the scores of strong branching: the variables whose score is within max(STGBCHATOL, STGBCHRTOL x abs(best score)) of the best one are left to the widest relative range [Default: 1e-6]" )
  .def_property( "BCHINT",
        []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHINT_TYPE)self.BCHINT; },
        []( MINLGO::Options& self, MINLGO::Options::BCHINT_TYPE const v ){ self.BCHINT = v; },
@@ -200,7 +208,9 @@ pyMINLGOOptions
 
 // Statistics
 
-py::class_<MINLGO::Stats> pyMINLGOStats( pyMINLGO, "Stats" );
+py::class_<MINLGO::Stats> pyMINLGOStats( pyMINLGO, "Stats",
+  "Statistics of the last solve of MINLGO: wall-clock times of the setup, the preprocessing, the local searches and\n"
+  "the relaxations, and the number of threads." );
 
 pyMINLGOStats
  .def( "reset", []( MINLGO::Stats& self ){ self.reset(); }, "Reset statistics. The statistics are those of one solve: setup starts them anew, keeping the time of read if a model was just read, and presolve starts a new solve, keeping the time of the setup" )
@@ -217,8 +227,8 @@ pyMINLGOStats
 
 pyMINLGO
  .def( py::init<>() )
- .def_readwrite( "options", &MINLGO::options )
- .def_readonly( "stats", &MINLGO::stats )
+ .def_readwrite( "options", &MINLGO::options, "options (MINLGO.Options)" )
+ .def_readonly( "stats", &MINLGO::stats, "statistics of the last solve (MINLGO.Stats)" )
 #if defined( CANON__WITH_GAMS ) || defined( MC__WITH_GAMS ) || defined( CANON__WITH_MP ) || defined( CANON__WITH_AMPL )
  .def(
    "read",

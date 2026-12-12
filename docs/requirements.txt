@@ -1,0 +1,5 @@
+sphinx>=7
+pydata-sphinx-theme
+myst-nb
+sphinx-copybutton
+canon-mcpp==5.0.0

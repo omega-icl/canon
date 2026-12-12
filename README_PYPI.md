@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/omega-icl/canon/5.x/docs/images/canon-logo-256.png" alt="CANON logo" width="256">
+</p>
+
 # canon-mcpp: complete-search algorithms for nonlinear and mixed-integer nonlinear optimization in Python
 
 `canon-mcpp` is the Python distribution of [CANON](https://github.com/omega-icl/canon), and imports as `canon`.  It
@@ -107,16 +111,20 @@ print(GO.status.name, GO.incumbent.x, GO.incumbent_value, GO.best_bound)
 
 ## Tutorials
 
-Jupyter notebooks in the repository's [notebook](https://github.com/omega-icl/canon/tree/5.x/notebook) folder:
+Jupyter notebooks in the repository's [notebook](https://github.com/omega-icl/canon/tree/5.x/notebook) folder,
+also [rendered in the documentation](https://canon-mcpp.readthedocs.io/en/latest/tutorials.html):
 `NLPSLV_tutorial`, `MINLPSLV_tutorial`, `MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial`,
-`MINLCP_tutorial` and `Reader_tutorial` introduce one class each; `Semibatch_optimization`, `Semibatch2_optimization`
-and `Batch_optimization` optimize dynamic systems simulated by [CRONOS](https://pypi.org/project/cronos-mcpp/); the
-others combine several classes on neural networks and systems of equations.
+`MINLCP_tutorial`, `MINLCP_integer_tutorial` and `Reader_tutorial` introduce one class each;
+`Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` optimize dynamic systems simulated by
+[CRONOS](https://pypi.org/project/cronos-mcpp/); the others combine several classes on neural networks, systems of
+equations and the bifurcations of dynamic systems.
 
 ## Documentation and source
 
-CANON is also a header-only C++ library and a command-line solver; the source, its documentation, the installation
-from source ([INSTALL.md](https://github.com/omega-icl/canon/blob/5.x/INSTALL.md)), the release notes
+The documentation of the Python module is at [canon-mcpp.readthedocs.io](https://canon-mcpp.readthedocs.io/en/latest/).
+CANON is also a header-only C++ library and a command-line solver, whose
+[reference](https://canon-mcpp.readthedocs.io/en/latest/cpp/index.html) is published on the same site; the source, the
+installation from source ([INSTALL.md](https://github.com/omega-icl/canon/blob/5.x/INSTALL.md)), the release notes
 ([CHANGES.md](https://github.com/omega-icl/canon/blob/5.x/CHANGES.md)) and the issue tracker are on
 [GitHub](https://github.com/omega-icl/canon).
 

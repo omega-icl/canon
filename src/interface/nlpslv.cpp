@@ -55,7 +55,10 @@ py::register_exception_translator(
   }
 );
 
-py::class_<NLPSLV,BASE> pyNLPSLV( m, "NLPSLV", py::multiple_inheritance() );
+py::class_<NLPSLV,BASE> pyNLPSLV( m, "NLPSLV", py::multiple_inheritance(),
+  "Local solution of a nonlinear program declared on an MC++ DAG by Ipopt, SNOPT, SLSQP or the optimizers of PyTorch,\n"
+  "selected at run time (options.SOLVER) among those compiled in: from one point, by a multistart on Sobol'\n"
+  "sequences, or over interval bounds; the sensitivities of the solution with respect to the parameters." );
 
 py::enum_<NLPSLV::SOLVER_TYPE>(pyNLPSLV, "SOLVER")
  .value("SNOPT", NLPSLV::SOLVER_TYPE::SNOPT, "sparse SQP solver SNOPT" )
@@ -165,14 +168,17 @@ pyNLPSLV
 
 // Options common to all the solvers, and options of each solver available in this build
 
-py::class_<NLPSLV::Options> pyNLPSLVOptions( pyNLPSLV, "Options" );
+py::class_<NLPSLV::Options> pyNLPSLVOptions( pyNLPSLV, "Options",
+  "Options of NLPSLV: those common to all the NLP solvers, copied to the solver selected (SOLVER), the multistart,\n"
+  "and the complete options of each solver compiled in (IPOPT, SNOPT, SLSQP, TORCH)." );
 
 // After NLPSLV.Options is registered: the signature of a property is written when it is defined, with the C++
 // name of a type that pybind11 does not know yet
 pyNLPSLV
  .def_readwrite(
    "options",
-   &NLPSLV::options
+   &NLPSLV::options,
+   "options (NLPSLV.Options)"
  )
 ;
 
@@ -187,7 +193,8 @@ py::enum_<NLPSLV::Options::GRADIENT_STRATEGY>(pyNLPSLVOptions, "GRADIENT_STRATEG
 
 // Options of the sensitivity analysis of the solutions of FFNLPSLV operations (NLPSLV.Options.SENS)
 typedef mc::NLPSENS_OPTIONS OPTSENS;
-py::class_<OPTSENS> pyOptionsSENS( pyNLPSLV, "OptionsSENS" );
+py::class_<OPTSENS> pyOptionsSENS( pyNLPSLV, "OptionsSENS",
+  "Options of the sensitivity analysis of a local solution (NLPSLV.Options.SENS)." );
 
 py::enum_<OPTSENS::DIFF_STRATEGY>(pyOptionsSENS, "DIFF_STRATEGY")
  .value("FSYM",  OPTSENS::DIFF_STRATEGY::FSYM,  "Forward mode")
@@ -224,7 +231,7 @@ pyOptionsSENS
 
 #ifdef CANON__USE_SNOPT
 typedef mc::NLPSLV_SNOPT::Options OPTSNOPT;
-py::class_<OPTSNOPT> pyOptionsSNOPT( pyNLPSLV, "OptionsSNOPT" );
+py::class_<OPTSNOPT> pyOptionsSNOPT( pyNLPSLV, "OptionsSNOPT", "Options of SNOPT (NLPSLV.Options.SNOPT)" );
 
 py::enum_<OPTSNOPT::QP_STRATEGY>(pyOptionsSNOPT, "QP_STRATEGY")
  .value("CHOL", OPTSNOPT::QP_STRATEGY::CHOL, "Cholesky QP solver")
@@ -249,7 +256,7 @@ pyOptionsSNOPT
 
 #ifdef CANON__USE_IPOPT
 typedef mc::NLPSLV_IPOPT::Options OPTIPOPT;
-py::class_<OPTIPOPT> pyOptionsIPOPT( pyNLPSLV, "OptionsIPOPT" );
+py::class_<OPTIPOPT> pyOptionsIPOPT( pyNLPSLV, "OptionsIPOPT", "Options of Ipopt (NLPSLV.Options.IPOPT)" );
 
 py::enum_<OPTIPOPT::HESSIAN_STRATEGY>(pyOptionsIPOPT, "HESSIAN_STRATEGY")
  .value("EXACT", OPTIPOPT::HESSIAN_STRATEGY::EXACT, "Exact second derivatives from AD")
@@ -294,7 +301,7 @@ pyOptionsIPOPT
 
 #ifdef CANON__USE_SLSQP
 typedef mc::NLPSLV_SLSQP::Options OPTSLSQP;
-py::class_<OPTSLSQP> pyOptionsSLSQP( pyNLPSLV, "OptionsSLSQP" );
+py::class_<OPTSLSQP> pyOptionsSLSQP( pyNLPSLV, "OptionsSLSQP", "Options of SLSQP (NLPSLV.Options.SLSQP)" );
 
 py::enum_<OPTSLSQP::QP_STRATEGY>(pyOptionsSLSQP, "QP_STRATEGY")
  .value("NNLS", OPTSLSQP::QP_STRATEGY::NNLS, "Lawson-Hanson non-negative least squares")
@@ -309,7 +316,7 @@ pyOptionsSLSQP
  .def_readwrite( "FDSTEP",      &OPTSLSQP::FDSTEP,      "Relative perturbation step for finite-difference derivatives (GRADMETH=FD and GRADCHECK)" )
  .def_readwrite( "LSALPHAMIN",  &OPTSLSQP::LSALPHAMIN,  "Corresponds to 'alphamin' in SLSQP, the minimal linesearch step [Default: 0.1]" )
  .def_readwrite( "LSALPHAMAX",  &OPTSLSQP::LSALPHAMAX,  "Corresponds to 'alphamax' in SLSQP, the maximal linesearch step [Default: 1]" )
- .def_readwrite( "TOLF",        &OPTSLSQP::TOLF,        "Corresponds to 'tolf' in SLSQP: stop if |f|<TOLF (inactive if negative)" )
+ .def_readwrite( "TOLF",        &OPTSLSQP::TOLF,        "Corresponds to 'tolf' in SLSQP: stop if abs(f) < TOLF (inactive if negative)" )
  .def_readwrite( "TOLDF",       &OPTSLSQP::TOLDF,       "Corresponds to 'toldf' in SLSQP: stop if the change in f is less than TOLDF (inactive if negative)" )
  .def_readwrite( "TOLDX",       &OPTSLSQP::TOLDX,       "Corresponds to 'toldx' in SLSQP: stop if the step norm is less than TOLDX (inactive if negative)" )
  .def_readwrite( "QPMAXITER",   &OPTSLSQP::QPMAXITER,   "Corresponds to 'max_iter_ls' in SLSQP, the maximal number of iterations in the least-squares subproblems [Default: 0, 3 times the number of variables]" )
@@ -320,7 +327,8 @@ pyOptionsSLSQP
 #endif
 
 typedef mc::NLPSLV_TORCH::Options OPTTORCH;
-py::class_<OPTTORCH> pyOptionsTORCH( pyNLPSLV, "OptionsTORCH" );
+py::class_<OPTTORCH> pyOptionsTORCH( pyNLPSLV, "OptionsTORCH",
+  "Options of the optimizers of PyTorch, for bound-constrained models (NLPSLV.Options.TORCH)" );
 
 py::enum_<OPTTORCH::SOLVER_TYPE>(pyOptionsTORCH, "SOLVER_TYPE")
  .value("SGD",     OPTTORCH::SOLVER_TYPE::SGD,     "gradient descent, optional Nesterov momentum")
@@ -361,7 +369,7 @@ pyNLPSLVOptions
  .def( "reset", []( NLPSLV::Options& self ){ self.reset(); }, "Reset options to default, including the options of each solver" )
  .def_readwrite( "SOLVER",    &NLPSLV::Options::SOLVER,    "Solver (SNOPT, IPOPT, SLSQP, TORCH); a change of solver takes effect at the next setup [Default: first available in this build]" )
  .def_readwrite( "FEASTOL",   &NLPSLV::Options::FEASTOL,   "Final accuracy on the constraints [Default: 1e-7]" )
- .def_readwrite( "FEASREL",   &NLPSLV::Options::FEASREL,   "Relative tolerance with which is_feasible also accepts a point that is not feasible within its absolute tolerance: a bound b within FEASREL*(1+|b|), a constraint g within FEASREL*(1+sum_j |dg/dx_j*x_j|); 0 for the absolute tolerance only [Default: 0]" )
+ .def_readwrite( "FEASREL",   &NLPSLV::Options::FEASREL,   "Relative tolerance with which is_feasible also accepts a point that is not feasible within its absolute tolerance: a bound b within FEASREL*(1+abs(b)), a constraint g within FEASREL*(1+sum_j abs(dg/dx_j*x_j)); 0 for the absolute tolerance only [Default: 0]" )
  .def_readwrite( "OPTIMTOL",  &NLPSLV::Options::OPTIMTOL,  "Final accuracy on the optimality conditions [Default: 1e-5]" )
  .def_readwrite( "MAXITER",   &NLPSLV::Options::MAXITER,   "Maximum number of (major) iterations [Default: 200]" )
  .def_readwrite( "GRADMETH",  &NLPSLV::Options::GRADMETH,  "Specifies the method for computing derivatives, either analytically (FSYM, BSYM), computed using automatic differentiation (FAD, BAD), or estimated using finite differences (FD); a change takes effect at the next setup [Default: FSYM]" )
@@ -370,12 +378,12 @@ pyNLPSLVOptions
  .def_readwrite( "TIMELIMIT", &NLPSLV::Options::TIMELIMIT, "Maximum run-time (in seconds) [Default: 7200]" )
  .def_readwrite( "MAXTHREAD", &NLPSLV::Options::MAXTHREAD, "Maximum number of threads for multistart solve [Default: 0 (all threads)]" )
  // Options of the solver embedded as an operation in a DAG (FFNLPSLV); a solve of NLPSLV ignores them
- .def_readwrite( "TANGENT",   &NLPSLV::Options::TANGENT,   "FFNLPSLV: whether the forward differentiation of the operation (fdiff) inserts its directional derivative along the tangents of the parameters -- one linear solve per sweep -- in place of its Jacobian, where the sweeps are no more than the linear solves of the Jacobian [Default: False]" )
- .def_readwrite( "ADJOINT",   &NLPSLV::Options::ADJOINT,   "FFNLPSLV: whether the backward differentiation of the operation (bdiff) inserts the adjoint of the parameters for the adjoints of its results -- one transposed linear solve per sweep -- in place of its Jacobian, under the same condition [Default: False]" )
- .def_readwrite( "NSAM",      &NLPSLV::Options::NSAM,      "FFNLPSLV: number of initial points of a multistart search within the variable bounds, the best local solution being the result of the operation; 0 for a single solve [Default: 0]" )
- .def_readwrite( "WARMSTART", &NLPSLV::Options::WARMSTART, "FFNLPSLV: whether a solve that is given no initial point starts from the previous solution of the same solver copy, where there is one [Default: False]" )
- .def_readwrite( "CACHESIZE", &NLPSLV::Options::CACHESIZE, "FFNLPSLV: number of solutions kept, 0 for none; the latest solution used by each thread is kept besides, unless 0 [Default: 16]" )
- .def_readwrite( "SENS",      &NLPSLV::Options::SENS,      "FFNLPSLV: options of the sensitivity analysis of the solutions (NLPSLV.OptionsSENS)" )
+ .def_readwrite( "TANGENT",   &NLPSLV::Options::TANGENT,   "For FFNLPSLV: whether the forward differentiation of the operation (fdiff) inserts its directional derivative along the tangents of the parameters -- one linear solve per sweep -- in place of its Jacobian, where the sweeps are no more than the linear solves of the Jacobian [Default: False]" )
+ .def_readwrite( "ADJOINT",   &NLPSLV::Options::ADJOINT,   "For FFNLPSLV: whether the backward differentiation of the operation (bdiff) inserts the adjoint of the parameters for the adjoints of its results -- one transposed linear solve per sweep -- in place of its Jacobian, under the same condition [Default: False]" )
+ .def_readwrite( "NSAM",      &NLPSLV::Options::NSAM,      "For FFNLPSLV: number of initial points of a multistart search within the variable bounds, the best local solution being the result of the operation; 0 for a single solve [Default: 0]" )
+ .def_readwrite( "WARMSTART", &NLPSLV::Options::WARMSTART, "For FFNLPSLV: whether a solve that is given no initial point starts from the previous solution of the same solver copy, where there is one [Default: False]" )
+ .def_readwrite( "CACHESIZE", &NLPSLV::Options::CACHESIZE, "For FFNLPSLV: number of solutions kept, 0 for none; the latest solution used by each thread is kept besides, unless 0 [Default: 16]" )
+ .def_readwrite( "SENS",      &NLPSLV::Options::SENS,      "For FFNLPSLV: options of the sensitivity analysis of the solutions (NLPSLV.OptionsSENS)" )
 #ifdef CANON__USE_SNOPT
  .def_readwrite( "SNOPT",     &NLPSLV::Options::SNOPT,     "Options specific to SNOPT" )
 #endif

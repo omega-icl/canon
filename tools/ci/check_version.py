@@ -9,9 +9,10 @@ pybind11 it is built against; each set must agree (after CRONOS's tools/ci/check
 CANON's own version (its own line, from 5.0.0; not in step with MC++ and CRONOS):
     CMakeLists.txt                  project(canon VERSION X.Y.Z)  what the CMake build compiles in
     src/interface/canon.cpp         kVersion = "X.Y.Z"            what `canon.__version__` reports (Make build)
-    doc/CANON.dox                   PROJECT_NUMBER                what the Doxygen pages are titled with
+    docs/doxygen/CANON.dox          PROJECT_NUMBER                what the Doxygen pages are titled with
     src/makefile                    export version = X.Y.Z        what the makefile build prints
     pyproject.toml                  version = "X.Y.Z"             what pip and the wheels report (once it exists)
+    docs/requirements.txt           canon-mcpp==X.Y.Z             the release Read the Docs documents (once it exists)
 
 The MC++ release (FFVar, FFGraph and the operations cross between the canon and pymcpp modules, so the headers
 canon compiles against and the pymcpp it runs against must be the SAME release):
@@ -28,8 +29,8 @@ The pybind11 release (the module and pymcpp share types, so they must be built w
     --mcpp-root <dir>               pybind11==A.B.C in that tree's pyproject.toml
     pyproject.toml                  pybind11==A.B.C               (once it exists)
 
-The wheel files do not exist before stage 4 of the packaging: a set with a single value has nothing to agree with
-and is reported, not failed.  CANON's own version must be found in the four files that exist today.
+A set with a single value has nothing to agree with and is reported, not failed.  CANON's own version must be found
+in every file of the list that exists.
 Run from the repository root, or with the root as the first argument; exits non-zero on any disagreement, naming
 each file's value.  With --expect X.Y.Z, also requires that CANON version (a release workflow passes the tag's).
 """
@@ -103,11 +104,15 @@ def main(argv):
         ("CMakeLists.txt project(VERSION)", grab(cmake, r'^project\(\s*canon\s+VERSION\s+' + VER)),
         ("src/interface/canon.cpp kVersion", grab(os.path.join(root, "src", "interface", "canon.cpp"),
                                                   r'kVersion\s*=\s*"' + VER + '"')),
-        ("doc/CANON.dox PROJECT_NUMBER", grab(os.path.join(root, "doc", "CANON.dox"), r'^PROJECT_NUMBER[ \t]*=[ \t]*(\S+)[ \t]*$')),
+        ("docs/doxygen/CANON.dox PROJECT_NUMBER", grab(os.path.join(root, "docs", "doxygen", "CANON.dox"),
+                                                       r'^PROJECT_NUMBER[ \t]*=[ \t]*(\S+)[ \t]*$')),
         ("src/makefile version", grab(os.path.join(root, "src", "makefile"), r'^export\s+version\s*=\s*(\S+)')),
     ]
     if os.path.exists(pyproject):
         own.append(("pyproject.toml version", grab(pyproject, r'^version\s*=\s*"([^"]+)"')))
+    docs_requirements = os.path.join(root, "docs", "requirements.txt")
+    if os.path.exists(docs_requirements):
+        own.append(("docs/requirements.txt canon-mcpp==", grab(docs_requirements, r'^canon-mcpp==' + VER + r'\s*$')))
     rc |= report("CANON version", own, {name for name, _ in own})
     if expect is not None and not rc and expect not in {v for _, v in own}:
         print("check_version.py: FAIL -- the files say %s, --expect says %s" % (own[0][1], expect))

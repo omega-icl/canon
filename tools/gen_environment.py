@@ -4,7 +4,7 @@
 # This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
 # SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 #
-# gen_environment.py -- doc/ENVIRONMENT.md, GENERATED from the code and a curated registry (after CRONOS's
+# gen_environment.py -- docs/doxygen/ENVIRONMENT.md, GENERATED from the code and a curated registry (after CRONOS's
 # src/interface/gen_environment.py).
 #
 #   gen_environment.py --write [ROOT]    write the document
@@ -104,7 +104,7 @@ def main():
     if not a or a[ 0 ] not in ( '--write', '--check' ) or len( a ) > 2:
         sys.stderr.write( 'usage: gen_environment.py --write|--check [ROOT]\n' ); return 2
     root = a[ 1 ] if len( a ) > 1 else os.path.dirname( os.path.dirname( os.path.abspath( __file__ ) ) )
-    doc = os.path.join( root, 'doc', 'ENVIRONMENT.md' )
+    doc = os.path.join( root, 'docs', 'doxygen', 'ENVIRONMENT.md' )
     found = scan( root )
     undocumented = sorted( set( found ) - set( REGISTRY ) )
     stale = sorted( set( REGISTRY ) - set( found ) )
@@ -117,12 +117,12 @@ def main():
     if undocumented: bad.append( 'read by the code but NOT documented: ' + ', '.join( undocumented ) )
     if stale: bad.append( 'documented but read by no code: ' + ', '.join( stale ) )
     if not bad and not os.path.exists( doc ):
-        bad.append( 'doc/ENVIRONMENT.md does not exist (generate it with the gen-environment target)' )
+        bad.append( 'docs/doxygen/ENVIRONMENT.md does not exist (generate it with the gen-environment target)' )
     elif not bad and open( doc ).read() != text:
-        bad.append( 'doc/ENVIRONMENT.md is out of date (regenerate it with the gen-environment target)' )
+        bad.append( 'docs/doxygen/ENVIRONMENT.md is out of date (regenerate it with the gen-environment target)' )
     if bad:
         print( 'gen_environment.py --check: ' + '; '.join( bad ) ); return 1
-    print( 'gen_environment.py --check: the %d environment variables are documented and doc/ENVIRONMENT.md is up to date'
+    print( 'gen_environment.py --check: the %d environment variables are documented and docs/doxygen/ENVIRONMENT.md is up to date'
            % len( REGISTRY ) )
     return 0
 

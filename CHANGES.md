@@ -283,7 +283,7 @@ gaps.
   `headers`, `python_modules`, `executables`, `notebooks`.  The Make setup still works.
 * **`make check`**: CANON's version agrees across files (`tools/ci/check_version.py`); every source file carries the
   licence header (`tools/update_licence_header.py`); the Doxygen pages have no warning; every environment variable
-  read by the code is documented (`tools/gen_environment.py`, `doc/ENVIRONMENT.md`); the type stub is generated
+  read by the code is documented (`tools/gen_environment.py`, `docs/doxygen/ENVIRONMENT.md`); the type stub is generated
   without an error and parses as Python; then
   the twelve Python check scripts, those that take a MIP solver once per MIP solver compiled in.
 * **CTest** (`ENABLE_EXAMPLES`): the C++ check drivers of `test/`, per MIP solver where they take one, the reader
@@ -296,10 +296,21 @@ gaps.
   `report.py` checks the bounds and incumbents against the reference values and against one another before it
   compares times, gaps and bounds.  Not part of the build or of the checks.
 * **Licence**: EPL-2.0 with GPL-2.0-or-later as a Secondary License (`LICENSE`, `LICENSES/`), stated with an SPDX line
-  in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `doc/CANON.dox` documents
-  every header.
-* **Logo** (`doc/images/canon-logo.svg`, and `-dark.svg`, `-55.svg` whose colours follow the colour scheme, `-256.png`):
-  in the README and in the header of the Doxygen pages.
+  in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `docs/doxygen/CANON.dox`
+  documents every header.
+* **Documentation on Read the Docs** (`docs/`, `.readthedocs.yaml`,
+  [canon-mcpp.readthedocs.io](https://canon-mcpp.readthedocs.io/en/latest/)), as for MC++ and CRONOS: one site for
+  the Python module -- a quickstart, the notebooks of `notebook/` with their stored outputs, the API reference
+  generated from the docstrings of the released module, linked to those of PyMC++ and CRONOS -- and for the C++
+  library, whose Doxygen pages the Sphinx build generates and publishes at `cpp/`.  One documentation directory:
+  `doc/` is merged into `docs/` -- the Doxygen configuration, main page, figures and `ENVIRONMENT.md` in
+  `docs/doxygen/`, the logos in `docs/images/`.  The classes of the module, their options and statistics have a
+  docstring.  The `canon-mcpp` pin of `docs/requirements.txt` is a sixth place of CANON's version
+  (`tools/ci/check_version.py`); `cmake --build build --target doc` prints where the pages are and leaves the diagrams
+  out without Graphviz's `dot`.  `INSTALL.md` describes the installation from PyPI and the CMake build only: the
+  system-wide guide to the Make setup is gone (the makefiles stay, as in CRONOS).
+* **Logo** (`docs/images/canon-logo.svg`, and `-dark.svg`, `-55.svg` whose colours follow the colour scheme,
+  `-256.png`): in the README, on the PyPI page, in the header of the Doxygen pages and on Read the Docs.
 * **Python wheels** (`pyproject.toml`, `tools/ci/build_deps.sh`, `.github/workflows/wheels.yml`, `README_PYPI.md`,
   `THIRD_PARTY_NOTICES.txt`): the distribution `canon-mcpp` (module `canon`), with HiGHS, Ipopt with MUMPS, SLSQP
   (not yet on Windows), the optimizers of PyTorch (`extern/torch`) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL

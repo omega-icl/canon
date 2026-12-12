@@ -50,10 +50,13 @@ py::register_exception_translator(
   }
 );
 
-py::class_<SELIM> pySELIM( m, "SElim" );
+py::class_<SELIM> pySELIM( m, "SElim",
+  "Elimination of variables through the equality constraints of an MC++ DAG that can be solved for them: the\n"
+  "variables to eliminate and their constraints selected by a MIP or a greedy heuristic, and the expressions of the\n"
+  "eliminated variables in terms of the others." );
 
 typedef SELIM::Options OPT;
-py::class_<OPT> pyOPT( pySELIM, "Options" );
+py::class_<OPT> pyOPT( pySELIM, "Options", "Options of SElim" );
 
 pyOPT
  .def( py::init<>() )

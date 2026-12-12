@@ -15,7 +15,9 @@ void mc_base( py::module_ &m )
 
 typedef mc::BASE_OPT BASEOPT;
 
-py::class_<BASEOPT> pyBASEOPT( m, "BASEOPT" );
+py::class_<BASEOPT> pyBASEOPT( m, "BASEOPT",
+  "Constants of the optimization classes: the sense of an objective (OBJ: MIN, MAX), the type of a constraint\n"
+  "(CTR: EQ, LE, GE), and the value taken for an infinite bound (INF)." );
 
 pyBASEOPT
  .def(
@@ -23,7 +25,8 @@ pyBASEOPT
  )
  .def_readwrite_static(
    "INF",
-   &BASEOPT::INF
+   &BASEOPT::INF,
+   "value taken for an infinite bound"
  )
 ;
 
@@ -40,7 +43,9 @@ py::enum_<BASEOPT::t_CTR>(pyBASEOPT, "CTR")
  .export_values()
 ;
 
-py::class_<mc::SOLUTION_OPT> pyBASESOL( m, "Solution" );
+py::class_<mc::SOLUTION_OPT> pyBASESOL( m, "Solution",
+  "A point returned by a solver: its status, the values of the parameters and of the decisions, the multipliers of\n"
+  "the bounds of the decisions, and the values and multipliers of the functions, the objective first." );
 
 pyBASESOL
  .def_readonly( "status", &mc::SOLUTION_OPT::stat, "optimization solver status" )
@@ -67,7 +72,10 @@ pyBASESOL
 
 typedef mc::BASE_NLP BASE;
 
-py::class_<BASE,BASEOPT> pyBASE( m, "BASE" );
+py::class_<BASE,BASEOPT> pyBASE( m, "BASE",
+  "An optimization model on an MC++ DAG (pymcpp.FFGraph): its parameters, its decisions with their bounds, types\n"
+  "and initial values, its objective and constraints.  The solvers and the reader derive from it: a model is\n"
+  "declared with the same calls on each of them." );
 
 pyBASE
  .def(

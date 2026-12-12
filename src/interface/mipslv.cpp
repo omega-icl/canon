@@ -135,7 +135,11 @@ typedef mc::MIPSLV<TI> MIP;
 typedef typename MIP::Options OPT;
 bool const other = !std::is_same<TI,I>::value;
 
-py::class_<OPT> pyMIPSLVOptions( pyMIPSLV, ( "Options" + sfx ).c_str() );
+py::class_<OPT> pyMIPSLVOptions( pyMIPSLV, ( "Options" + sfx ).c_str(),
+  sfx.empty()
+    ? "Options of MIPSLV: those common to all the MIP solvers, copied to the solver selected (SOLVER), and the\n"
+      "complete options of each solver compiled in (GUROBI, CPLEX, HIGHS)."
+    : "Options of MIPSLV for a relaxation in another interval type: as MIPSLV.Options, to which they convert." );
 
 #ifdef CANON__USE_GUROBI
 typedef typename mc::MIPSLV_GUROBI<TI>::Options OPTGUROBI;
@@ -247,7 +251,11 @@ void mc_mipslv( py::module_ &m )
 mc_mipslv_exceptions<I>();
 if( !std::is_same<I,mc::Interval>::value ) mc_mipslv_exceptions<mc::Interval>();
 
-py::class_<MIPSLV,BASEOPT> pyMIPSLV( m, "MIPSLV", py::multiple_inheritance() );
+py::class_<MIPSLV,BASEOPT> pyMIPSLV( m, "MIPSLV", py::multiple_inheritance(),
+  "Mixed-integer linear and quadratic programs, and the polyhedral relaxations of an MC++ DAG (pymcpp.PolImg),\n"
+  "solved by Gurobi, CPLEX or HiGHS, selected at run time (options.SOLVER) among those compiled in and available\n"
+  "(available, unavailable_reason).  Safe bounds on request (options.SAFEBND): LP bounds recomputed from the duals in\n"
+  "interval arithmetic, infeasibility certified by a Farkas ray." );
 
 py::enum_<MIPSLV::SOLVER_TYPE>(pyMIPSLV, "SOLVER")
  .value("GUROBI", MIPSLV::SOLVER_TYPE::GUROBI, "Gurobi (MILP, MIQCP including nonconvex, function constraints)" )
@@ -275,7 +283,7 @@ py::enum_<MIPSLV::STATUS>(pyMIPSLV, "STATUS")
 ;
 
 // Constraint returned by add_constraint, for update_constraint and remove_constraint
-py::class_<MIPSLV::t_MIPCtr>( pyMIPSLV, "Constraint" )
+py::class_<MIPSLV::t_MIPCtr>( pyMIPSLV, "Constraint", "A constraint added to the model of MIPSLV, to update or remove" )
  .def_property_readonly(
    "null",
    []( MIPSLV::t_MIPCtr const& self ){ return self.null(); },
@@ -480,7 +488,8 @@ if( !std::is_same<I,mc::Interval>::value ) mc_mipslv_options<mc::Interval>( pyMI
 pyMIPSLV
  .def_readwrite(
    "options",
-   &MIPSLV::options
+   &MIPSLV::options,
+   "options (MIPSLV.Options)"
  )
 ;
 

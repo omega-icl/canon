@@ -44,7 +44,8 @@ cmake.version = ">=3.18"
 build.verbose = true
 install.components = ["python_modules"]   # the module and its stub only (not the headers, executable or notebooks)
 wheel.packages = []
-sdist.exclude = [".github", "build", "build-*", "build_*", "dist", ".cache", "doc/html", "test", "*.patch"]
+sdist.exclude = [".github", "build", "build-*", "build_*", "dist", ".cache", "test", "*.patch",
+                 "docs/_build", "docs/_cpp", "docs/doxygen/html", "docs/notes"]
 
 [tool.scikit-build.cmake.define]
 ENABLE_EXAMPLES = "OFF"

@@ -54,7 +54,7 @@ library, and the strategy `NCVX` of `MINLGO` needs Gurobi. `MINLCP_integer_tutor
 `MINLCP` with integer variables as corrected on 9 December 2026, for the volumes of the inner, open and outer boxes
 to add up to that of the declared box.
 
-`MINLCP_bifurcation_tutorial` needs a MIP solver in `canon` and modules built with a verified interval library, and
+`Bifurcation_analysis` needs a MIP solver in `canon` and modules built with a verified interval library, and
 `FFDet` in `pymcpp` (5.2.0 or later; its comparison of the formulations of the determinant is that of 5.2.1, where
 `FFDet` leaves out the zero entries of the matrix). With HiGHS, it needs the treatment of the small coefficients of
 a cut as corrected on 10 December 2026: before, HiGHS discarded them and a bifurcation point of the digester was
