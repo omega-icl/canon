@@ -62,12 +62,15 @@ jobs:
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           CIBW_BUILD_VERBOSITY: 1
           CIBW_BEFORE_ALL_LINUX: bash tools/ci/build_deps.sh linux /usr/local
+          # Two binders compiled at a time on Linux and macOS: MINLGO's, MINLCP's, MINLPBND's and MINLPREF's take about
+          # 4 GB each at -O2, and Ninja's default (cores + 2) ran them together on the 16 GB of the Linux runner, which
+          # was stopped (exit code 143) -- the macOS runner has 7 GB.  Windows compiles them one after the other.
           CIBW_ENVIRONMENT_LINUX: >
-            MCPP_ROOT=/project/mcpp CRONOS_ROOT=/project/cronos
+            MCPP_ROOT=/project/mcpp CRONOS_ROOT=/project/cronos CMAKE_BUILD_PARALLEL_LEVEL=2
             HIGHS_HOME=/usr/local IPOPT_HOME=/usr/local AMPLMP_HOME=/usr/local SUITESPARSE_ROOT=/usr/local
           CIBW_BEFORE_ALL_MACOS: bash tools/ci/build_deps.sh macos $HOME/deps
           CIBW_ENVIRONMENT_MACOS: >
-            MACOSX_DEPLOYMENT_TARGET=15.0 MCPP_ROOT=$PWD/mcpp CRONOS_ROOT=$PWD/cronos
+            MACOSX_DEPLOYMENT_TARGET=15.0 MCPP_ROOT=$PWD/mcpp CRONOS_ROOT=$PWD/cronos CMAKE_BUILD_PARALLEL_LEVEL=2
             HIGHS_HOME=$HOME/deps IPOPT_HOME=$HOME/deps AMPLMP_HOME=$HOME/deps SUITESPARSE_ROOT=$HOME/deps
           CIBW_REPAIR_WHEEL_COMMAND_MACOS: >
             DYLD_LIBRARY_PATH=$HOME/deps/lib delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}

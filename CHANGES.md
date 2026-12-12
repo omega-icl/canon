@@ -306,7 +306,10 @@ gaps.
   files.  Each wheel is checked by the Python check scripts against the installed module
   (`tools/ci/run_checks.py`), with the Community Edition of CPLEX and the GAMS system of GAMSPy, and its bundled
   libraries against the notices (`tools/ci/check_notices.py`).  `INSTALL.md` describes the installation from PyPI,
-  Gurobi on Google Colab, and the packages that bring Gurobi, CPLEX, GAMS and AMPL.
+  Gurobi on Google Colab, and the packages that bring Gurobi, CPLEX, GAMS and AMPL.  The binders are compiled two
+  at a time on Linux and macOS (the largest take about 4 GB each); the Windows wheels have Boost.Random, for the
+  Sobol' sequences of the multistart, and the macOS and Windows wheels bundle Boost.Container, on which
+  Boost.Program_options depends in the recent Boost releases of Homebrew and vcpkg.
 * **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
   with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and
@@ -431,4 +434,3 @@ gaps.
 * `SPoly<>::options.BASIS` is static in MC++: environments of `SQuad`, `SElim` or `MINLPREF` working in different bases
   on several threads are not safe.
 * `test/AMPLIO/check_amplio.sh`, which compares the reader with the AMPL solver library, is run by hand (it needs ASL).
-* No Python wheels yet: they come with the next stage of the packaging.

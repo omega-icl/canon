@@ -67,8 +67,9 @@ of
 external contributions to this project including patches, pull requests, etc.
 
 ###############################################################################
-Name: Boost (Boost.Interval and supporting headers; Boost.Program_options)
-Files: headers compiled into the canon extension module; libboost_program_options bundled where linked dynamically
+Name: Boost (Boost.Interval, Boost.Random and supporting headers; Boost.Program_options, Boost.Container)
+Files: headers compiled into the canon extension module; libboost_program_options, and libboost_container on which it
+       depends in recent Boost releases, bundled where linked dynamically
 Availability: https://www.boost.org
 License: BSL-1.0
 

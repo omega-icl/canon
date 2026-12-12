@@ -22,9 +22,11 @@ COVER = {
   "vcomp140": "Microsoft Visual C++ runtime", "concrt140": "Microsoft Visual C++ runtime",
   "libsuitesparseconfig": "SuiteSparse SuiteSparse_config", "libbtf": "SuiteSparse BTF",
   "libhighs": "HiGHS", "libipopt": "Ipopt", "libcoinmumps": "MUMPS", "libboost_program_options": "Boost",
+  # Boost.Container: a dependency of Boost.Program_options in the recent Boost releases of Homebrew and vcpkg
+  "libboost_container": "Boost",
   # Windows: SuiteSparse, HiGHS, Ipopt and Boost name their DLLs without the "lib" prefix
   "suitesparseconfig": "SuiteSparse SuiteSparse_config", "btf": "SuiteSparse BTF", "highs": "HiGHS",
-  "ipopt": "Ipopt", "boost_program_options": "Boost",
+  "ipopt": "Ipopt", "boost_program_options": "Boost", "boost_container": "Boost",
 }
 LIB = re.compile( r"\.(dll|dylib)$|\.so(\.\d+)*$", re.I )
 

@@ -33,9 +33,10 @@ case "$OS" in
     export PKG_CONFIG_PATH="$OB/lib/pkgconfig:${PKG_CONFIG_PATH:-}" ;;
   windows)
     # As pymcpp's and cronos-mcpp's Windows wheels: vcpkg (x64-windows), prebuilt OpenBLAS, Armadillo's headers; ClangCL
-    # builds the module.  vcpkg for Boost (Interval headers, Program_options) and Eigen.
+    # builds the module.  vcpkg for Boost (Interval and Random headers -- the Sobol' sequences of NLPSLV's multistart
+    # --, Program_options) and Eigen: vcpkg installs Boost library by library, so each one used must be named.
     VCPKG=${VCPKG_INSTALLATION_ROOT:-C:/vcpkg}; VCPKG=${VCPKG//\\//}
-    "$VCPKG/vcpkg" install --triplet x64-windows boost-interval boost-program-options eigen3
+    "$VCPKG/vcpkg" install --triplet x64-windows boost-interval boost-random boost-program-options eigen3
     WTAR=/c/Windows/System32/tar.exe                                   # bsdtar: reads .zip and .tar.xz
     curl -sSfL -o "$PREFIX.openblas.zip" "https://github.com/OpenMathLib/OpenBLAS/releases/download/v${OPENBLAS_WIN_VERSION}/OpenBLAS-${OPENBLAS_WIN_VERSION}-x64.zip"
     mkdir -p C:/openblas && "$WTAR" -xf "$PREFIX.openblas.zip" -C C:/openblas

@@ -200,10 +200,11 @@ public:
       const;
 
     Linearization( size_t const nX, size_t const nG, size_t const nP )
-      : _nX( nX ), _nG( nG ), _nP( nP ), _adjoint( false )
+      : _nX( nX ), _nG( nG ), _nP( nP )
 #if !EIGEN_VERSION_AT_LEAST(3,4,0)
         , _hasKT( false )
 #endif
+        , _adjoint( false )   // after _hasKT: the members are initialised in the order they are declared
       {}
     Linearization( Linearization const& ) = delete;
     Linearization& operator=( Linearization const& ) = delete;
