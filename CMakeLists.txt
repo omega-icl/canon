@@ -1230,13 +1230,19 @@ if(ENABLE_PYTHON)
   endif()
   # The type stub must come out without an error: pybind11-stubgen reports the signatures that hold the C++ name of
   # a type (a property defined before its type is registered) or a default value that is not a Python expression
-  # (an enumerator given without py::arg_v), where the stub is then wrong.  Runs before the Python checks.
+  # (an enumerator given without py::arg_v), where the stub is then wrong.  It must also parse as Python, which
+  # pybind11-stubgen does not check: an argument without a default after arguments with one is written as declared
+  # (CRONOS's FFModel.add_equation, 2026-12-10).  Runs before the Python checks.
   if(_canon_stubs_ok)
     set(_check_cmds
         COMMAND ${CMAKE_COMMAND} -E echo "== pybind11-stubgen (no error allowed)"
         COMMAND ${CMAKE_COMMAND} -E env
                 "PYTHONPATH=$<TARGET_FILE_DIR:canon>${_stub_pathsep}${PYMCPP_DIR}${_stub_pathsep}$ENV{PYTHONPATH}"
                 ${Python3_EXECUTABLE} -m pybind11_stubgen canon -o "${CMAKE_CURRENT_BINARY_DIR}/stubs-check" --exit-code
+        COMMAND ${CMAKE_COMMAND} -E echo "== canon.pyi parses as Python"
+        COMMAND ${Python3_EXECUTABLE} -c
+                "import ast, sys$<SEMICOLON> ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])"
+                "${CMAKE_CURRENT_BINARY_DIR}/stubs-check/canon.pyi"
         ${_check_cmds})
   endif()
   # doc/ENVIRONMENT.md documents every environment variable the code reads (getenv in src/, os.environ in the check

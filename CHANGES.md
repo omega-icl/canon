@@ -283,7 +283,8 @@ gaps.
   `headers`, `python_modules`, `executables`, `notebooks`.  The Make setup still works.
 * **`make check`**: CANON's version agrees across files (`tools/ci/check_version.py`); every source file carries the
   licence header (`tools/update_licence_header.py`); the Doxygen pages have no warning; every environment variable
-  read by the code is documented (`tools/gen_environment.py`, `doc/ENVIRONMENT.md`); the type stub has no error; then
+  read by the code is documented (`tools/gen_environment.py`, `doc/ENVIRONMENT.md`); the type stub is generated
+  without an error and parses as Python; then
   the twelve Python check scripts, those that take a MIP solver once per MIP solver compiled in.
 * **CTest** (`ENABLE_EXAMPLES`): the C++ check drivers of `test/`, per MIP solver where they take one, the reader
   tests of `test/Reader` and `test/AMPLIO`; labels by directory and solver, `slow` for the two longest.
@@ -318,9 +319,10 @@ gaps.
   `sprintf` (deprecated in the macOS SDK; `snprintf` in `gamsio.hpp`), variables set but not used (`selim.hpp`,
   `minlpbnd.hpp`), the static member `MINLPREF::stats` used without a definition, `override` missing on
   `MINLGO::subproblems`.
-* **Built against MC++ 5.2.1** (`MCPP_REF`, `pymcpp~=5.2.1`) and the `ffblock.hpp` of CRONOS 5.3.0 (`CRONOS_REF`):
-  the elimination with `ELIMGSBND` above relies on the Boost intervals of MC++ 5.2.1, which refuse a range outside the
-  domain of a function where those of 5.2.0 took the part of the range within it.
+* **Built against MC++ 5.2.1** (`MCPP_REF`, `pymcpp~=5.2.1`) and the `ffblock.hpp` of CRONOS 5.3.1 (`CRONOS_REF`;
+  the header is that of 5.3.0, the release that brought it), both on PyPI: the elimination with `ELIMGSBND` above
+  relies on the Boost intervals of MC++ 5.2.1, which refuse a range outside the domain of a function where those of
+  5.2.0 took the part of the range within it.
 * Removed: the version-4 drivers that used CRONOS 4 or MC++ 4 (`test/DOSEQSLV`, `test/CAMbD`), the exports of the
   version-4 notebooks, the ASL headers of the former `.nl` reader.
 

@@ -21,10 +21,10 @@ env:
   # The MC++ sources the module is compiled against: those of the pymcpp release pinned in pyproject.toml (objects
   # cross between the two modules) -- that release's tag.  The CRONOS sources: ffblock.hpp only, at build time, from the
   # CRONOS release that carries it.  tools/ci/check_version.py checks both against pyproject.toml and the trees.
-  # CRONOS_REF is the release that carries ffblock.hpp, 5.3.0: the CRONOS tree of local builds is at that release
-  # too, which the check compares it with.
+  # CRONOS_REF is the latest CRONOS release, 5.3.1 (ffblock.hpp as in 5.3.0, the release that brought it): the CRONOS
+  # tree of local builds is at that release too, which the check compares it with.
   MCPP_REF: v5.2.1
-  CRONOS_REF: v5.3.0
+  CRONOS_REF: v5.3.1
 
 jobs:
   build_wheels:

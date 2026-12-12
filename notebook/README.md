@@ -38,10 +38,10 @@ The applications combine several classes:
 The solvers are selected at run time among those that the build of `canon` holds (`canon.build_info()`), by
 default the first ones available.
 
-`Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` need `cronos`, with the interface
-of CRONOS 5.2.0 (`FFModel`, `ODESLV`, `FFODESLV`) and its adjoint sensitivities as corrected on 1 December 2026;
-the last section of `Batch_optimization` needs `OCFESLV`, `FFOCFERES` and `set_model` in Python too, with the
-derivatives of the `FFOCFERES` outputs as corrected on 1 December 2026.
+`Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` need `cronos` 5.3.0 or later
+(`pip install cronos-mcpp`): the interface of `FFModel`, `ODESLV` and `FFODESLV`, the adjoint sensitivities, and, for
+the last section of `Batch_optimization`, `OCFESLV`, `FFOCFERES` and `set_model` in Python with the derivatives of
+the `FFOCFERES` outputs, all as corrected on 1 December 2026.
 
 `NeuralNet_optimization`, `Peaks_ANN_analysis` and `Roots_identification` need a MIP solver in `canon` (HiGHS,
 Gurobi or CPLEX). The first two need pymcpp 5.2.0 or later; `NeuralNet_optimization` reads a network file
