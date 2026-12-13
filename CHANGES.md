@@ -367,6 +367,11 @@ gaps.
   `Option keyword expected`).  The paths are now passed as `key="value"` on every system (`extcall::keyvalue`).
   `check_READER.py` writes its stand-in for the AMPL executable as a batch file on Windows, and
   `tools/ci/run_checks.py --expect-wheel` does not expect SLSQP in a Windows wheel.
+* **Route `API` of the reader of GAMS files on Windows**: the GAMS libraries do not load the control file that GAMS
+  wrote (`Failed to load control file`), for a reason not yet known; the route `NL`, the default in the wheels, reads
+  the same files.  The message now tells whether GAMS left the control file in its scratch directory and what else
+  is there, and names the other route; `check_READER.py` reports the route `API` as not tested on Windows in that
+  case, instead of failed (see Known gaps).
 * **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
   with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and
@@ -497,4 +502,5 @@ gaps.
 * `test/AMPLIO/check_amplio.sh`, which compares the reader with the AMPL solver library, is run by hand (it needs ASL).
 * The route `NL` of the reader of GAMS files depends on what the solver CONVERT of GAMS writes: it is tested with GAMS
   54.7 and 55.1 (package gamspy_base) under Linux, not with a GAMS that reads the options of CONVERT from
-  `convertd.opt`.  The route `API` does not translate `centropy` and `edist`.
+  `convertd.opt`.  The route `API` does not translate `centropy` and `edist`, and does not work on MS-Windows, where
+  the GAMS libraries do not load the control file of the model (GAMS 55.1 of gamspy_base, in the wheel checks).

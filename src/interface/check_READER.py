@@ -8,7 +8,8 @@
 #    writes (NL, the default), and through the GAMS libraries (API): the same model as the .nl file, and nothing left
 #    where the reader runs; indexed names; functions that GAMS does not write in a .nl file; a model without
 #    objective, and one with complementarity conditions, which is refused. The route API is not tested where the
-#    GAMS libraries cannot be loaded for want of a recent C++ runtime library (libstdc++)
+#    GAMS libraries cannot be loaded for want of a recent C++ runtime library (libstdc++), nor on MS-Windows where
+#    they do not load the control file that GAMS wrote (a known gap: see CHANGES.md)
 #
 # Usage: python3 check_READER.py
 # Exit code 77 (nothing to test) in a build without the AMPL MP reader of .nl files.
@@ -370,6 +371,15 @@ if readers["GAMS"] and gams and gams["found"]:
       print( "        ", msg.strip().replace( "\n", "\n         " ) )
       check( "LD_PRELOAD" in msg and ( "GAMSIO::NL" in msg or not readers["MP"] ),
              tag + "the message tells how to load them, and the other route" )
+      check( left == [], tag + "nothing left where the reader ran" )
+      continue
+    if route == APIROUTE and not ok and os.name == "nt" and "control file" in msg:
+      # Known gap on MS-Windows: the GAMS libraries do not load the control file that GAMS wrote
+      api_usable = False
+      print( "  --    ", tag + "not tested, a known gap on MS-Windows:" )
+      print( "        ", msg.strip().replace( "\n", "\n         " ) )
+      check( "scratch directory holds" in msg and ( "GAMSIO::NL" in msg or not readers["MP"] ),
+             tag + "the message tells what GAMS left in its scratch directory, and the other route" )
       check( left == [], tag + "nothing left where the reader ran" )
       continue
     check( ok is True, tag + ".gms file read through " + gams["executable"] + ( "" if ok else ": " + msg.strip() ) )

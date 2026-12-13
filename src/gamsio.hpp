@@ -32,6 +32,7 @@
 #include <iomanip>
 #include <list>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -407,10 +408,26 @@ GAMSIO::read
       return false;
     }
  
-    // load control file
+    // load control file; if the GAMS library refuses it, the message tells whether GAMS left it in
+    // the scratch directory, and what else is there
     std::string const cntr = ( tmp / "gamscntr.dat" ).string();
     if( gevInitEnvironmentLegacy( _gev, cntr.c_str() ) ){
-      std::cerr << "ERROR: Failed to load control file " << cntr << std::endl;
+      std::error_code ec;
+      std::uintmax_t const size = fs::file_size( tmp / "gamscntr.dat", ec );
+      std::cerr << "ERROR: Failed to load control file " << cntr;
+      if( ec ) std::cerr << ", which GAMS did not leave in its scratch directory";
+      else     std::cerr << " (" << size << " bytes)";
+      std::cerr << ". The scratch directory holds:";
+      std::set<std::string> names;
+      for( fs::directory_iterator it( tmp, ec ), end; !ec && it != end; it.increment( ec ) )
+        names.insert( it->path().filename().string() );
+      for( auto const& name : names ) std::cerr << " " << name;
+      if( names.empty() ) std::cerr << " nothing";
+      std::cerr << std::endl;
+#if defined (CANON__WITH_MP)
+      std::cerr << "mc::GAMSIO::options.ROUTE = mc::GAMSIO::NL reads the model through an AMPL .nl file, without "
+                   "the GAMS libraries." << std::endl;
+#endif
       return false;
     }
 
