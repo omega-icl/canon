@@ -90,7 +90,6 @@ producing the following display:
 #include <limits>
 #include "snoptProblem.hpp"
 
-#include "mctime.hpp"
 #include "ffdep.hpp"
 #include "ffexpr.hpp"
 
@@ -1056,7 +1055,7 @@ WORKER_SNOPT::callback
 #endif
   if( *Status > 1 ) return; // <- Could be set as on option?
 
-  if( userclock() > tMAX ){
+  if( wallclock() > tMAX ){
     *Status = -2;
     return;
   }
@@ -2262,7 +2261,7 @@ NLPSLV_SNOPT::_set_worker
   th->Gmeth = options.GRADMETH;
   th->Xlow  = _Xlow;
   th->Xupp  = _Xupp;
-  th->tMAX  = userclock() + options.TIMELIMIT;
+  th->tMAX  = wallclock() + options.TIMELIMIT;
 }
 
 inline
@@ -2451,7 +2450,7 @@ NLPSLV_SNOPT::_mssolve
 #endif
   int stat;
   WORKER_SNOPT::Registration const reg( _worker[th] );
-  for( size_t k=th; k<NSAM && userclock()<_worker[th]->tMAX; k+=NOTHREADS ){
+  for( size_t k=th; k<NSAM && wallclock()<_worker[th]->tMAX; k+=NOTHREADS ){
 #ifdef CANON__NLPSLV_SNOPT_DEBUG
     std::cout << "**** k = " << k << std::endl;
 #endif

@@ -109,7 +109,6 @@ IPOPT calls MUMPS under a mutex since version 3.14, so that solves on several th
 #include "coin-or/IpTNLP.hpp"
 #include "coin-or/IpIpoptApplication.hpp"
 
-#include "mctime.hpp"
 #include "ffdep.hpp"
 #include "base_nlp.hpp"
 #include "reader.hpp"
@@ -2626,7 +2625,7 @@ NLPSLV_IPOPT::_set_worker
   th->Xupp  = _Xupp;
   th->Flow  = _Flow;
   th->Fupp  = _Fupp;
-  th->tMAX  = userclock() + options.TIMELIMIT;
+  th->tMAX  = wallclock() + options.TIMELIMIT;
 }
 
 inline
@@ -2804,7 +2803,7 @@ NLPSLV_IPOPT::_mssolve
     return;
   }
   
-  for( unsigned k=th; k<NSAM && userclock()<_worker[th]->tMAX; k+=NOTHREADS ){
+  for( unsigned k=th; k<NSAM && wallclock()<_worker[th]->tMAX; k+=NOTHREADS ){
 #ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "**** k = " << k << std::endl;
 #endif

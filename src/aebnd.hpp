@@ -20,7 +20,7 @@
 #else
   #include "mclapack.hpp"
 #endif
-#include "mctime.hpp"
+#include "base_opt.hpp"   // mc::wallclock
 #include "tmodel.hpp"
 #include "ffunc.hpp"
 
@@ -440,7 +440,7 @@ private:
     //! @brief Constructor
     void reset()
       { cputime = 0.; precond = 0.; evalrhs = 0.; evaljac = 0.; maxIter = 0; }
-    //! @brief CPU time
+    //! @brief Time [s] (wall clock)
     double cputime;
     //! @brief preconditioning time
     double precond;
@@ -504,7 +504,7 @@ AEBND<T,PMT,PVT>::_init_stats
 {
   // Initialize statistics
   stats.reset();
-  stats.cputime = -cpuclock();
+  stats.cputime = -wallclock();
 }
 
 template <typename T, typename PMT, typename PVT>
@@ -513,8 +513,8 @@ void
 AEBND<T,PMT,PVT>::_final_stats
 ( Stats& stats )
 {
-  // Get final CPU time
-  stats.cputime += cpuclock();
+  // Get final time
+  stats.cputime += wallclock();
 }
 
 template <typename T, typename PMT, typename PVT>
@@ -526,7 +526,7 @@ AEBND<T,PMT,PVT>::_output_stats
   // Statistics
   os << " No MAX ITERATIONS  " << stats.maxIter
      << std::endl
-     << " CPU TIME (SEC)     " << std::fixed << std::left
+     << " TIME (SEC)         " << std::fixed << std::left
                                << std::setprecision(5) << stats.cputime
      << std::endl
      << " PRECOND: " << std::setprecision(1) << stats.precond/stats.cputime*1e2
@@ -901,7 +901,7 @@ void
 AEBND<T,PMT,PVT>::_reference
 ( unsigned const ib, T* var, T* ref, T* jacvar, bool zeroref )
 {
-  _stats_ae.precond -= cpuclock();
+  _stats_ae.precond -= wallclock();
   unsigned ivar = _pblk[ib];
   for( ; ivar<_pblk[ib]+_nblk[ib]; ivar++ )
     ref[ivar] = zeroref? 0.: Op<T>::mid( var[ivar] );
@@ -910,7 +910,7 @@ AEBND<T,PMT,PVT>::_reference
   for( ; ivar<_ndep; ivar++ )
     ref[ivar] = var[ivar];
   if( var != jacvar ) throw Exceptions( Exceptions::INTERN );
-  _stats_ae.precond += cpuclock();
+  _stats_ae.precond += wallclock();
 }
 
 template <typename T, typename PMT, typename PVT>
@@ -919,7 +919,7 @@ void
 AEBND<T,PMT,PVT>::_reference
 ( unsigned const ib, PVT* var, PVT* ref, PVT* jacvar, bool zeroref )
 {
-  _stats_ae.precond -= cpuclock();
+  _stats_ae.precond -= wallclock();
   unsigned ivar = _pblk[ib];
   for( ; ivar<_pblk[ib]+_nblk[ib]; ivar++ )
     ref[ivar] = zeroref? 0.: var[ivar].C().P();
@@ -928,7 +928,7 @@ AEBND<T,PMT,PVT>::_reference
   for( ; ivar<_ndep; ivar++ )
     ref[ivar] = var[ivar];
   if( var != jacvar ) throw Exceptions( Exceptions::INTERN );
-  _stats_ae.precond += cpuclock();
+  _stats_ae.precond += wallclock();
 }
 
 template <typename T, typename PMT, typename PVT>
@@ -937,7 +937,7 @@ void
 AEBND<T,PMT,PVT>::_reference
 ( unsigned const ib, PVT* var, PVT* ref, T* jacvar, bool zeroref )
 {
-  _stats_ae.precond -= cpuclock();
+  _stats_ae.precond -= wallclock();
   unsigned ivar = _pblk[ib];
   for( ; ivar<_pblk[ib]+_nblk[ib]; ivar++ ){
     ref[ivar] = zeroref? 0.: var[ivar].C().P();
@@ -951,7 +951,7 @@ AEBND<T,PMT,PVT>::_reference
     ref[ivar] = var[ivar];
     jacvar[ivar] = var[ivar].B();
   }
-  _stats_ae.precond += cpuclock();
+  _stats_ae.precond += wallclock();
 }
 
 template <typename T, typename PMT, typename PVT> 
@@ -979,10 +979,10 @@ AEBND<T,PMT,PVT>::_precondlin
       _dag->dot_script( _ldblk[ib], _sys.data()+_pblk[ib], o_f );
       o_f.close();
 #endif
-      _stats_ae.evaljac -= cpuclock();
+      _stats_ae.evaljac -= wallclock();
       _dag->eval( _sgjac[ib], wkjacf, neJAC, pJAC, vJAC, _nvar-_pblk[ib],
                   _var.data()+_pblk[ib], jacvar+_pblk[ib] );
-      _stats_ae.evaljac += cpuclock();
+      _stats_ae.evaljac += wallclock();
 #ifdef CRONOS__AEBND_DEBUG
       std::cout << "Non-Preconditioned LHS Block #" << ib+1 << ":\n";
       for( unsigned ie=0; ie<neJAC; ie++ )
@@ -992,7 +992,7 @@ AEBND<T,PMT,PVT>::_precondlin
 #endif
 
       // Compute diagonal preconditioning block in _Y
-      _stats_ae.precond -= cpuclock();
+      _stats_ae.precond -= wallclock();
 #ifdef MC__USE_ARMADILLO
       arma::mat mA, Y, Q, R;
       switch( options.PRECOND ){
@@ -1146,7 +1146,7 @@ AEBND<T,PMT,PVT>::_precondlin
         std::cout << std::scientific << std::setprecision(5)
                   << "Full preconditioning matrix:\n" << _Y << std::endl;
 #endif
-      //_stats_ae.precond += cpuclock();
+      //_stats_ae.precond += wallclock();
 
       // Set G = Y*dfdx
       for( unsigned i=0; i<_nblk[ib]; i++ ){
@@ -1180,12 +1180,12 @@ AEBND<T,PMT,PVT>::_precondlin
       }
       std::cout << std::endl;
 #endif
-      _stats_ae.precond += cpuclock();
+      _stats_ae.precond += wallclock();
     }
 
     if( f ){
       //setting b = -Y*f(x)
-      _stats_ae.evalrhs -= cpuclock();
+      _stats_ae.evalrhs -= wallclock();
       _dag->eval( _sgsys[ib], wkf, _nblk[ib], _sys.data()+_pblk[ib], f+_pblk[ib],
                   _nvar-_pblk[ib], _var.data()+_pblk[ib], ref+_pblk[ib] );
       // Update function value for previous block (if any)
@@ -1199,7 +1199,7 @@ AEBND<T,PMT,PVT>::_precondlin
         if( !jbmin ) break; // no need to recompute ealier blocks since identical
         //std::cout << "NO BREAK!" << std::endl; int dum; std::cin >> dum;
       }
-      _stats_ae.evalrhs += cpuclock();
+      _stats_ae.evalrhs += wallclock();
 #ifdef CRONOS__AEBND_DEBUG
       //_dag->output( _sgsys[ib] );
       //std::cout << "Intermediates in Block #" << ib+1 << ":\n";
@@ -1213,13 +1213,13 @@ AEBND<T,PMT,PVT>::_precondlin
       std::cout << std::endl;
       { int dum; std::cin >> dum; }
 #endif
-      _stats_ae.precond -= cpuclock();
+      _stats_ae.precond -= wallclock();
       for (unsigned i=0; i<_nblk[ib]; i++ ){
         b[i] = 0.;
         for( unsigned j=0; j<_ldblk[ib]; j++)
           b[i] -= _Y(_pblk[ib]+i,_pblk[ib]+j) * f[_pblk[ib]+j];
       }
-      _stats_ae.precond += cpuclock();
+      _stats_ae.precond += wallclock();
 #ifdef CRONOS__AEBND_DEBUG
       std::cout << "Preconditioned RHS Block #" << ib+1 << ":\n";
       for (unsigned i=0; i<_nblk[ib]; i++ ) std::cout << b[i] << std::endl;

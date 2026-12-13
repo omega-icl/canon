@@ -41,7 +41,6 @@
 
 #include "nlpslv.hpp"
 #include "interval.hpp"
-#include "mctime.hpp"
 
 typedef mc::Interval I;
 typedef mc::NLPSLV NLP;
@@ -595,9 +594,9 @@ static void test_comparison( std::string const& name, bool const camel, std::vec
       // SNOPT's own default
       if( slv == NLP::SNOPT && g.gm == OPT::FD ) P.options.OPTIMTOL = 1e-6;
       P.setup();
-      double const t0 = mc::userclock();
+      double const t0 = mc::wallclock();
       P.solve( x0 );
-      double const cpu = mc::userclock() - t0;
+      double const cpu = mc::wallclock() - t0;
       auto const& sol = P.solution();
       bool const ok = P.get_status() == NLP::SUCCESSFUL
         && ( camel? near( sol.f[0], -1.0316284535, 1e-5 ) && camelback_optimum( sol.x )

@@ -95,7 +95,6 @@ The multipliers follow the convention of mc::NLPSLV_SNOPT: \f$\nabla f = u_x + \
 #include <cmath>
 #include <limits>
 
-#include "mctime.hpp"
 #include "ffdep.hpp"
 #include "ffexpr.hpp"
 
@@ -1194,7 +1193,7 @@ WORKER_SLSQP::solve
     }
 
     // Time limit
-    if( userclock() > tMAX ){
+    if( wallclock() > tMAX ){
       mode = NLPSLV_SLSQP::TIMELIMIT;
       break;
     }
@@ -2009,7 +2008,7 @@ NLPSLV_SLSQP::_set_worker
   th->Gmeth = options.GRADMETH;
   th->Xlow  = _Xlow;
   th->Xupp  = _Xupp;
-  th->tMAX  = userclock() + options.TIMELIMIT;
+  th->tMAX  = wallclock() + options.TIMELIMIT;
 }
 
 inline
@@ -2163,7 +2162,7 @@ NLPSLV_SLSQP::_mssolve
 
   // Run multistart
   int stat;
-  for( size_t k=th; k<NSAM && userclock()<_worker[th]->tMAX; k+=NOTHREADS ){
+  for( size_t k=th; k<NSAM && wallclock()<_worker[th]->tMAX; k+=NOTHREADS ){
 
     // Sample variable domain
     for( size_t i=0; i<_nX; i++ ){

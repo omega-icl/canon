@@ -320,12 +320,18 @@ gaps.
   Gurobi on Google Colab, and the packages that bring Gurobi, CPLEX, GAMS and AMPL.  The binders are compiled two
   at a time on Linux and macOS (the largest take about 4 GB each); the Windows wheels have Boost.Random, for the
   Sobol' sequences of the multistart, and the macOS and Windows wheels bundle Boost.Container, on which
-  Boost.Program_options depends in the recent Boost releases of Homebrew and vcpkg.
+  Boost.Program_options depends in the recent Boost releases of Homebrew and vcpkg.  On Linux, the libraries built
+  for the wheels are registered with the dynamic loader (`ldconfig`), so that the module finds `libcoinmumps` through
+  Ipopt when it is imported for its stub.
 * **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
   with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and
   ClangCL, `_CRT_SECURE_NO_WARNINGS` (`std::getenv` is standard) and no warnings for the GAMS API sources (as `-w`
-  elsewhere).  A `switch` on a boolean in `base_nlp.hpp` becomes an `if`.
+  elsewhere).  A `switch` on a boolean in `base_nlp.hpp` becomes an `if`.  The time limits of the NLP solvers and the
+  timings of `AEBND` read `mc::wallclock()` (`base_opt.hpp`, `std::chrono::steady_clock`) instead of the clocks of
+  MC++'s `mctime.hpp`, which reads the POSIX clocks (`sys/resource.h` was not found); the timings of `AEBND` are now
+  wall-clock times, displayed as `TIME (SEC)`.  `MINLGO` converts the extension of its GAMS export file with
+  `.string()`: a `std::filesystem::path` holds wide characters on Windows.
 * **Clang builds** (macOS wheels; also ClangCL on Windows): in the options of `MINLGO` and `MINLCP`, the member
   `MINLPPRE` named its type `MINLPBND<T>::Options` after the member `MINLPBND`, which hides the class template inside
   the class: GCC took the template, Clang refuses it (the name changes meaning within the class); the type is now

@@ -93,7 +93,6 @@ mc::NLPSLV_TORCH::Exceptions::CONSTRAINED if such constraints are present.
 
 #include "torch_optim.hpp"
 
-#include "mctime.hpp"
 #include "ffdep.hpp"
 #include "base_nlp.hpp"
 #include "reader.hpp"
@@ -793,7 +792,7 @@ WORKER_TORCH::_solve_stepwise
   Fobj = std::numeric_limits<double>::quiet_NaN();
 
   for( int iter=0; iter<maxiter; ++iter ){
-    if( userclock()>tMAX ){ stat=3; break; }
+    if( wallclock()>tMAX ){ stat=3; break; }
 
     double const* xp = x.data();
     if( !_eval_objective(nX,ObjRow,xp) ){ stat=2; return; }
@@ -877,7 +876,7 @@ WORKER_TORCH::_solve_lbfgs
   };
 
   for( int iter=0; iter<maxiter; ++iter ){
-    if( userclock()>tMAX ){ stat=3; break; }
+    if( wallclock()>tMAX ){ stat=3; break; }
 
     // 1. LBFGS direction update + line search
     optim.step(x, closure);
@@ -1153,7 +1152,7 @@ NLPSLV_TORCH::_set_worker( WORKER_TORCH* th )
   th->Xupp  = _Xupp;
   th->op_f.clear();
   th->op_df.clear();
-  th->tMAX  = userclock() + options.TIMELIMIT;
+  th->tMAX  = wallclock() + options.TIMELIMIT;
 }
 
 inline void
@@ -1337,7 +1336,7 @@ NLPSLV_TORCH::_mssolve
   gen.engine().seed(th);
 
   int stat;
-  for( size_t k=th; k<NSAM && userclock()<_worker[th]->tMAX; k+=NOTH ){
+  for( size_t k=th; k<NSAM && wallclock()<_worker[th]->tMAX; k+=NOTH ){
     for( size_t i=0; i<_nX; ++i ){
       vSAM[i] = gen();
       if( !logscal || !logscal[i] || _worker[th]->Xlow[i]<=0. )

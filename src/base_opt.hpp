@@ -8,9 +8,19 @@
 
 #include <vector>
 #include <cmath>
+#include <chrono>
 
 namespace mc
 {
+//! @brief Wall-clock time in seconds, from a monotonic clock: the time limits of the solvers and the timings of
+//! their statistics are differences of two readings.  std::chrono's, and not MC++'s mctime.hpp, which reads the POSIX
+//! clocks (sys/resource.h, sys/time.h) that Windows has not
+inline double
+wallclock()
+{
+  return std::chrono::duration<double>( std::chrono::steady_clock::now().time_since_epoch() ).count();
+}
+
 //! @brief C++ base class for definition of optimization problems
 ////////////////////////////////////////////////////////////////////////
 //! mc::BASE_OPT is a C++ base class for definition of the objective 

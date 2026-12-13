@@ -1387,7 +1387,7 @@ MINLGO<T>::GAMSexport
   //if( !_isbnd ) return _finalize( STATUS::UNBOUNDED, os );
 
   // Check GAMS export filename
-  std::string extfile = std::filesystem::path(options.GAMSEXPORT).extension();
+  std::string extfile = std::filesystem::path(options.GAMSEXPORT).extension().string();
   if( extfile != ".gms" ) return false;
 
   // Export relaxed preprocessed model
@@ -1939,7 +1939,7 @@ MINLGO<T>::_export_relax
 ( T const* Xbnd, double const* Pval, double const* Zinc, double const* pinc, std::ostream& os )
 {
   // Check GAMS export filename
-  std::string extfile = std::filesystem::path(options.GAMSEXPORT).extension();
+  std::string extfile = std::filesystem::path(options.GAMSEXPORT).extension().string();
   if( extfile != ".gms" ) return false;
 
   // Call master MIP problem - do NOT reset bounds, otherwise reinitializing lifted variable bounds

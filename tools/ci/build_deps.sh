@@ -101,5 +101,11 @@ step mp-build cmake --build mp --config Release --target mp -j"$JOBS"
 step mp-install cmake --install mp --config Release
 # The installed headers include ../../thirdparty/gharveymn/small_vector (header-only, MIT), which the install leaves out
 mkdir -p "$PREFIX/thirdparty" && cp -R "mp-${AMPLMP_COMMIT}/thirdparty/gharveymn" "$PREFIX/thirdparty/"
+# Linux: the libraries installed in PREFIX are found by the dynamic loader -- Ipopt's libcoinmumps through libipopt,
+# which the run path of the module does not reach (a run path applies to the module's own dependencies only) -- when
+# the module is imported to generate its stub during the build, and by auditwheel when it repairs the wheel
+if [ "$OS" = linux ]; then
+  printf '%s\n' "$PREFIX/lib" "$PREFIX/lib64" > /etc/ld.so.conf.d/canon-build-deps.conf && ldconfig
+fi
 echo "build_deps.sh ($OS): SuiteSparse ${SUITESPARSE_VERSION} (BTF), HiGHS ${HIGHS_VERSION}, Ipopt ${IPOPT_VERSION}" \
      "(MUMPS of ThirdParty-Mumps ${MUMPS_TP_VERSION}), AMPL MP ${AMPLMP_COMMIT:0:7} -> ${PREFIX}"
