@@ -30,7 +30,9 @@ pip install canon-mcpp            # imports as canon; installs pymcpp of the sam
 ```
 
 The wheels (Linux x86_64, macOS arm64, Windows x86_64; CPython 3.10 and later) carry HiGHS, Ipopt with MUMPS, SLSQP
-(not yet on Windows) and the AMPL MP library: nothing else is needed to solve a model built in code.  They are built
+(not yet on Windows) and the AMPL MP library: nothing else is needed to solve a model built in code.  The Ipopt of
+the Windows wheels is that of the release binaries of the Ipopt project, with Intel MKL and the run-time libraries of
+the Intel compilers (proprietary, redistributed under Intel's terms: `THIRD_PARTY_NOTICES.txt`).  The wheels are built
 with every other component that does not need to be linked, and use it when it is found at run time:
 
 | component | how to add it | licence | found from (first match) |

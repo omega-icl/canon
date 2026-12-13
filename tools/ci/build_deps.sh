@@ -45,7 +45,10 @@ case "$OS" in
     mkdir -p C:/openblas/bin; [ -f C:/openblas/bin/libopenblas.dll ] || cp "$dll" C:/openblas/bin/libopenblas.dll
     curl -sSfL -o "$PREFIX.arma.tar.xz" "https://sourceforge.net/projects/arma/files/armadillo-${ARMADILLO_WIN_VERSION}.tar.xz/download"
     mkdir -p C:/armadillo && "$WTAR" -xf "$PREFIX.arma.tar.xz" -C C:/armadillo --strip-components=1
-    # Ipopt: the release binaries (MSVC, with MUMPS and its Fortran runtime), which ClangCL links
+    # Ipopt: the release binaries (MSVC, with MUMPS and its Fortran runtime), which ClangCL links.  They are built with
+    # the Intel compilers and hold Intel MKL and METIS: THIRD_PARTY_NOTICES.txt names what those of IPOPT_VERSION hold
+    # (the README.txt of the archive: MUMPS 5.9.1, METIS 5.2.1, Intel MKL 2024.1 with 3.14.20) -- to be reviewed, with
+    # the --no-mangle list of wheels.yml, whenever IPOPT_VERSION changes
     curl -sSfL -o "$PREFIX.ipopt.zip" "https://github.com/coin-or/Ipopt/releases/download/releases%2F${IPOPT_VERSION}/Ipopt-${IPOPT_VERSION}-win64-msvs2022-md.zip"
     mkdir -p "$PREFIX" && "$WTAR" -xf "$PREFIX.ipopt.zip" -C "$PREFIX" --strip-components=1 ;;
   none)  ;;

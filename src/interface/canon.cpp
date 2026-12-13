@@ -235,7 +235,9 @@ The DAG types (``FFGraph``, ``FFVar``, ``FFOp``) come from ``pymcpp``, which thi
     std::string note = commercial
       ? "CANON is distributed under the Eclipse Public License 2.0; this binary also links commercial or licensed "
         "solver libraries (SNOPT or HSL), which are subject to their own licences"
-      : "links no GPL and no commercial component: this binary is distributed under the Eclipse Public License 2.0";
+      : "links no GPL component and no solver that needs a licence: this binary is distributed under the Eclipse "
+        "Public License 2.0, and the third-party libraries that a wheel bundles under their own licences "
+        "(THIRD_PARTY_NOTICES.txt)";
     if( kGUROBI || kCPLEX )
       note += std::string( "; " ) + ( kGUROBI && kCPLEX? "Gurobi and CPLEX": kGUROBI? "Gurobi": "CPLEX" )
             + ", if used, " + ( kGUROBI && kCPLEX? "are": "is" )

@@ -1,6 +1,8 @@
 # Wheels of canon-mcpp (2026-12-02), after cronos-mcpp's.
 #
-# One build, under EPL-2.0: no GPL and no commercial component.  The wheels bundle HiGHS, Ipopt with MUMPS, SuiteSparse
+# One build, under EPL-2.0: no GPL component and no solver that needs a licence (the Windows wheels bundle the release
+# binaries of the Ipopt project, which hold Intel MKL and load the Intel compiler run-time libraries: proprietary,
+# redistributed under Intel's terms -- THIRD_PARTY_NOTICES.txt).  The wheels bundle HiGHS, Ipopt with MUMPS, SuiteSparse
 # BTF and the AMPL MP library, and build SLSQP from extern/slsqp; Gurobi and CPLEX are compiled in but loaded at run time
 # (the user's installation, or the Python packages gurobipy and cplex); the readers of GAMS and AMPL files call gams and
 # ampl at run time (GAMS_EXE / AMPL_EXE, the Python packages gamspy_base / ampl_module_base, or the PATH).
@@ -83,8 +85,13 @@ jobs:
             HIGHS_HOME=C:/deps IPOPT_HOME=C:/deps AMPLMP_HOME=C:/deps SUITESPARSE_ROOT=C:/deps
             CMAKE_ARGS="-T ClangCL -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DARMADILLO_INCLUDE_DIR=C:/armadillo/include -DBLAS_LIBRARIES=C:/openblas/libopenblas.lib -DLAPACK_LIBRARIES=C:/openblas/libopenblas.lib -DCANON_WITH_SLSQP=OFF"
           CIBW_BEFORE_BUILD_WINDOWS: pip install delvewheel
+          # The DLLs of the Ipopt release binaries keep their names (--no-mangle): renaming them makes delvewheel rewrite
+          # the import tables of ipopt-3.dll, coinmumps-3.dll (Intel MKL inside) and libifcoremd.dll, and the Intel
+          # licences allow these files to be redistributed without modification only (THIRD_PARTY_NOTICES.txt)
           CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: >
-            delvewheel repair --add-path "C:/openblas/bin;C:/deps/bin;C:/deps/lib;C:/vcpkg/installed/x64-windows/bin" -w {dest_dir} {wheel}
+            delvewheel repair --add-path "C:/openblas/bin;C:/deps/bin;C:/deps/lib;C:/vcpkg/installed/x64-windows/bin"
+            --no-mangle "ipopt-3.dll;coinmumps-3.dll;libifcoremd.dll;libiomp5md.dll;libmmd.dll;svml_dispmd.dll"
+            -w {dest_dir} {wheel}
           # The check scripts, against the INSTALLED wheel (they import canon and pymcpp from site-packages), with the
           # test requirements of pyproject.toml ([tool.cibuildwheel]: cplex, gamspy_base)
           CIBW_TEST_COMMAND: python {project}/tools/ci/run_checks.py --expect-wheel {project}/src/interface
