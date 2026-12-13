@@ -202,6 +202,31 @@ def test_solver( solver ):
   check( refused( lambda: MIP.set_objective( Z, MIP.MAX, False ), True ), "variable not in the model, appvar False: solver error raised" )
   MIP.terminate()
 
+  # Product with a variable that has no upper bound, its range ending at 1e30: two of the four McCormick cuts
+  # hold coefficients of 1e30, with which no solver can work -- left out of the model, which is still a relaxation
+  G = Image( [ I(1.,2.), I(.5,1e30) ], lambda X: [ X[0]*X[1] ] )
+  MIP = MIPSLV()
+  configure( MIP, solver )
+  check( MIPSLV.Options().CUTCOEFMAX == 1e15 and MIPSLV.Options().CUTRHSMAX == 1e20,
+         "CUTCOEFMAX = 1e15 and CUTRHSMAX = 1e20 by default" )
+  MIP.set_cuts( G.IMG ); MIP.set_objective( G.PF[0], MIP.MIN ); MIP.solve()
+  check( MIP.dropped == 2 and not MIP.refused and MIP.status == MIPSLV.OPTIMAL and near( MIP.val_objective(), .5 ),
+         "x*y with x in [1,2], y in [0.5,1e30]: the two cuts with coefficients 1e30 left out (%d), minimum of the "
+         "relaxation %s (0.5), status %s"
+         % ( MIP.dropped, MIP.val_objective() if MIP.status == MIPSLV.OPTIMAL else "-", MIP.status.name ) )
+  # the limits are options: with infinite ones every finite cut is passed to the solver (the solve is not made --
+  # each solver deals with such rows in its own way); with a limit of 1.5 on the coefficients, the cut with a
+  # coefficient 2 is left out too, and the cut that gives the minimum stays
+  MIP.options.CUTCOEFMAX = MIP.options.CUTRHSMAX = float( "inf" )
+  MIP.set_cuts( G.IMG )
+  none = MIP.dropped
+  MIP.options.CUTCOEFMAX = 1.5; MIP.options.CUTRHSMAX = 1e20
+  MIP.set_cuts( G.IMG ); MIP.set_objective( G.PF[0], MIP.MIN ); MIP.solve()
+  check( none == 0 and MIP.dropped == 3 and MIP.status == MIPSLV.OPTIMAL and near( MIP.val_objective(), .5 ),
+         "options CUTCOEFMAX, CUTRHSMAX: no cut left out with infinite limits (%d), three with CUTCOEFMAX = 1.5 (%d)"
+         % ( none, MIP.dropped ) )
+  MIP.terminate()
+
   # Integer program, common and solver-specific options
   G = image_ip()
   MIP = MIPSLV()

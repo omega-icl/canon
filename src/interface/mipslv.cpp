@@ -219,6 +219,8 @@ pyMIPSLVOptions
    "Safe bounds: whether the bound and status are checked after a solve [Default: NOSAFE; SAFELP in MINLPBND; Other option: SAFEALL]" )
  .def_readwrite( "SAFEBKOFF",  &OPT::SAFEBKOFF,  "Back-off of a bound that cannot be proven with SAFEBND = SAFELP, relative to 1 + the magnitude of the bound [Default: 1e-6]" )
  .def_readwrite( "SAFEPOLISH", &OPT::SAFEPOLISH, "With safe bounds, whether an LP whose proven bound is further than 10*SAFEBKOFF from the solver's value is solved again with the tightest tolerances [Default: True]" )
+ .def_readwrite( "CUTCOEFMAX", &OPT::CUTCOEFMAX, "Magnitude from which a coefficient of a cut of a polyhedral image is too large for a solver: the cut is left out of the model (see dropped); float('inf') to keep every finite coefficient; HiGHS leaves out a row with a coefficient of 1e15 or more by itself [1e15]" )
+ .def_readwrite( "CUTRHSMAX",  &OPT::CUTRHSMAX,  "Magnitude from which the right-hand side of a cut of a polyhedral image is too large for a solver, which takes it as infinite: the cut is left out of the model (see dropped); float('inf') to keep every finite right-hand side [1e20]" )
 #ifdef CANON__USE_GUROBI
  .def_readwrite( "GUROBI",     &OPT::GUROBI,     "Options specific to GUROBI; the options common to all the solvers are taken from above" )
 #endif
@@ -333,7 +335,7 @@ pyMIPSLV
  .def_property_readonly(
    "dropped",
    []( MIPSLV const& self ){ return self.dropped(); },
-   "number of cuts of the polyhedral image last passed to set_cuts that were left out of the model, for a coefficient or a right-hand side that is not finite"
+   "number of cuts of the polyhedral image last passed to set_cuts that were left out of the model, for a coefficient or a right-hand side that is not finite, or too large for a solver (options.CUTCOEFMAX, options.CUTRHSMAX)"
  )
  .def(
    "reset",

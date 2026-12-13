@@ -41,7 +41,11 @@ gaps.
 * **Cuts that are not finite** (`MIPSLV::set_cuts`): a cut with a coefficient or right-hand side that is NaN or
   infinite -- the tangent of `x^0.6` or `x*log(x)` at `x = 0` in MC++ 5.2 -- is left out of the model, which stays a
   relaxation, and counted (`dropped()`); a variable whose range is NaN still refuses the image (`refused()`), with
-  status `OTHER`.
+  status `OTHER`.  So is a cut with a coefficient of magnitude 1e15 or more, or a right-hand side of 1e20 or more
+  (options `MIPSLV::Options::CUTCOEFMAX`, `CUTRHSMAX`; infinity to keep every finite value): the McCormick cuts of a
+  product with a variable that has no bound, whose range ends at 1e30.  The defaults are the limits of HiGHS, which
+  leaves such rows out by itself; GUROBI took them and reported the relaxation infeasible, so that `chenery`
+  (MINLPLib) had no bound at any node with FSBB and RSBB.
 * **Small coefficients among large ones** (`MIPSLV_HIGHS`, `MIPSLV_GUROBI`, `BASE_OPT::move_small_terms`, new): a
   solver discards a matrix coefficient under its threshold wherever it is -- at or under `small_matrix_value` (1e-9)
   in HiGHS, under 1e-13 in GUROBI -- so that a cut whose terms span many orders of magnitude -- the McCormick

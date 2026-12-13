@@ -39,7 +39,8 @@ can replace any of them as the MIP solver of another class. The options are in t
   MIPABSGAP, TIMELIMIT, THREADS, DISPLEVEL, SAFEBND, SAFEBKOFF, SAFEPOLISH, OUTPUTFILE) are fields of
   mc::MIPSLV::Options, and are copied to the selected solver before each call that builds or
   solves the model,
-  overriding the same fields of the solver-specific options;
+  overriding the same fields of the solver-specific options; CUTCOEFMAX and CUTRHSMAX, which tell
+  the cuts of a polyhedral image that are left out of the model, are options of mc::MIPSLV itself;
 - the solver-specific options are the complete option structures of the compiled-in solvers,
   mc::MIPSLV::Options::GUROBI, <tt>CPLEX</tt> and <tt>HIGHS</tt> (e.g. GUROBI.NONCONVEX, CPLEX.MIPFOCUS,
   HIGHS.PRESOLVE), passed to the selected solver as they are.
@@ -93,8 +94,15 @@ support), no model is left.
 
 A cut of the polyhedral image whose coefficients or right-hand side are not finite -- the tangent
 of a function at a point where its slope is not bounded, say -- is left out of the model: without
-it, the image is still a relaxation, and a weaker one. mc::MIPSLV::dropped returns the number of
-cuts left out of the last image.
+it, the image is still a relaxation, and a weaker one. So is a cut with a coefficient of magnitude
+mc::MIPSLV::Options::CUTCOEFMAX (1e15) or more, or a right-hand side of magnitude
+mc::MIPSLV::Options::CUTRHSMAX (1e20) or more -- the McCormick cuts of a product with a variable
+that has no bound, whose range ends at mc::BASE_OPT::INF (1e30), say: a solver takes a side of that
+size as infinite, and no linear solver can work with such coefficients beside ordinary ones. The
+defaults are the limits of HiGHS, which leaves such rows out by itself whatever these options;
+GUROBI took them, and reported relaxations that hold feasible points as infeasible. Both options
+are those of mc::MIPSLV itself, not passed to a solver; an infinite value leaves out the cuts that
+are not finite only. mc::MIPSLV::dropped returns the number of cuts left out of the last image.
 
 A polyhedral image with a variable range that is not a number (NaN) is refused, since a solver may
 accept such a model and report it infeasible: the arithmetic <a>T</a> failed on some operation,
@@ -532,6 +540,8 @@ public:
         SAFEBND    = NOSAFE;
         SAFEBKOFF  = 1e-6;
         SAFEPOLISH = true;
+        CUTCOEFMAX = 1e15;
+        CUTRHSMAX  = 1e20;
         OUTPUTFILE.clear();
 #ifdef CANON__USE_GUROBI
         GUROBI.reset();
@@ -572,6 +582,8 @@ public:
         SAFEBND    = (SAFE_TYPE)(int)options.SAFEBND;
         SAFEBKOFF  = options.SAFEBKOFF;
         SAFEPOLISH = options.SAFEPOLISH;
+        CUTCOEFMAX = options.CUTCOEFMAX;
+        CUTRHSMAX  = options.CUTRHSMAX;
         OUTPUTFILE = options.OUTPUTFILE;
 #ifdef CANON__USE_GUROBI
         GUROBI     = options.GUROBI;
@@ -611,6 +623,10 @@ public:
     double SAFEBKOFF;
     //! @brief With safe bounds, whether an LP whose proven bound is further than 10*SAFEBKOFF (relative to 1 + the magnitude of the bound) from the solver's value is solved again with the tightest tolerances, for better multipliers [Default: true]
     bool SAFEPOLISH;
+    //! @brief Magnitude from which a coefficient of a cut of a polyhedral image is too large for a solver: the cut is left out of the model, see mc::MIPSLV::dropped; infinity to keep every finite coefficient. HiGHS leaves out a row with a coefficient of 1e15 or more by itself [Default: 1e15]
+    double CUTCOEFMAX;
+    //! @brief Magnitude from which the right-hand side of a cut of a polyhedral image is too large for a solver, which takes it as infinite: the cut is left out of the model, see mc::MIPSLV::dropped; infinity to keep every finite right-hand side [Default: 1e20]
+    double CUTRHSMAX;
     //! @brief Name of a file where the model is written before each solve, e.g. with suffix .lp or .mps [Default: none]
     std::string OUTPUTFILE;
 
@@ -646,6 +662,8 @@ public:
             << std::setw(20) << "  SAFEBND"    << (int)SAFEBND                 << std::endl
             << std::setw(20) << "  SAFEBKOFF"  << SAFEBKOFF                    << std::endl
             << std::setw(20) << "  SAFEPOLISH" << SAFEPOLISH                   << std::endl
+            << std::setw(20) << "  CUTCOEFMAX" << CUTCOEFMAX                   << std::endl
+            << std::setw(20) << "  CUTRHSMAX"  << CUTRHSMAX                    << std::endl
             << std::setw(20) << "  OUTPUTFILE" << OUTPUTFILE                   << std::endl;
       }
 
@@ -762,7 +780,8 @@ public:
     { return _refused; }
 
   //! @brief Number of cuts of the polyhedral image last passed to set_cuts that were left out of
-  //!        the model, for a coefficient or a right-hand side that is not finite
+  //!        the model, for a coefficient or a right-hand side that is not finite, or too large
+  //!        (options CUTCOEFMAX, CUTRHSMAX)
   unsigned dropped
     ()
     const
@@ -1234,7 +1253,8 @@ private:
     ( PolImg<T> const* env, std::set<PolCut<T> const*> const& drop )
     const;
 
-  //! @brief Cuts of the polyhedral image with a coefficient or a right-hand side that is not finite
+  //! @brief Cuts of the polyhedral image with a coefficient or a right-hand side that is not finite,
+  //!        or of magnitude options.CUTCOEFMAX or options.CUTRHSMAX or more
   std::set<PolCut<T> const*> _nonfinite
     ( PolImg<T> const* env )
     const;
@@ -1462,13 +1482,16 @@ MIPSLV<T>::_nonfinite
 ( PolImg<T> const* env )
 const
 {
+  // not finite, or too large for a solver: the comparison is false for a NaN
+  double const coefmax = options.CUTCOEFMAX, rhsmax = options.CUTRHSMAX;
+  auto const coefok = [=]( double const c ){ return std::fabs( c ) < coefmax; };
   std::set<PolCut<T> const*> drop;
   for( auto const* pcut : env->Cuts() ){
-    bool finite = std::isfinite( pcut->rhs() );
+    bool finite = ( std::fabs( pcut->rhs() ) < rhsmax );
     // a nonlinear cut holds its variables without coefficients
     if( pcut->type() != PolCut<T>::NLIN )
-      for( unsigned k=0; finite && k<pcut->nvar(); k++ ) finite = std::isfinite( pcut->coef()[k] );
-    for( unsigned k=0; finite && k<pcut->nqvar(); k++ ) finite = std::isfinite( pcut->qcoef()[k] );
+      for( unsigned k=0; finite && k<pcut->nvar(); k++ ) finite = coefok( pcut->coef()[k] );
+    for( unsigned k=0; finite && k<pcut->nqvar(); k++ ) finite = coefok( pcut->qcoef()[k] );
     if( !finite ) drop.insert( pcut );
   }
   return drop;
@@ -1610,7 +1633,7 @@ MIPSLV<T>::set_cuts
     _set_options();
   }
   _solved = false;
-  // A cut with a coefficient or a right-hand side that is not finite is left out: the image
+  // A cut with a coefficient or a right-hand side that is not finite, or too large, is left out: the image
   // without it is still a relaxation. An image with a variable range that is not a number is
   // refused: no model, and no exception
   auto const drop = _nonfinite( env );
