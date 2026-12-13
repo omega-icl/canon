@@ -352,13 +352,15 @@ GAMSIO::read
     }
  
     // call GAMS with convert solver to get compiled model instance in the scratch directory;
-    // the executable, model and scratch paths are quoted (spaces in them)
+    // the executable, model and scratch paths are quoted (spaces in them). GAMS reads its command
+    // line itself: a path is quoted as the value of its key, SCRDIR="...", not as a whole argument
+    // ("SCRDIR=..."), which it refuses -- as cmd.exe passed it on MS-Windows
     std::string const call = extcall::quote( exe ) + " " + extcall::quote( filename )
       + " LP=CONVERT RMIP=CONVERT QCP=CONVERT RMIQCP=CONVERT NLP=CONVERT DNLP=CONVERT RMINLP=CONVERT CNS=CONVERT"
         " MIP=CONVERT MIQCP=CONVERT MINLP=CONVERT MCP=CONVERT MPEC=CONVERT RMPEC=CONVERT "
-      + extcall::quote( "SCRDIR=" + tmp.string() ) + " "
-      + extcall::quote( "output=" + ( tmp / "listing" ).string() ) + " "
-      + extcall::quote( "optdir=" + tmp.string() )
+      + extcall::keyvalue( "SCRDIR", tmp.string() ) + " "
+      + extcall::keyvalue( "output", ( tmp / "listing" ).string() ) + " "
+      + extcall::keyvalue( "optdir", tmp.string() )
       + " optfile=1 pf4=0 solprint=0 limcol=0 limrow=0 pc=2 lo=" + ( verb > 1? "3": "0" );
     if( verb > 1 ) std::cerr << call << std::endl;
     int const rc = extcall::run( call );

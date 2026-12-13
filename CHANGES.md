@@ -357,6 +357,12 @@ gaps.
   DLLs of the dependencies (HiGHS, Ipopt, SuiteSparse, OpenBLAS; `CANON_RUNTIME_DLL_DIRS` for more) are copied next
   to the module in the build directory, as in CRONOS: Python does not look for them in the `PATH`, and the module
   could not be imported for its stub.
+* **GAMS and the wheel checks on Windows**: GAMS reads its command line itself and takes a path with spaces as the
+  quoted value of its key (`SCRDIR="..."`), not as a quoted argument (`"SCRDIR=..."`), which is how the paths of the
+  scratch directory reached it through `cmd.exe`: every read of a `.gms` file failed on Windows (GAMS return code 6,
+  `Option keyword expected`).  The paths are now passed as `key="value"` on every system (`extcall::keyvalue`).
+  `check_READER.py` writes its stand-in for the AMPL executable as a batch file on Windows, and
+  `tools/ci/run_checks.py --expect-wheel` does not expect SLSQP in a Windows wheel.
 * **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
   with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and

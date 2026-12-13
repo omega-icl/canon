@@ -253,9 +253,15 @@ with tempfile.TemporaryDirectory() as tmp:
   # .mod file: the AMPL executable writes the .nl file that is read; here a stand-in, given with AMPL_EXE, which
   # writes the .nl file above
   if readers["AMPL"]:
-    exe = os.path.join( tmp, "ampl_standin" )
-    open( exe, "w" ).write( "#!/bin/sh\ncp '%s.nl' '%s.nl'\ncp '%s.col' '%s.col'\n" % ( stub, stub + "m", stub, stub + "m" ) )
-    os.chmod( exe, os.stat( exe ).st_mode | stat.S_IXUSR )
+    if os.name == "nt":
+      # MS-Windows: a batch file, which cmd.exe runs by its name
+      exe = os.path.join( tmp, "ampl_standin.cmd" )
+      open( exe, "w" ).write( '@echo off\ncopy /y "%s.nl" "%s.nl" > nul\ncopy /y "%s.col" "%s.col" > nul\n'
+                              % ( stub, stub + "m", stub, stub + "m" ) )
+    else:
+      exe = os.path.join( tmp, "ampl_standin" )
+      open( exe, "w" ).write( "#!/bin/sh\ncp '%s.nl' '%s.nl'\ncp '%s.col' '%s.col'\n" % ( stub, stub + "m", stub, stub + "m" ) )
+      os.chmod( exe, os.stat( exe ).st_mode | stat.S_IXUSR )
     open( stub + "m.mod", "w" ).write( "# model text, not read by the stand-in\n" )
     env = os.environ.get( "AMPL_EXE" )
     os.environ["AMPL_EXE"] = exe

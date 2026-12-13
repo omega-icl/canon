@@ -184,6 +184,22 @@ inline std::string quote
 #endif
 }
 
+//! @brief One argument <a>key</a>="<a>value</a>" for a program that reads its command line itself and takes a
+//!        value with spaces between double quotes, as GAMS does (SCRDIR="/my dir"): the double quotes reach the
+//!        program -- protected by single quotes for /bin/sh, as they are for cmd.exe, which passes the line on. Such
+//!        a program does not take the whole argument between double quotes ("key=value"), which is what quote
+//!        gives on MS-Windows. A value shall not hold a double quote
+inline std::string keyvalue
+( std::string const& key, std::string const& value )
+{
+  std::string const arg = key + "=\"" + value + "\"";
+#if defined(_WIN32)
+  return arg;
+#else
+  return quote( arg );
+#endif
+}
+
 //! @brief Exit code of a command not found by the command interpreter
 #if defined(_WIN32)
 inline constexpr int NOTFOUND = 9009;
