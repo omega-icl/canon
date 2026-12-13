@@ -322,7 +322,8 @@ gaps.
   Sobol' sequences of the multistart, and the macOS and Windows wheels bundle Boost.Container, on which
   Boost.Program_options depends in the recent Boost releases of Homebrew and vcpkg.  On Linux, the libraries built
   for the wheels are registered with the dynamic loader (`ldconfig`), so that the module finds `libcoinmumps` through
-  Ipopt when it is imported for its stub.
+  Ipopt when it is imported for its stub.  On Windows, the AMPL MP library is compiled with the DLL runtime (`/MD`)
+  of the module, not the static runtime (`/MT`) its build sets by default, which the link refused.
 * **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
   with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and

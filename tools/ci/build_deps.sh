@@ -93,10 +93,18 @@ if [ "$OS" != windows ]; then
     && step ipopt-build make -j"$JOBS" && step ipopt-install make install )
 fi
 
-# AMPL MP: the library libmp (static, position independent), nothing else
+# AMPL MP: the library libmp (static, position independent), nothing else.  On Windows, MP compiles with the static
+# C runtime (/MT, set in support/cmake/*_flag_overrides.cmake as the defaults of the Release flags), which the module,
+# built with the DLL runtime (/MD) as Python's extensions are, cannot link with: the Release flags are given here, which
+# take precedence over those defaults.  (Bash 3.2 of macOS: an empty array is expanded with the +"..." idiom.)
+MP_FLAGS=()
+if [ "$OS" = windows ]; then
+  MP_FLAGS=( "-DCMAKE_C_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG" )
+fi
 curl -sfL "https://github.com/ampl/mp/archive/${AMPLMP_COMMIT}.tar.gz" | tar xz
 step mp-configure cmake -S "mp-${AMPLMP_COMMIT}" -B mp $POLICY -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-      -DBUILD= -DBUILD_DOC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+      -DBUILD= -DBUILD_DOC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      ${MP_FLAGS[@]+"${MP_FLAGS[@]}"}
 step mp-build cmake --build mp --config Release --target mp -j"$JOBS"
 step mp-install cmake --install mp --config Release
 # The installed headers include ../../thirdparty/gharveymn/small_vector (header-only, MIT), which the install leaves out
