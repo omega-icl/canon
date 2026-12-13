@@ -66,7 +66,10 @@ themselves, called at run time: CANON looks for `gams` and `ampl` in the environ
 [GAMSPy](https://pypi.org/project/gamspy/)) and `ampl_module_base` (installed by
 [amplpy](https://pypi.org/project/amplpy/)'s `python -m amplpy.modules install base`) --, then in the `PATH`.  Their
 own licences apply: the GAMS demo licence limits the size of the models, which a free GAMSPy licence lifts;
-`canon.build_info()["gams"]` and `["ampl"]` tell which executable a read would call.
+`canon.build_info()["gams"]` and `["ampl"]` tell which executable a read would call.  A `.gms` file is read through
+an AMPL `.nl` file that GAMS writes, so that nothing of GAMS is loaded into Python;
+`canon.GAMSIO.options.ROUTE = canon.GAMSIO.API` reads it through the GAMS libraries instead, which translate a few
+more functions (`errorf`, `entropy`, `sigmoid`, `signpower`, `arctan2`).
 
 ## What it does
 

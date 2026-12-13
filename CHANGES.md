@@ -259,6 +259,30 @@ gaps.
   looks for when imported -- and then in the `PATH`; `canon.build_info()["gams"]` and `["ampl"]` tell which.  The GAMS
   libraries are loaded from the directory of the `gams` executable.  The GAMS C API files (MIT licence) are in
   `extern/gams-api`, taken when no GAMS installation is found: the reader of GAMS files is compiled without one.
+* **GAMS models read through a `.nl` file** (`gamsio.hpp`; `mc::GAMSIO::options.ROUTE`, in Python
+  `canon.GAMSIO.options.ROUTE`): the model that GAMS compiles is read by one of two routes.  `NL`, the default where
+  the AMPL MP library is compiled in, as in the wheels: the solver CONVERT of GAMS writes the model as an AMPL `.nl`
+  file, with the names of its variables and equations, which the reader of `.nl` files reads -- nothing of GAMS is
+  loaded into the program.  `API`, the default without AMPL MP and the only route until now: the model instance of
+  GAMS is read through the GAMS libraries.  Those of GAMS 54 and 55 need a libstdc++ with `GLIBCXX_3.4.26`, which the
+  system one of RHEL 8 and its derivatives does not have, nor the manylinux_2_28 container in which the Linux wheels
+  are tested, where the reader failed: the route `API` now says so, how to load the libstdc++ of GAMS first
+  (`LD_PRELOAD`), and names the other route.  The two routes give the same variables (names, bounds, types, initial
+  levels), objective and constraints -- an inequality being held as an expression that is at least zero with `NL`,
+  and the constraints possibly in another order -- on the models of `test/Reader` and for the functions that both
+  translate; `test/Reader/compare_gams_routes.py` compares them on `.gms` files.  CONVERT does not write `errorf`,
+  `entropy`, `sigmoid`, `sign` and `signpower` in a `.nl` file, and writes `log2` as a file that cannot be parsed:
+  the read fails with a message that says so, and the route `API` reads these.  It writes `arctan2` and `centropy` as
+  other expressions (GAMS 54.7 and 55.1): the route `NL` refuses a model that calls them.
+* A `.nl` file that declares special ordered sets (suffix `sosno`) is refused: the sets were left out without a
+  word, and the model read was another model.
+* Route `API` of the reader of GAMS files, four corrections.  The function `errorf` is read as the distribution
+  function of the standard normal variable, as GAMS defines it: it was read as the error function `erf`.  The value
+  of `poly` was left out of an equation that is not quadratic: `log10(x) + poly(x,1,2,3)` failed with `Operation
+  between variables linked to different DAGs`, and a polynomial of degree 3 or more on its own stopped the program.
+  A model without objective (`CNS`) is read without one: it was given the constant objective 0, to maximize.  A
+  model with complementarity conditions (`MCP`, `MPEC`) is refused, as by the route `NL`: it was read as its
+  equations alone.
 * The reader of GAMS files no longer leaves `gams.gms` and `dict.txt` where it runs: recent GAMS releases read the
   options of CONVERT from `convert.opt` (not `convertd.opt`), and the files go to the scratch directory.
 * A variable of a GAMS model keeps its name where an equation is that variable alone (`e2.. x3 =E= 0;`): it was
@@ -452,3 +476,6 @@ gaps.
 * `SPoly<>::options.BASIS` is static in MC++: environments of `SQuad`, `SElim` or `MINLPREF` working in different bases
   on several threads are not safe.
 * `test/AMPLIO/check_amplio.sh`, which compares the reader with the AMPL solver library, is run by hand (it needs ASL).
+* The route `NL` of the reader of GAMS files depends on what the solver CONVERT of GAMS writes: it is tested with GAMS
+  54.7 and 55.1 (package gamspy_base) under Linux, not with a GAMS that reads the options of CONVERT from
+  `convertd.opt`.  The route `API` does not translate `centropy` and `edist`.

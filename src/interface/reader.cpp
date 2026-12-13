@@ -3,7 +3,7 @@
 // This code is published under the EPL-2.0 with GPL-2.0-or-later as a Secondary License; see the LICENSE file.
 // SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
 
-// Python module canon: the model reader mc::ModelReader, on its own, and the options of the AMPL reader.
+// Python module canon: the model reader mc::ModelReader, on its own, and the options of the AMPL and GAMS readers.
 
 #include <iostream>
 #include <pybind11/pybind11.h>
@@ -47,10 +47,36 @@ pyAMPLIO
  )
 ;
 
+// Options of the GAMS reader, shared by all the classes that read a model:
+// canon.GAMSIO.options.ROUTE = canon.GAMSIO.API, before the call to read
+py::class_<mc::GAMSIO> pyGAMSIO( m, "GAMSIO",
+  "The reader of GAMS files: its options (GAMSIO.options), shared by all the objects that read a model." );
+
+py::enum_<mc::GAMSIO::ROUTE_TYPE>( pyGAMSIO, "ROUTE", "Route by which the model that GAMS compiles is read" )
+ .value( "NL",  mc::GAMSIO::ROUTE_TYPE::NL,  "GAMS writes the model as an AMPL .nl file, read with the AMPL MP library; nothing of GAMS is loaded into Python" )
+ .value( "API", mc::GAMSIO::ROUTE_TYPE::API, "GAMS writes its model instance, read through the GAMS libraries, loaded from the directory of the gams executable" )
+ .export_values()
+;
+
+py::class_<mc::GAMSIO::Options>( pyGAMSIO, "Options", "Options of the GAMS reader" )
+ .def_readwrite( "ROUTE", &mc::GAMSIO::Options::ROUTE, "Route by which the model that GAMS compiles is read: GAMSIO.NL, through an AMPL .nl file that GAMS writes (needs the reader of .nl files, canon.build_info()[\"readers\"][\"MP\"]; GAMS does not write every model as a .nl file: not one with errorf, sigmoid, entropy, signpower or arctan2), or GAMSIO.API, through the GAMS libraries (on Linux, they need a C++ runtime library as recent as their own) [NL with the reader of .nl files, API without]" )
+;
+
+pyGAMSIO
+ .def_property_readonly_static(
+   "options",
+   []( py::object const& ) -> mc::GAMSIO::Options& { return mc::GAMSIO::options; },
+   py::return_value_policy::reference,
+   "options of the GAMS reader, shared by all the objects that read a model"
+ )
+;
+
 // The reader on its own: the model read is held by the base class BASE
 py::class_<READER,BASE> pyREADER( m, "ModelReader", py::multiple_inheritance(), R"doc(
 Reader of an optimization model from a file, into a DAG of MC++: GAMS model (.gms), AMPL .nl file or AMPL model
-(.mod). ``canon.build_info()["readers"]`` tells which of these this build reads.
+(.mod). ``canon.build_info()["readers"]`` tells which of these this build reads. A GAMS model is compiled by the gams
+executable, then read through an AMPL .nl file that GAMS writes or through the GAMS libraries
+(``GAMSIO.options.ROUTE``).
 
 After ``read`` has returned True, the model is held as in every model class of canon (base class ``BASE``):
 

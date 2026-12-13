@@ -4,7 +4,11 @@
 #  - a file that cannot be read, a model replaced by a second read, a model copied into a solver
 #  - an AMPL .mod file, with a stand-in for the AMPL executable (AMPL_EXE)
 #  - a GAMS .gms file, where a gams executable is found (GAMS_EXE, the GAMS system compiled in, the Python package
-#    gamspy_base, or the PATH): the same model as the .nl file, and nothing left where the reader runs
+#    gamspy_base, or the PATH), by each route of canon.GAMSIO.options.ROUTE -- through an AMPL .nl file that GAMS
+#    writes (NL, the default), and through the GAMS libraries (API): the same model as the .nl file, and nothing left
+#    where the reader runs; indexed names; functions that GAMS does not write in a .nl file; a model without
+#    objective, and one with complementarity conditions, which is refused. The route API is not tested where the
+#    GAMS libraries cannot be loaded for want of a recent C++ runtime library (libstdc++)
 #
 # Usage: python3 check_READER.py
 # Exit code 77 (nothing to test) in a build without the AMPL MP reader of .nl files.
@@ -287,34 +291,154 @@ x5.lo = 1E-5; x5.up = 16; x6.lo = 1E-5; x6.up = 16;
 Model m / all /;
 Solve m using NLP minimizing objvar;
 """
+# A model with indexed variables and equations, an integer variable, a maximum, and initial levels
+GMS_INDEXED = """Set i /a,b-1/; Set j /p,q/;
+Variables x(i,j), z; Integer Variable n; Equations obj, c1(i);
+x.lo(i,j) = -1; x.up(i,j) = 2; x.l(i,j) = 0.5; n.up = 7; n.l = 3;
+obj.. z =E= sum((i,j), sqr(x(i,j))) + n;
+c1(i).. sum(j, x(i,j)) - n =G= 0.5;
+Model m / all /;
+Solve m using MINLP maximizing z;
+"""
+# Models that GAMS does not write as a .nl file (errorf), or not correctly (arctan2)
+GMS_FUNCTION = """Variables x, y, z; Equations obj, c1;
+x.lo = 0.1; x.up = 3; y.lo = 0.2; y.up = 2;
+obj.. z =E= x + y;
+c1.. %s =L= 5;
+Model m / all /;
+Solve m using NLP minimizing z;
+"""
+# A model without objective, and a complementarity model
+GMS_NOOBJ = """Variables x, y; Equations e1, e2; x.l = 1; y.l = 2;
+e1.. x*y =E= 2;
+e2.. x + sqr(y) =E= 5;
+Model m / all /;
+Solve m using CNS;
+"""
+GMS_MCP = """Positive Variables x, y; Equations e1, e2;
+e1.. x + 2*y - 2 =G= 0;
+e2.. sqr(x) + y - 1 =G= 0;
+Model m / e1.x, e2.y /;
+Solve m using MCP;
+"""
+
+def read_gams( text, name="model.gms" ):
+  # Read a GAMS model from a new directory, which is also the current one during the read. Returns the reader,
+  # whether the model was read, the messages sent to sys.stderr, and what the read left in the directory
+  import io, contextlib, re, shutil
+  with tempfile.TemporaryDirectory() as tmp:
+    gms = os.path.join( tmp, name )
+    open( gms, "w" ).write( text )
+    cwd = os.getcwd()
+    os.chdir( tmp )
+    buf = io.StringIO()
+    try:
+      RG = READER()
+      with contextlib.redirect_stderr( buf ):
+        ok = RG.read( gms )
+    finally:
+      os.chdir( cwd )
+    left = sorted( f for f in os.listdir( tmp ) if f != name )
+  # The scratch directory of a failed read is kept for its listing, and named in the message: removed here
+  for d in re.findall( r"Check (.*?)[/\\]listing for details", buf.getvalue() ):
+    if os.path.basename( d ).startswith( "canon_gams_" ): shutil.rmtree( d, ignore_errors=True )
+  return RG, ok, buf.getvalue(), left
+
 gams = canon.build_info().get( "gams" )
 if readers["GAMS"] and gams and gams["found"]:
   print( "GAMS:", gams["executable"], "from", gams["from"] )
-  with tempfile.TemporaryDirectory() as tmp:
-    gms = os.path.join( tmp, "ex7 2 2.gms" )          # a space in the path
-    open( gms, "w" ).write( GMS )
-    cwd = os.getcwd()
-    os.chdir( tmp )
-    try:
-      RG = READER()
-      ok = RG.read( gms )
-    finally:
-      os.chdir( cwd )
-    check( ok is True, ".gms file read through " + gams["executable"] )
-    check( sorted( os.listdir( tmp ) ) == [ "ex7 2 2.gms" ], "nothing left where the reader ran: " + " ".join( sorted( os.listdir( tmp ) ) ) )
+  NLROUTE, APIROUTE = canon.GAMSIO.NL, canon.GAMSIO.API
+  default = canon.GAMSIO.options.ROUTE
+  check( default == ( NLROUTE if readers["MP"] else APIROUTE ),
+         "GAMSIO.options.ROUTE is " + default.name + " by default" )
+  fref, gref = model( xpt )
+  api_usable = True
+  for route in ( [ NLROUTE ] if readers["MP"] else [] ) + [ APIROUTE ]:
+    canon.GAMSIO.options.ROUTE = route
+    tag = "route " + route.name + ": "
+    RG, ok, msg, left = read_gams( GMS, "ex7 2 2.gms" )                    # a space in the path
+    if route == APIROUTE and not ok and "GLIBCXX" in msg:
+      # GAMS libraries built with a more recent compiler than the C++ runtime library of this system
+      api_usable = False
+      print( "  --    ", tag + "not tested, the GAMS libraries cannot be loaded here:" )
+      print( "        ", msg.strip().replace( "\n", "\n         " ) )
+      check( "LD_PRELOAD" in msg and ( "GAMSIO::NL" in msg or not readers["MP"] ),
+             tag + "the message tells how to load them, and the other route" )
+      check( left == [], tag + "nothing left where the reader ran" )
+      continue
+    check( ok is True, tag + ".gms file read through " + gams["executable"] + ( "" if ok else ": " + msg.strip() ) )
+    check( left == [], tag + "nothing left where the reader ran" + ( "" if not left else ": " + " ".join( left ) ) )
+    if not ok: continue
+    XG = RG.var_decision
+    osense, FG, _ = RG.var_objective
+    ctype, GG, _, _ = RG.var_constraint
+    xg = { str( x ): v for x, v in zip( XG, xpt + [ -xpt[3] ] ) }   # objvar, if kept, at its value -x4
+    vals = [ xg.get( str( x ), 0. ) for x in XG ]
+    fG = RG.dag().eval( FG, XG, vals )[0] if FG else None
+    check( osense == [MIN] and fG is not None and near( fG, fref, 1e-9 ),
+           tag + "objective of the GAMS model at the point of the .nl checks: %s (%g)" % ( fG, fref ) )
+    gG = sorted( abs( g ) for g in RG.dag().eval( GG, XG, vals ) )
+    check( len( GG ) == 5 and all( any( near( abs( a ), b, 1e-9 ) for b in gG ) for a in gref ),
+           tag + "constraints of the GAMS model at that point: those of the .nl file, up to the sign" )
+    ini = dict( zip( ( str( x ) for x in XG ), RG.ini_decision ) )
+    check( all( ini.get( "x%d" % i ) == v for i, v in zip( range( 1, 7 ), [0.]*4 + [1e-5]*2 ) ),
+           tag + "initial point: the levels of the variables in GAMS" )
+
+    # Indexed names, integer variable, maximum, initial levels
+    RG, ok, msg, left = read_gams( GMS_INDEXED )
+    check( ok is True and left == [], tag + "model with indexed variables read" + ( "" if ok else ": " + msg.strip() ) )
     if ok:
-      XG = RG.var_decision
-      osense, FG, _ = RG.var_objective
-      ctype, GG, _, _ = RG.var_constraint
-      xg = { str( x ): v for x, v in zip( XG, xpt + [ -xpt[3] ] ) }   # objvar, if kept, at its value -x4
-      vals = [ xg.get( str( x ), 0. ) for x in XG ]
-      fref, gref = model( xpt )
-      fG = RG.dag().eval( FG, XG, vals )[0] if FG else None
-      check( osense == [MIN] and fG is not None and near( fG, fref, 1e-9 ),
-             "objective of the GAMS model at the point of the .nl checks: %s (%g)" % ( fG, fref ) )
-      gG = sorted( abs( g ) for g in RG.dag().eval( GG, XG, vals ) )
-      check( all( any( near( abs( a ), b, 1e-9 ) for b in gG ) for a in gref ),
-             "constraints of the GAMS model at that point: those of the .nl file, up to the sign" )
+      names = [ str( x ) for x in RG.var_decision ]
+      check( sorted( names ) == sorted( [ "x_a_p", "x_a_q", "x_b1_p", "x_b1_q", "n" ] ),
+             tag + "indexed variables named x_a_p, ..., as x(a,p) of GAMS: " + " ".join( names ) )
+      k = names.index( "n" )
+      check( RG.typ_decision[k] == 1 and RG.ub_decision[k] == 7. and RG.ini_decision[k] == 3.
+             and all( t == 0 and l == -1. and u == 2. and v == .5 for i, ( t, l, u, v ) in enumerate( zip(
+               RG.typ_decision, RG.lb_decision, RG.ub_decision, RG.ini_decision ) ) if i != k ),
+             tag + "types, bounds and initial levels of its variables" )
+      pt = [ 3. if i == k else 0.25*( i+1 ) for i in range( 5 ) ]
+      xv = dict( zip( names, pt ) )
+      fv = RG.dag().eval( RG.var_objective[1], RG.var_decision, pt )[0]
+      gv = sorted( abs( g ) for g in RG.dag().eval( RG.var_constraint[1], RG.var_decision, pt ) )
+      gr = sorted( abs( xv["x_%s_p" % i] + xv["x_%s_q" % i] - 3. - .5 ) for i in ( "a", "b1" ) )
+      check( RG.var_objective[0] == [canon.BASEOPT.MAX]
+             and near( fv, sum( v*v for n, v in xv.items() if n != "n" ) + 3., 1e-9 )
+             and len( gv ) == 2 and all( near( a, b, 1e-9 ) for a, b in zip( gv, gr ) ),
+             tag + "its objective, to maximize, and its two constraints at a point" )
+
+    # Functions: errorf is not written in a .nl file by GAMS, arctan2 not correctly; the GAMS libraries read both
+    for fct, key, expr, val in (
+        ( "errorf", "errf", "errorf(x) + y", .5*( 1. + math.erf( .7/math.sqrt( 2. ) ) ) + 1.1 ),
+        ( "arctan2", "arctan2", "arctan2(x,y) + y", math.atan2( .7, 1.1 ) + 1.1 ) ):
+      RG, ok, msg, left = read_gams( GMS_FUNCTION % expr )
+      if route == NLROUTE:
+        check( ok is False and key in msg and "GAMSIO::API" in msg and left == [],
+               tag + "model with " + fct + " refused, with a message that names the function and the other route" )
+      else:
+        names = [ str( x ) for x in RG.var_decision ] if ok else []
+        gv = RG.dag().eval( RG.var_constraint[1], RG.var_decision,
+                            [ { "x": .7, "y": 1.1 }[n] for n in names ] ) if ok else []
+        check( ok is True and len( gv ) == 1 and near( abs( gv[0] ), abs( val - 5. ), 1e-7 ),
+               tag + "model with " + fct + " read, and its constraint evaluated" )
+
+    # A polynomial that follows another function; a model without objective; a complementarity model
+    RG, ok, msg, left = read_gams( GMS_FUNCTION % "log10(x) + poly(x,1,2,3,4)" )
+    names = [ str( x ) for x in RG.var_decision ] if ok else []
+    gv = RG.dag().eval( RG.var_constraint[1], RG.var_decision,
+                        [ { "x": .7, "y": 1.1 }[n] for n in names ] ) if ok else []
+    val = math.log10( .7 ) + 1. + 2.*.7 + 3.*.7**2 + 4.*.7**3
+    check( ok is True and len( gv ) == 1 and near( abs( gv[0] ), abs( val - 5. ), 1e-9 ),
+           tag + "function poly after another function: constraint evaluated" + ( "" if ok else ": " + msg.strip() ) )
+    RG, ok, msg, left = read_gams( GMS_NOOBJ )
+    check( ok is True and RG.var_objective[1] == [] and len( RG.var_constraint[1] ) == 2
+           and RG.var_constraint[0] == [EQ]*2,
+           tag + "model without objective: none read, and its two equations" + ( "" if ok else ": " + msg.strip() ) )
+    RG, ok, msg, left = read_gams( GMS_MCP )
+    check( ok is False and "complementarity" in msg and left == [],
+           tag + "model with complementarity conditions refused, with a message" )
+  canon.GAMSIO.options.ROUTE = default
+  if not api_usable and not readers["MP"]:
+    print( "GAMS: no route by which a .gms file can be read here" )
 else:
   print( "GAMS: no reader in this build, or no gams executable found -- .gms file not read" )
 

@@ -121,6 +121,9 @@ protected:
   std::vector<double> _varini;
   std::vector<std::string> _varname;
   std::vector<std::string> _ctrname;
+  // Constraint of the file (its index in _ctrname) that each constraint of the model comes from: a
+  // constraint of the file without bounds gives none, one with two distinct bounds gives two
+  std::vector<int> _ctrrow;
 
 private:
 #if defined(CANON__WITH_MP)
@@ -379,6 +382,10 @@ inline bool AMPLIO::_populate(mp::Problem& problem, bool const init,
     throw std::runtime_error("AMPLIO(MP): logical constraints not supported by BASE_NLP");
   if (problem.HasComplementarity())
     throw std::runtime_error("AMPLIO(MP): complementarity constraints are not supported");
+  // Special ordered sets are declared with the suffixes sosno and ref of the variables: a model
+  // read without them would be another model
+  if (problem.suffixes(mp::suf::VAR).Find("sosno"))
+    throw std::runtime_error("AMPLIO(MP): special ordered sets (suffix sosno) are not supported");
 
   _nvar = problem.num_vars();
   _nctr = problem.num_algebraic_cons();
@@ -390,6 +397,7 @@ inline bool AMPLIO::_populate(mp::Problem& problem, bool const init,
   _varum.resize(_nvar);
   _varname.assign(_nvar, std::string());
   _ctrname.assign(_nctr, std::string());
+  _ctrrow.clear();
 
   auto colnames = read_names(stub + ".col");
   auto rownames = read_names(stub + ".row");
@@ -477,13 +485,19 @@ inline bool AMPLIO::_populate(mp::Problem& problem, bool const init,
       if (ub < BASE_OPT::INF) std::cout << ub; else std::cout << "+INF";
       std::cout << "]\n";
     }
-    if (isequal(lb, ub))
+    if (isequal(lb, ub)) {
       BASE_NLP::add_ctr(BASE_OPT::EQ, expression - lb);
+      _ctrrow.push_back(i);
+    }
     else {
-      if (lb > -BASE_OPT::INF)
+      if (lb > -BASE_OPT::INF) {
         BASE_NLP::add_ctr(BASE_OPT::GE, expression - lb);
-      if (ub < BASE_OPT::INF)
+        _ctrrow.push_back(i);
+      }
+      if (ub < BASE_OPT::INF) {
         BASE_NLP::add_ctr(BASE_OPT::GE, ub - expression);
+        _ctrrow.push_back(i);
+      }
     }
   }
   if (disp) {

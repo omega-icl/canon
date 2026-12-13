@@ -70,6 +70,7 @@ A model is declared with the calls of ``BASE``, which the solvers and the reader
    Solution
    ModelReader
    AMPLIO
+   GAMSIO
 
 Functions
 ---------

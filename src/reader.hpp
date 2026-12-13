@@ -17,8 +17,12 @@ namespace mc
 //! mc::ModelReader is a C++ class for importing an optimization model
 //! from file into CANON. Current capability includes reading a GAMS
 //! model (.gms extension) or an AMPL model (.mod and .nl extensions).
-//! - Reading a .gms file requires that your system must have the GAMS
-//!   executable installed and accessible in your system path
+//! - Reading a .gms file requires the GAMS executable at run time
+//!   (CANON__WITH_GAMS; environment variable GAMS_EXE, or the system
+//!   path). GAMS compiles the model, which is read by one of two routes,
+//!   <tt>mc::GAMSIO::options.ROUTE</tt>: through an AMPL .nl file that
+//!   GAMS writes (mc::GAMSIO::NL, the default with the AMPL MP library),
+//!   or through the GAMS libraries (mc::GAMSIO::API), see mc::GAMSIO
 //! - Reading a .nl file requires the AMPL MP library
 //!   (https://github.com/ampl/mp) and CANON__WITH_MP, but not the GAMS or
 //!   AMPL executable

@@ -143,8 +143,11 @@ Notes:
   of the `PATH`, at run time.  The environment variables `AMPL_EXE` and `GAMS_EXE` override them at run time.  The GAMS
   reader also compiles four C files of the GAMS distribution (`gmomcc.c`, `gevmcc.c`, `optcc.c`, `palmcc.c`, MIT
   licence), from `CANON_GAMS_API_DIR`: by default `<GAMS_HOME>/apifiles/C/api`, or the copy in `extern/gams-api`
-  (GAMS 54.5) when no GAMS installation is found, so that the reader is compiled without one; the GAMS libraries are
-  loaded at run time from the directory of the `gams` executable.
+  (GAMS 54.5) when no GAMS installation is found, so that the reader is compiled without one.  With `CANON_WITH_MP`,
+  a GAMS model is read through an AMPL `.nl` file that GAMS writes (`mc::GAMSIO::options.ROUTE = mc::GAMSIO::NL`, the
+  default), and nothing of GAMS is loaded; without it, or with `ROUTE = mc::GAMSIO::API`, through the GAMS libraries,
+  loaded at run time from the directory of the `gams` executable (on Linux, they need a libstdc++ as recent as their
+  own).
 
 ## Other options
 
@@ -282,6 +285,8 @@ The model readers have tests of their own, labelled `reader` (`ctest --test-dir 
   `build/test/Reader`; the `.mod` files are read from copies there.
 - `check_reread`: one reader object reads two `.nl` files in turn; the constraints of the second model must not
   refer to the DAG of the first.
+- `test/Reader/compare_gams_routes.py`, run by hand with the Python module (it needs a `gams` executable): reads
+  `.gms` files -- by default those of `test/Reader` -- by the two routes of the GAMS reader, and compares the models.
 - `reader_flags.<case>` (Linux and macOS, with `CANON_WITH_MP`): `test/AMPLIO/check_reader_flags.cpp` is compiled
   without a reader switch, with `CANON__WITH_MP`, and with `CANON__WITH_AMPL` without a value, naming an
   executable, naming a directory and naming a missing executable, whatever the build itself was configured with;
