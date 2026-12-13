@@ -96,10 +96,12 @@ fi
 # AMPL MP: the library libmp (static, position independent), nothing else.  On Windows, MP compiles with the static
 # C runtime (/MT, set in support/cmake/*_flag_overrides.cmake as the defaults of the Release flags), which the module,
 # built with the DLL runtime (/MD) as Python's extensions are, cannot link with: the Release flags are given here, which
-# take precedence over those defaults.  (Bash 3.2 of macOS: an empty array is expanded with the +"..." idiom.)
+# take precedence over those defaults.  The flags are written with a dash (-MD, which the compiler takes as /MD): Git
+# Bash, which runs this script on Windows, rewrites an argument value that starts with a slash as a Windows path, and
+# /MD became "C:/Program Files/Git/MD".  (Bash 3.2 of macOS: an empty array is expanded with the +"..." idiom.)
 MP_FLAGS=()
 if [ "$OS" = windows ]; then
-  MP_FLAGS=( "-DCMAKE_C_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG" )
+  MP_FLAGS=( "-DCMAKE_C_FLAGS_RELEASE=-MD -O2 -Ob2 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-MD -O2 -Ob2 -DNDEBUG" )
 fi
 curl -sfL "https://github.com/ampl/mp/archive/${AMPLMP_COMMIT}.tar.gz" | tar xz
 step mp-configure cmake -S "mp-${AMPLMP_COMMIT}" -B mp $POLICY -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
