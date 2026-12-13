@@ -2171,10 +2171,11 @@ MINLPREF<T>::_search_invertible_constraints
   for( ; itel != _SEenv.VarElim().cend(); ++itel, ++itdep, ++itsys, ++itndx ){
     auto const& [pvar,pctr,paux] = *itel;
 
-    // track inverted constraint in _Fvar
+    // track inverted constraint in _Fvar -- by its type and index in the DAG: a constraint that is a
+    // variable of the model (x = 0) and one that is an expression may hold the same index
     auto ite = _Fctreq.cbegin();
     for( ; ite != _Fctreq.cend(); ++ite )
-      if( pctr->id().second == _Fvar[*ite].id().second ) break;
+      if( pctr->id() == _Fvar[*ite].id() ) break;
     assert( ite != _Fctreq.cend() );
     *itsys = _Fvar[*ite];
     itndx->second = *ite;

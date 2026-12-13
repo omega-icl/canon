@@ -89,6 +89,11 @@ gaps.
   where a variable of the functions held by that operation has no bound, or a range wider than `ELIMMAXDIAM` (1e10):
   the operation is relaxed by cuts at the mid-point of the ranges, whose constants are lost to rounding with such a
   range -- including for a variable in a linear term, which needs no bound in the full space.
+  The constraint through which a variable is eliminated is found by its type and index in the DAG: it was found by the
+  index alone, so that a constraint that is a variable of the model (`x = 0`) and a constraint that is an expression
+  with the same index were taken for one another.  The variable was then paired with the other constraint, on which
+  the uniqueness test and the substitution were made -- or the search stopped with `Missing independent variable
+  during subgraph evaluation` (`orth_d3m6` with RSBB, read through a `.nl` file).
 * **`mc::SQuadOpt`**, **`mc::SElimEnv`**, **`mc::SRed`** (`squadopt.hpp`, `selim.hpp`, `sred.hpp`, in CANON): the
   MIPs they solve go through `MIPSLV` (`options.MIPSLV`, replacing the `LP*`/`MIP*` fields).  `SQuadOpt` needs Gurobi
   (its MIP has bilinear constraints; another solver is refused with `Exceptions::MIPQUAD`); `SElim` and `SRed` take

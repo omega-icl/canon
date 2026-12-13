@@ -544,6 +544,38 @@ def main():
          "none with ELIMMAXDIAM = 10 %s, z eliminated with c unbounded and AUX %s"
          % ( w0, w1, w2, w3 ) )
 
+  print( "\n=== ELIMINATION: EACH VARIABLE PAIRED WITH ITS OWN CONSTRAINT" )
+  # x = 0 and z = u + x*y. The constraint x = 0 is a variable of the DAG, z - x*y - u an expression: the two are
+  # numbered apart, and hold the same index when four variables come before x. The constraint through which a
+  # variable is eliminated was found by that index alone, so that both variables were paired with the first of the
+  # two constraints -- which the model then lost. Tried with 0 to 7 variables before x, for the two orders
+  def paired( k, xfirst ):
+    DAG = pymc.FFGraph()
+    D = [ pymc.FFVar( DAG, "d%d" % i ) for i in range( k ) ]
+    x, y, z, u = [ pymc.FFVar( DAG, n ) for n in "x y z u".split() ]
+    M = MINLPREF(); M.set_dag( DAG )
+    for d in D: M.add_decision( [d], 0., 1., 0 )
+    M.add_decision( [x], -1., 1., 0 ); M.add_decision( [y], 1., 2., 0 )
+    M.add_decision( [z], -4., 4., 0 ); M.add_decision( [u], 0., 2., 0 )
+    M.set_objective( M.MIN, u + z*y )
+    if xfirst: M.add_constraint( M.EQ, x ); M.add_constraint( M.EQ, z - x*y - u )
+    else:      M.add_constraint( M.EQ, z - x*y - u ); M.add_constraint( M.EQ, x )
+    if D:
+      S = D[0]
+      for d in D[1:]: S = S + d
+      M.add_constraint( M.GE, S - u )
+    M.options.DISPLEVEL = 0; M.options.SELIM.MIPSLV.SOLVER = slv
+    M.options.ELIMVARKEEP = { "u", "y" } | { "d%d" % i for i in range( k ) }
+    M.setup(); M.propagate_bounds()
+    ok = M.eliminate_invertible_constraints( True )
+    # variables x and z, at k and k+2; functions: 0 the objective, then the constraints in their order
+    fx, fz = ( 1, 2 ) if xfirst else ( 2, 1 )
+    return ok and sorted( M.eliminated_variables ) == [ k, k+2 ] \
+           and sorted( M.invertible_constraints ) == [ ( k, fx ), ( k+2, fz ) ]
+  wrong = [ ( k, xfirst ) for k in range( 8 ) for xfirst in ( False, True ) if not paired( k, xfirst ) ]
+  check( wrong == [], "x = 0 and z = u + x*y, with 0 to 7 variables before x: x and z eliminated, each through its own "
+         "constraint" + ( "" if not wrong else " -- not with (variables before x, x = 0 first) = %s" % wrong ) )
+
   print( "\n=== OUTCOME OF THE ELIMINATION" )
   # The same model: the elimination returns whether a variable was eliminated, and leaves the model as it is
   # otherwise -- its functions are then not held in a reduced-space operation (DAGEXT) over all the variables
