@@ -159,6 +159,7 @@ Notes:
 | `CANON_ARMA_WRAPPER` | OFF | link Armadillo's runtime wrapper library instead of using Armadillo header-only with BLAS/LAPACK linked directly |
 | `ENABLE_PYTHON` | ON | the `canon` module |
 | `CANON_STUBS` | ON | generate and install `canon.pyi` (needs `pybind11-stubgen` and `pymcpp` importable; `PYMCPP_DIR` points at the directory holding `pymcpp` if it is not on the Python path) |
+| `CANON_RUNTIME_DLL_DIRS` | empty | Windows: more directories whose DLLs are copied next to the module in the build directory, so that Python can import it there (stub, checks); those of `HIGHS_HOME`, `IPOPT_HOME`, `SLSQP_HOME`, `AMPLMP_HOME`, `SUITESPARSE_ROOT` and of the BLAS and LAPACK libraries are taken already |
 | `CANON_LTO` | OFF | link-time optimization of the module (a long link that takes much memory) |
 | `CANON_BUILD_EXECUTABLE` | ON | the command-line solver, `build/bin/canon` (target `canon_exe`) |
 | `ENABLE_EXAMPLES` | OFF | build the check drivers of `test/` and register them with CTest |

@@ -348,7 +348,10 @@ gaps.
   for the wheels are registered with the dynamic loader (`ldconfig`), so that the module finds `libcoinmumps` through
   Ipopt when it is imported for its stub.  On Windows, the AMPL MP library is compiled with the DLL runtime (`/MD`)
   of the module, not the static runtime (`/MT`) its build sets by default, which the link refused; the flags are
-  passed as `-MD ...`, since Git Bash rewrites an argument that starts with a slash as a path.
+  passed as `-MD ...`, since Git Bash rewrites an argument that starts with a slash as a path.  On Windows too, the
+  DLLs of the dependencies (HiGHS, Ipopt, SuiteSparse, OpenBLAS; `CANON_RUNTIME_DLL_DIRS` for more) are copied next
+  to the module in the build directory, as in CRONOS: Python does not look for them in the `PATH`, and the module
+  could not be imported for its stub.
 * **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
   with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and

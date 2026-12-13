@@ -1134,6 +1134,51 @@ if(ENABLE_PYTHON)
     endif()
   endif()
 
+  # Windows, as in CRONOS: Python (>= 3.8) loads the DLLs of an extension module only from the directory of the
+  # module, the system directories and directories registered explicitly -- not from the PATH.  So that the stub
+  # generator (which imports the module just built) and the Python checks can load it, the DLLs of the dependencies
+  # are copied next to the module in the BUILD directory, before the stub is generated.  They are not installed: in
+  # a wheel, delvewheel bundles them.  The directories are bin/ and lib/ of HIGHS_HOME, IPOPT_HOME, SLSQP_HOME,
+  # AMPLMP_HOME and SUITESPARSE_ROOT, those of the BLAS and LAPACK libraries, and CANON_RUNTIME_DLL_DIRS.
+  if(WIN32)
+    set(CANON_RUNTIME_DLL_DIRS "" CACHE STRING "Windows: more directories holding DLLs the canon module needs (;-list)")
+    set(_dll_dirs ${CANON_RUNTIME_DLL_DIRS})
+    foreach(_root HIGHS_HOME IPOPT_HOME SLSQP_HOME AMPLMP_HOME SUITESPARSE_ROOT)
+      set(_r "${${_root}}")
+      if(NOT _r)
+        set(_r "$ENV{${_root}}")
+      endif()
+      if(_r)
+        file(TO_CMAKE_PATH "${_r}" _r)
+        list(APPEND _dll_dirs "${_r}/bin" "${_r}/lib")
+      endif()
+    endforeach()
+    foreach(_lib ${BLAS_LIBRARIES} ${LAPACK_LIBRARIES})
+      if(EXISTS "${_lib}")
+        get_filename_component(_d "${_lib}" DIRECTORY)
+        list(APPEND _dll_dirs "${_d}" "${_d}/bin" "${_d}/../bin")
+      endif()
+    endforeach()
+    set(_canon_dlls "")
+    foreach(_d ${_dll_dirs})
+      if(IS_DIRECTORY "${_d}")
+        file(GLOB _found "${_d}/*.dll")
+        list(APPEND _canon_dlls ${_found})
+      endif()
+    endforeach()
+    if(_canon_dlls)
+      list(REMOVE_DUPLICATES _canon_dlls)
+      list(LENGTH _canon_dlls _n)
+      message(STATUS "Windows: ${_n} dependency DLL(s) to copy next to the module in the build directory")
+      add_custom_command(
+        TARGET canon
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_canon_dlls} $<TARGET_FILE_DIR:canon>
+        COMMENT "Copying dependency DLLs next to the canon module (Windows)"
+        VERBATIM)
+    endif()
+  endif()
+
   if(_canon_stubs_ok)
     set(_stub_out ${CMAKE_CURRENT_BINARY_DIR}/stubs)
     add_custom_command(
