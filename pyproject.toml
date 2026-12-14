@@ -1,7 +1,7 @@
 # Packaging of CANON for PyPI (2026-12-02), after CRONOS's.  One distribution, canon-mcpp, under EPL-2.0: the wheels
-# link no GPL component and no solver that needs a licence (the Ipopt binaries of the Windows wheels hold Intel MKL and
-# load the Intel compiler run-time libraries, redistributed under Intel's terms: THIRD_PARTY_NOTICES.txt).  They
-# bundle the open-source solvers (HiGHS, Ipopt with MUMPS, SLSQP) and
+# link no GPL component and no solver that needs a licence, and bundle open-source libraries only (but the Microsoft
+# Visual C++ runtime on Windows: THIRD_PARTY_NOTICES.txt).  They bundle the open-source solvers (HiGHS, Ipopt with
+# MUMPS, SLSQP) and
 # the AMPL MP library; Gurobi and CPLEX are compiled in but loaded at run time, from the user's own installation or
 # the Python packages gurobipy and cplex; the readers of GAMS and AMPL files call the executables gams and ampl at run
 # time (GAMS_EXE, AMPL_EXE, the Python packages gamspy_base and ampl_module_base, or the PATH).  See README_PYPI.md.
@@ -56,7 +56,7 @@ CANON_REQUIRE_SOLVERS = "ON"
 CANON_WITH_GUROBI = "ON"                # loaded at run time (gurobipy or a Gurobi installation): nothing linked
 CANON_WITH_CPLEX = "ON"                 # loaded at run time (cplex or a CPLEX Optimization Studio): nothing linked
 CANON_WITH_HIGHS = "ON"                 # MIT, bundled
-CANON_WITH_IPOPT = "ON"                 # EPL-2.0, with MUMPS (CeCILL-C), bundled; Windows: the Ipopt release binaries
+CANON_WITH_IPOPT = "ON"                 # EPL-2.0, with MUMPS (CeCILL-C), bundled; Windows: conda-forge's builds
 CANON_WITH_SLSQP = "ON"                 # BSD-3-Clause, built from extern/slsqp
 CANON_WITH_SNOPT = "OFF"                # commercial: source builds only
 CANON_WITH_TORCH = "OFF"                # LibTorch: tests and C++ drivers only, never the module (NLPSLV_TORCH is in)

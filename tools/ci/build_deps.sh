@@ -9,14 +9,31 @@
 # Installs OpenBLAS, Armadillo, Eigen and Boost (Boost.Interval headers, Boost.Program_options) from the platform's
 # packages (skipped with "none"), then builds from source into PREFIX the libraries the wheels bundle or compile in:
 #   SuiteSparse BTF (block decompositions of ffblock.hpp; LGPL-2.1-or-later, linked dynamically),
-#   HiGHS (MIT), MUMPS through ThirdParty-Mumps (CeCILL-C) and Ipopt (EPL-2.0) -- on Windows, the Ipopt release
-#   binaries, which carry MUMPS --, and the AMPL MP library (static).  SLSQP is built by CANON's CMake from
-#   extern/slsqp.  Versions are those CANON is validated with.  Nothing GPL, nothing commercial.
+#   HiGHS (MIT), MUMPS through ThirdParty-Mumps (CeCILL-C) and Ipopt (EPL-2.0) -- on Windows, where the build has no
+#   Fortran compiler, Ipopt, MUMPS and OpenBLAS as built by conda-forge --, and the AMPL MP library (static).  SLSQP is
+#   built by CANON's CMake from extern/slsqp.  Versions are those CANON is validated with.  Nothing GPL, nothing
+#   commercial.
 set -euo pipefail
 OS=${1:?linux|macos|windows|none} PREFIX=${2:?install prefix}
 SUITESPARSE_VERSION=7.6.1  HIGHS_VERSION=1.16.0  IPOPT_VERSION=3.14.20  MUMPS_TP_VERSION=3.0.9  BOOST_VERSION=1.86.0
 AMPLMP_COMMIT=06bb7d54685ab2210f6b6e6bf15f99b11404daba          # ampl/mp, 2026-11-19 (no release tag carries it)
-OPENBLAS_WIN_VERSION=0.3.28  ARMADILLO_WIN_VERSION=14.2.2      # Windows: as in pymcpp's and cronos-mcpp's wheels
+ARMADILLO_WIN_VERSION=14.2.2                                   # Windows: as in pymcpp's and cronos-mcpp's wheels
+# Windows: Ipopt, MUMPS and OpenBLAS from conda-forge's channel win-64 (file=SHA-256, unpacked by unpack_conda.py):
+# Ipopt (EPL-2.0, built with Microsoft Visual C++, whose C++ objects ClangCL links); MUMPS, sequential, the build with
+# LLVM Flang, whose run-time library is linked into it (CeCILL-C; the other build of conda-forge, ifx_*, needs Intel
+# MKL); the BLAS and LAPACK that both call, libblas.dll and liblapack.dll, which pass every call on to openblas.dll;
+# OpenBLAS (BSD-3-Clause, with LAPACK) and its import library, which the module links too.  To be reviewed together,
+# with THIRD_PARTY_NOTICES.txt and the table of check_notices.py, when IPOPT_VERSION changes: the Ipopt package names
+# the MUMPS release it needs, and all of them the same libblas.
+CONDA_WIN_URL=https://conda.anaconda.org/conda-forge/win-64
+CONDA_WIN_PACKAGES="
+  ipopt-3.14.20-he5a0f77_0.conda=b467d28a0ec960c3fb27b7803c9d6f5c7b50cd85f9ef02a424d2e1c8561061aa
+  mumps-seq-5.8.2-flang_h3fd9f6e_3.conda=1d800093f8a0415f3c9677d24ede8ba6ba0c9c037cfbf4d783592d4c1ae09883
+  libblas-3.11.0-12_h0adab6e_openblas.conda=e019adbf481a7b84de39b535a9dd4beafcb2afad772a5f34d7bf6b360d90e9ee
+  liblapack-3.11.0-12_hd232482_openblas.conda=2cd61d177472f91a50087c07a44609086fc3aa5f18b7b4c49f3bb487117fa2b9
+  libopenblas-0.3.34-pthreads_h952cde7_2.conda=138056f68cf8f92cb1830fe1ed950d70856cc840f5f4b2569f9e849cb109bf7e
+  openblas-0.3.34-pthreads_h1c64c9f_2.conda=a7d6da30d8687b0bb7c0f9cade0a6abe816ef4ea912fbaae25fe7a8c75af2ab6"
+HERE=$( cd "$( dirname "$0" )" && pwd )
 JOBS=$( nproc 2>/dev/null || sysctl -n hw.ncpu )
 LAPACK_LFLAGS="-lopenblas"
 case "$OS" in
@@ -32,25 +49,32 @@ case "$OS" in
     OB=$( brew --prefix openblas ); LAPACK_LFLAGS="-L$OB/lib -lopenblas"
     export PKG_CONFIG_PATH="$OB/lib/pkgconfig:${PKG_CONFIG_PATH:-}" ;;
   windows)
-    # As pymcpp's and cronos-mcpp's Windows wheels: vcpkg (x64-windows), prebuilt OpenBLAS, Armadillo's headers; ClangCL
-    # builds the module.  vcpkg for Boost (Interval and Random headers -- the Sobol' sequences of NLPSLV's multistart
-    # --, Program_options) and Eigen: vcpkg installs Boost library by library, so each one used must be named.
+    # As pymcpp's and cronos-mcpp's Windows wheels: vcpkg (x64-windows) and Armadillo's headers; ClangCL builds the
+    # module.  vcpkg for Boost (Interval and Random headers -- the Sobol' sequences of NLPSLV's multistart --,
+    # Program_options) and Eigen: vcpkg installs Boost library by library, so each one used must be named.
     VCPKG=${VCPKG_INSTALLATION_ROOT:-C:/vcpkg}; VCPKG=${VCPKG//\\//}
     "$VCPKG/vcpkg" install --triplet x64-windows boost-interval boost-random boost-program-options eigen3
     WTAR=/c/Windows/System32/tar.exe                                   # bsdtar: reads .zip and .tar.xz
-    curl -sSfL -o "$PREFIX.openblas.zip" "https://github.com/OpenMathLib/OpenBLAS/releases/download/v${OPENBLAS_WIN_VERSION}/OpenBLAS-${OPENBLAS_WIN_VERSION}-x64.zip"
-    mkdir -p C:/openblas && "$WTAR" -xf "$PREFIX.openblas.zip" -C C:/openblas
-    lib=$( find /c/openblas -iname 'libopenblas*.lib' | head -1 ); dll=$( find /c/openblas -iname 'libopenblas*.dll' | head -1 )
-    [ -f C:/openblas/libopenblas.lib ] || cp "$lib" C:/openblas/libopenblas.lib
-    mkdir -p C:/openblas/bin; [ -f C:/openblas/bin/libopenblas.dll ] || cp "$dll" C:/openblas/bin/libopenblas.dll
     curl -sSfL -o "$PREFIX.arma.tar.xz" "https://sourceforge.net/projects/arma/files/armadillo-${ARMADILLO_WIN_VERSION}.tar.xz/download"
     mkdir -p C:/armadillo && "$WTAR" -xf "$PREFIX.arma.tar.xz" -C C:/armadillo --strip-components=1
-    # Ipopt: the release binaries (MSVC, with MUMPS and its Fortran runtime), which ClangCL links.  They are built with
-    # the Intel compilers and hold Intel MKL and METIS: THIRD_PARTY_NOTICES.txt names what those of IPOPT_VERSION hold
-    # (the README.txt of the archive: MUMPS 5.9.1, METIS 5.2.1, Intel MKL 2024.1 with 3.14.20) -- to be reviewed, with
-    # the --no-mangle list of wheels.yml, whenever IPOPT_VERSION changes
-    curl -sSfL -o "$PREFIX.ipopt.zip" "https://github.com/coin-or/Ipopt/releases/download/releases%2F${IPOPT_VERSION}/Ipopt-${IPOPT_VERSION}-win64-msvs2022-md.zip"
-    mkdir -p "$PREFIX" && "$WTAR" -xf "$PREFIX.ipopt.zip" -C "$PREFIX" --strip-components=1 ;;
+    # Ipopt, MUMPS and OpenBLAS: the packages of conda-forge named above, into PREFIX (bin, lib, include).  The module
+    # and SuiteSparse link PREFIX/lib/openblas.lib, so that the wheel holds one OpenBLAS, the one Ipopt and MUMPS use.
+    # The other libraries of these packages are not needed (MUMPS in other precisions, sIpopt, the AMPL interface)
+    PY=$( command -v python3 || command -v python )
+    mkdir -p "$PREFIX" "$PREFIX.conda"
+    CONDA_ARGS=()
+    for pkg in $CONDA_WIN_PACKAGES; do
+      echo "== build_deps.sh: fetching ${pkg%%=*}"
+      curl -sSfL -o "$PREFIX.conda/${pkg%%=*}" "$CONDA_WIN_URL/${pkg%%=*}"
+      CONDA_ARGS+=( "$PREFIX.conda/$pkg" )
+    done
+    "$PY" "$HERE/unpack_conda.py" "$PREFIX" "${CONDA_ARGS[@]}"
+    rm -f "$PREFIX"/bin/{c,s,z}mumps.dll "$PREFIX"/bin/sipopt-3.dll "$PREFIX"/bin/ipoptamplinterface-3.dll \
+          "$PREFIX"/bin/ipopt.exe "$PREFIX"/bin/ipopt_sens.exe
+    for f in bin/ipopt-3.dll bin/dmumps.dll bin/libblas.dll bin/liblapack.dll bin/openblas.dll lib/ipopt.lib \
+             lib/openblas.lib include/coin-or/IpIpoptApplication.hpp; do
+      [ -f "$PREFIX/$f" ] || { echo "build_deps.sh: $PREFIX/$f is missing after unpacking the conda-forge packages" >&2; exit 1; }
+    done ;;
   none)  ;;
   *) echo "os must be linux, macos, windows or none" >&2; exit 2 ;;
 esac
@@ -66,7 +90,7 @@ POLICY=-DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
 # SuiteSparse: BTF and SuiteSparse_config only (BSD-3-Clause and LGPL-2.1-or-later), no BLAS needed by either
 SS_WIN=""
-[ "$OS" = windows ] && SS_WIN="-DBLAS_LIBRARIES=C:/openblas/libopenblas.lib -DLAPACK_LIBRARIES=C:/openblas/libopenblas.lib -DSUITESPARSE_USE_OPENMP=OFF"
+[ "$OS" = windows ] && SS_WIN="-DBLAS_LIBRARIES=$PREFIX/lib/openblas.lib -DLAPACK_LIBRARIES=$PREFIX/lib/openblas.lib -DSUITESPARSE_USE_OPENMP=OFF"
 fetch "https://github.com/DrTimothyAldenDavis/SuiteSparse/archive/refs/tags/v${SUITESPARSE_VERSION}.tar.gz"
 step suitesparse-configure cmake -S "SuiteSparse-${SUITESPARSE_VERSION}" -B ss $POLICY -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
       -DSUITESPARSE_ENABLE_PROJECTS="suitesparse_config;btf" -DSUITESPARSE_USE_FORTRAN=OFF -DSUITESPARSE_USE_CUDA=OFF \
@@ -120,5 +144,7 @@ mkdir -p "$PREFIX/thirdparty" && cp -R "mp-${AMPLMP_COMMIT}/thirdparty/gharveymn
 if [ "$OS" = linux ]; then
   printf '%s\n' "$PREFIX/lib" "$PREFIX/lib64" > /etc/ld.so.conf.d/canon-build-deps.conf && ldconfig
 fi
+MUMPS_FROM="MUMPS of ThirdParty-Mumps ${MUMPS_TP_VERSION}"
+[ "$OS" = windows ] && MUMPS_FROM="with MUMPS and OpenBLAS, from conda-forge"
 echo "build_deps.sh ($OS): SuiteSparse ${SUITESPARSE_VERSION} (BTF), HiGHS ${HIGHS_VERSION}, Ipopt ${IPOPT_VERSION}" \
-     "(MUMPS of ThirdParty-Mumps ${MUMPS_TP_VERSION}), AMPL MP ${AMPLMP_COMMIT:0:7} -> ${PREFIX}"
+     "(${MUMPS_FROM}), AMPL MP ${AMPLMP_COMMIT:0:7} -> ${PREFIX}"

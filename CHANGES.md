@@ -367,20 +367,22 @@ gaps.
   `Option keyword expected`).  The paths are now passed as `key="value"` on every system (`extcall::keyvalue`).
   `check_READER.py` writes its stand-in for the AMPL executable as a batch file on Windows, and
   `tools/ci/run_checks.py --expect-wheel` does not expect SLSQP in a Windows wheel.
-* **What the Windows wheels bundle with Ipopt** (`THIRD_PARTY_NOTICES.txt`, `tools/ci/check_notices.py`,
-  `.github/workflows/wheels.yml`): the release binaries of the Ipopt project, which the Windows wheels bundle, are
-  built with the Intel compilers: `ipopt-3.dll` and `coinmumps-3.dll` have Intel MKL and METIS compiled in and load
-  four run-time libraries of the Intel compilers (`libifcoremd`, `libiomp5md`, `libmmd`, `svml_dispmd`).  The check
-  of the notices stopped the Windows job on them.  They now have their notices -- Intel MKL under the Intel
-  Simplified Software License, the run-time libraries under the Intel End User License Agreement for Developer
-  Tools, both proprietary and reproduced in full, and METIS with GKlib (Apache-2.0) -- and the check also asks for
-  the notices of what a bundled library holds.  The six DLLs of the Ipopt binaries keep their names in the wheel
-  (`delvewheel --no-mangle`): renamed, three of them had their import tables rewritten, and the Intel licences allow
-  redistribution without modification only; the check refuses a wheel in which one of them is renamed.  The
-  statements that the wheels hold "no commercial component" (`pyproject.toml`, the notices,
-  `canon.build_info()["license_note"]`, `README_PYPI.md`, `INSTALL.md`) now say what holds on every system: no GPL
-  component and no solver that needs a licence, the Windows wheels bundling these proprietary libraries under Intel's
-  terms.  The Linux and macOS wheels are unchanged.
+* **Ipopt, MUMPS and OpenBLAS of the Windows wheels are conda-forge's builds** (`tools/ci/build_deps.sh`,
+  `tools/ci/unpack_conda.py`, `.github/workflows/wheels.yml`, `THIRD_PARTY_NOTICES.txt`, `tools/ci/check_notices.py`):
+  the build of the Windows wheels has no Fortran compiler for MUMPS, and the release binaries of the Ipopt project,
+  taken at first, are built with the Intel compilers -- Intel MKL compiled in, four Intel run-time libraries to load:
+  proprietary libraries, and about 45 of the 63 MB of a wheel.  The wheels now take the packages of conda-forge's
+  channel `win-64`, each named with its SHA-256 and unpacked by `unpack_conda.py`, without conda: Ipopt 3.14.20 (built
+  with Microsoft Visual C++), the sequential MUMPS 5.8.2 built with LLVM Flang, and OpenBLAS 0.3.34 with LAPACK, which
+  the module links too in place of the prebuilt OpenBLAS 0.3.28, so that a wheel holds one OpenBLAS.  Ipopt and MUMPS
+  call `libblas.dll` and `liblapack.dll`, which hold no code and pass every call on to `openblas.dll` by that name:
+  `delvewheel` is told to bundle `openblas.dll` and to leave it its name.  The notices follow -- no Intel library any
+  more, the run-time library of LLVM Flang added -- and every library a wheel bundles is open source again, but the
+  Microsoft Visual C++ runtime on Windows; the statements that the wheels hold "no commercial component"
+  (`pyproject.toml`, the notices, `canon.build_info()["license_note"]`) say: no GPL component and no solver that
+  needs a licence.  For a user of the Windows wheels: MUMPS orders without METIS and runs on OpenBLAS, as in the
+  Linux and macOS wheels; Pardiso of Intel MKL (`LINMETH = PARDISOMKL`) is in no wheel; the HSL solvers are loaded
+  at run time as elsewhere (`HSLLIB`, `CANON_HSLLIB`).  The Linux and macOS wheels are unchanged.
 * **Route `API` of the reader of GAMS files on Windows**: the GAMS libraries do not load the control file that GAMS
   wrote (`Failed to load control file`), for a reason not yet known; the route `NL`, the default in the wheels, reads
   the same files.  The message now tells whether GAMS left the control file in its scratch directory and what else

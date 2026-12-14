@@ -26,10 +26,6 @@ The wheels carry the open-source solvers: **HiGHS** (MIP), **Ipopt** with MUMPS,
 **PyTorch** -- SGD, Adam, AdamW, Adagrad, RMSprop, L-BFGS, ported to CANON for bound-constrained models -- (local NLP;
 SLSQP not yet on Windows).  Nothing else is needed to solve a model built in code; PyTorch is not.
 
-On Windows, Ipopt comes as the release binaries of the Ipopt project, which contain Intel MKL and need the run-time
-libraries of the Intel compilers: these are proprietary and are redistributed, unmodified, under Intel's own terms
-(`THIRD_PARTY_NOTICES.txt` in the wheel).  The Linux and macOS wheels contain open-source libraries only.
-
 ### Gurobi and CPLEX
 
 CANON also calls **Gurobi** (12 or later) and **CPLEX** (20.1 or later), which it does not contain: their libraries are
