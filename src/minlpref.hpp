@@ -389,6 +389,7 @@ public:
         SRED.DISPLEVEL         = 0;
         SRED.MIPSLV.DISPLEVEL  = 0;
         SRED.MIPSLV.TIMELIMIT  = TIMELIMIT;
+        SRED.TIMELIMIT         = TIMELIMIT;
 
         AEBND                  = typename t_aebnd::Options();
         AEBND.BOUNDER          = t_aebnd::Options::ALGORITHM::GS;
@@ -2553,6 +2554,9 @@ MINLPREF<T>::_search_reduction_constraints
   // the time left, within the limit set for this MIP
   _SRenv.options.MIPSLV.TIMELIMIT = std::min( options.SRED.MIPSLV.TIMELIMIT,
                                               options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) ) );
+  // and within the limit set for the search as a whole
+  _SRenv.options.TIMELIMIT = std::min( options.SRED.TIMELIMIT,
+                                       options.TIMELIMIT - stats.to_time( stats.walltime( _tstart ) ) );
 
   // A reduction constraint obtained with a division is only implied where the divider does not
   // vanish: the variables whose range contains zero are excluded from the dividers. The range is
@@ -2609,6 +2613,13 @@ MINLPREF<T>::append_reduction_constraints
 
   unsigned nred = _search_reduction_constraints( Ftpol, os );
   if( options.DISPLEVEL ){
+    if( _SRenv.interrupted() )
+      os << "# SEARCH ABANDONED AT THE TIME LIMIT" << std::endl;
+    else if( !_SRenv.order() )
+      os << "# NO SEARCH: MORE PRODUCTS AT ORDER 1 THAN SRED.PRODMAX" << std::endl;
+    else if( _SRenv.order() < options.SRED.ORDER )
+      os << "# SEARCH AT ORDER " << _SRenv.order() << ": MORE PRODUCTS AT ORDER " << options.SRED.ORDER
+         << " THAN SRED.PRODMAX" << std::endl;
     if( !nred )
       os << "# NONE DETECTED" << std::endl;
     else{

@@ -50,11 +50,13 @@ A selection only counts products and new monomials. It misses the combinations i
 \f}
 with \f${\bf n}({\bf v})\f$ the \f$N\f$ new monomials, \f${\bf m}({\bf v})\f$ the existing ones, and \f${\bf A}\f$ an \f$M\f$-by-\f$N\f$ matrix. A reduction constraint is \f${\bf y}^{\sf T}{\bf B}\cdot{\bf m}({\bf v})=0\f$ for a vector \f${\bf y}\f$ such that \f${\bf y}^{\sf T}{\bf A}={\bf 0}\f$.
 
-The new monomials are eliminated from the products by Gaussian elimination, one new monomial at a time: the pivot is taken among the products that have not served as pivot yet, as the one with the largest coefficient of this monomial -- the one with the multiplier or divider of lowest degree in case of ties -- and the monomial is eliminated from the other such products. A product that is left without pivot at the end holds no new monomial any more: it is a polynomial \f$r({\bf v})\f$ in the existing monomials only, namely a linear combination of the products, which vanishes wherever the original constraints hold. At least \f$M-N\f$ such polynomials are obtained, and more when the matrix \f${\bf A}\f$ is rank deficient. Not all of them are useful: the dependences between products that were not removed in step 1 cancel out or reproduce the original constraints. A polynomial \f$r({\bf v})\f$ is therefore retained as a <b>reduction constraint</b> \f$r({\bf v})=0\f$ only if:
-- it does not vanish, and is linearly independent, over the monomials, of the original constraints and of the reduction constraints already retained (orthogonal projection);
-- it passes a verification: the multipliers of the products in the combination are recovered from the record of the elimination, and the combination is computed anew from the products. The new monomials must cancel in it, to within 100 times <tt>RKRTOL</tt> relative to its largest coefficient, and it is this recomputed polynomial that is returned, scaled to a largest coefficient of magnitude 1. Rounding errors can otherwise build up in a large elimination, to the point of producing polynomials that are not implied by the constraints.
+The new monomials are eliminated from the products by Gaussian elimination, one new monomial at a time, and the monomial is eliminated from the products that have not served as pivot yet. A product holds a few monomials only, whatever the number of products, and the matrix is stored and eliminated as sparse rows; the pivots are chosen to keep it sparse. The new monomials are taken by increasing number of products that hold them, and the pivot is the product with the fewest monomials among those whose coefficient of the new monomial is within a factor 10 of the largest one -- the one with the multiplier or divider of lowest degree in case of ties. A pivot taken on the largest coefficient alone fills the matrix in, and the rounding errors that build up with it can then be taken for pivots. A product that is left without pivot at the end holds no new monomial any more: it is a polynomial \f$r({\bf v})\f$ in the existing monomials only, namely a linear combination of the products, which vanishes wherever the original constraints hold. At least \f$M-N\f$ such polynomials are obtained, and more when the matrix \f${\bf A}\f$ is rank deficient. Not all of them are useful: the dependences between products that were not removed in step 1 cancel out or reproduce the original constraints. A polynomial \f$r({\bf v})\f$ is therefore retained as a <b>reduction constraint</b> \f$r({\bf v})=0\f$ only if:
+- it does not vanish, and stands out of the span, over the monomials, of the original constraints and of the reduction constraints already retained: scaled to norm 1, its distance to that span (orthogonal projection) must exceed the square root of <tt>RKRTOL</tt>. A combination that differs from the known polynomials by rounding errors only is not a new constraint, and as an equality in a relaxation it would contradict them;
+- it passes a verification: the multipliers of the products in the combination are recovered from the record of the elimination, and the combination is computed anew from the products. The new monomials must cancel in it to rounding errors -- to within <tt>RKRTOL</tt>/1000 of the sum of the magnitudes of the multipliers of the products -- and it is this recomputed polynomial that is returned, scaled to a largest coefficient of magnitude 1. Rounding errors can otherwise build up in a large elimination, to the point of producing polynomials that are not implied by the constraints.
 .
 Coefficients are scaled to a largest magnitude of 1 in each product, and those below <tt>RKRTOL</tt> times the sum of the magnitudes subtracted from a product in the course of the elimination are taken as zero.
+
+<b>Limits.</b> The number of products grows as the number of constraints times the number of variables to the power of the order. If it exceeds <tt>PRODMAX</tt> at the order <tt>ORDER</tt>, the search is made at the highest order at which it does not (mc::SRed::order), and not at all if it does at order 1. A search that takes longer than <tt>TIMELIMIT</tt> is abandoned, without reduction constraint (mc::SRed::interrupted).
 
 <b>Divisions.</b> With <tt>NODIV</tt> set to false, each constraint is also divided by each monomial \f$t\f$ of degree 1 up to the order. A term of the quotient \f$f_\lambda/t\f$ that is not a monomial, because \f$t\f$ does not divide it, counts as new, and the search proceeds as above. A reduction constraint obtained with a division is <i>not</i> implied by the constraints everywhere: \f$f_\lambda({\bf v})/t({\bf v})\f$ vanishes wherever \f$f_\lambda\f$ does and \f$t({\bf v})\neq 0\f$, but not necessarily where \f$t({\bf v})=0\f$. For instance, dividing \f$v_0v_1+v_0v_2-v_0=0\f$ by \f$v_0\f$ gives \f$v_1+v_2-1=0\f$, which the points with \f$v_0=0\f$ and \f$v_1+v_2\neq 1\f$ violate although they satisfy the original constraint. Such a reduction constraint is therefore implied only if none of the variables of its dividers can be zero. mc::SRed does not know the range of the variables: the variables that can be zero are to be listed in the option <tt>NODIVVAR</tt>, and no constraint is then divided by a monomial that holds one of them (they are still used as multipliers). mc::MINLPREF fills this set from the variable bounds. Divisions by a variable that can be zero remain possible, by leaving it out of <tt>NODIVVAR</tt>, when the solutions lost in this way are of no interest.
 
@@ -155,11 +157,13 @@ The available options are the following:
  <TR><TD><tt>mc::SRed::Options::NODIVVAR</tt> <TD><tt>std::set<KEY,COMP></tt> <TD>empty <TD>Variables excluded from the dividers when divisions are enabled, e.g. those whose range contains zero: no constraint is divided by a monomial that holds one of them
  <TR><TD><tt>mc::SRed::Options::PRUNE</tt> <TD><tt>bool</tt> <TD>true <TD>Whether to remove the products that are combinations of other products through the identities \f$f_\lambda\cdot f_\mu - f_\mu\cdot f_\lambda = 0\f$
  <TR><TD><tt>mc::SRed::Options::ALLMAX</tt> <TD><tt>unsigned int</tt> <TD>2000 <TD>Largest number of products for which all of them are passed to the elimination, after removing those that hold a new monomial found in no other product: the search is then exhaustive. A selection is made beyond this number, or always with 0
+ <TR><TD><tt>mc::SRed::Options::PRODMAX</tt> <TD><tt>unsigned int</tt> <TD>1000000 <TD>Largest number of products that are enumerated -- the number of constraints times the number of monomials of degree 1 up to the order in the participating variables. If the order <tt>ORDER</tt> gives more, the search is made at the highest order that does not, and is not made if order 1 gives more (see mc::SRed::order); 0 for no limit
+ <TR><TD><tt>mc::SRed::Options::TIMELIMIT</tt> <TD><tt>double</tt> <TD>600 <TD>Time limit of a search, in seconds of wall-clock time: a search that takes longer is abandoned, without reduction constraint (see mc::SRed::interrupted)
  <TR><TD><tt>mc::SRed::Options::SELECT</tt> <TD><tt>int</tt> <TD>mc::SRed::Options::MATCH <TD>Selection of the products when not all of them are passed to the elimination: <tt>MATCH</tt>, by maximum matching between the products and the new monomials, without solver; <tt>MIP</tt>, by mixed-integer program with <tt>MIPSLV</tt>, or its linear relaxation with <tt>MIPSLV.CONTRELAX</tt>
  <TR><TD><tt>mc::SRed::Options::REDTOL</tt> <TD><tt>double</tt> <TD>1e-3 <TD>With <tt>SELECT=MIP</tt>, tolerance on new monomials in objective function to penalize operations that do not create redundancy
  <TR><TD><tt>mc::SRed::Options::ZEROTOL</tt> <TD><tt>double</tt> <TD>mc::machprec <TD>Tolerance on polynomial coefficients in reduction constraints
  <TR><TD><tt>mc::SRed::Options::RKATOL</tt> <TD><tt>double</tt> <TD>mc::machprec <TD>Absolute tolerance for rank computation using SVD
- <TR><TD><tt>mc::SRed::Options::RKRTOL</tt> <TD><tt>double</tt> <TD>1e-10 <TD>Relative tolerance for rank decisions: pivots and linear independence of the reduction constraints (coefficients scaled to a largest magnitude of 1), and rank computation using SVD
+ <TR><TD><tt>mc::SRed::Options::RKRTOL</tt> <TD><tt>double</tt> <TD>1e-10 <TD>Relative tolerance for rank decisions: pivots, cancellation of the new monomials (<tt>RKRTOL</tt>/1000) and distance of a reduction constraint to the span of the known polynomials (square root of <tt>RKRTOL</tt>), with coefficients scaled to a largest magnitude of 1, and rank computation using SVD
  <TR><TD><tt>mc::SRed::Options::LINPRIO</tt> <TD><tt>int</tt> <TD>mc::SRed::Options::COUNT <TD>Priority for the monomials to linearize, among those that the reduction constraints allow: <tt>COUNT</tt>, the monomials found in most reduction constraints first; <tt>DEGREE</tt>, the monomials of highest degree first, then those found in most reduction constraints
  <TR><TD><tt>mc::SRed::Options::MIPSLV</tt> <TD><tt>mc::MIPSLV<mc::Interval>::Options</tt> <TD>see below <TD>Options of the MIP solver for <tt>SELECT=MIP</tt>, selected at run time with <tt>MIPSLV.SOLVER</tt> (GUROBI, CPLEX or HIGHS) among those compiled in. The defaults are those of mc::MIPSLV, except: <tt>FEASTOL</tt> and <tt>OPTIMTOL</tt> 1e-7, <tt>MIPRELGAP</tt> and <tt>MIPABSGAP</tt> 1e-3, <tt>TIMELIMIT</tt> 600 s, and <tt>GUROBI.HEURISTICS</tt> 0.2
  <TR><TD><tt>mc::SRed::Options::DISPLEVEL</tt> <TD><tt>int</tt> <TD>0 <TD>Display level for reduction procedure
@@ -206,6 +210,9 @@ bilinear programming problems</A>, <i>Journal of Global Optimization</i>, <b>2</
 #include <tuple>
 #include <climits>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <vector>
 #include <armadillo>
 
 #include "spoly.hpp"
@@ -290,6 +297,8 @@ public:
         SELECT        = MATCH;
         PRUNE         = true;
         ALLMAX        = 2000;
+        PRODMAX       = 1000000;
+        TIMELIMIT     = 600;
         MIPSLV.reset();
         MIPSLV.FEASTOL    = 1e-7;
         MIPSLV.OPTIMTOL   = 1e-7;
@@ -323,6 +332,8 @@ public:
         SELECT          = opt.SELECT;
         PRUNE           = opt.PRUNE;
         ALLMAX          = opt.ALLMAX;
+        PRODMAX         = opt.PRODMAX;
+        TIMELIMIT       = opt.TIMELIMIT;
         MIPSLV          = opt.MIPSLV;
         DISPLEVEL       = opt.DISPLEVEL;
         DISPLEN         = opt.DISPLEN;
@@ -353,7 +364,7 @@ public:
     double ZEROTOL;
     //! @brief Absolute tolerance for rank computation using SVD (default: mc::machprec())
     double RKATOL;
-    //! @brief Relative tolerance for rank decisions: pivots and linear independence of the reduction constraints (coefficients scaled to a largest magnitude of 1), and rank computation using SVD (default: 1e-10)
+    //! @brief Relative tolerance for rank decisions: pivots, cancellation of the new monomials (RKRTOL/1000) and distance of a reduction constraint to the span of the known polynomials (square root of RKRTOL), with coefficients scaled to a largest magnitude of 1, and rank computation using SVD (default: 1e-10)
     double RKRTOL;
     //! @brief Priority for the monomials to linearize, among those that the reduction constraints allow: COUNT, the monomials found in most reduction constraints first (default); DEGREE, the monomials of highest degree first, then those found in most reduction constraints
     int LINPRIO;
@@ -363,6 +374,10 @@ public:
     bool PRUNE;
     //! @brief Largest number of products for which all of them are passed to the elimination, after removing those that hold a new monomial found in no other product: the search is then exhaustive for the order, and no selection is made. Beyond this number, a selection is made with SELECT (default: 2000; 0 to always make a selection)
     unsigned ALLMAX;
+    //! @brief Largest number of products of a constraint with a multiplier that are enumerated: if the order ORDER gives more, the search is made at the highest order that does not, and is not made if order 1 gives more (see mc::SRed::order). The number of products is the number of constraints times the number of monomials of degree 1 up to the order in the participating variables; 0 for no limit (default: 1000000)
+    unsigned PRODMAX;
+    //! @brief Time limit of a search, in seconds of wall-clock time: a search that takes longer is abandoned, without reduction constraint (see mc::SRed::interrupted) (default: 600)
+    double TIMELIMIT;
     //! @brief Options of the MIP solver for SELECT=MIP, selected at run time with MIPSLV.SOLVER among those compiled in
     typename t_MIP::Options MIPSLV;
     //! @brief Display level for reduction procedure
@@ -438,6 +453,108 @@ protected:
 
   //! @brief whether all the products that can take part in a reduction constraint were passed to the elimination
   bool _exhaustive;
+
+  //! @brief Whether the last search was abandoned at the time limit
+  bool _interrupted;
+
+  //! @brief Order at which the last search was made
+  unsigned _order;
+
+  //! @brief Row operation of the elimination: <a>mul</a> times product <a>piv</a> subtracted from product <a>row</a>
+  struct t_op{ unsigned row, piv; double mul; };
+
+  //! @brief Sparse product: its nonzero coefficients by increasing column
+  typedef std::vector< std::pair<unsigned,double> > t_row;
+
+  //! @brief Gaussian elimination of the columns below <a>nnew</a> from the sparse rows <a>row</a>. A row that served as pivot is marked in <a>pivoted</a>; <a>mag</a> adds up the sizes of what was subtracted from each row; the row operations are appended to <a>ops</a>. Returns false if <a>stop</a> returns true in the course of the elimination
+  template <typename STOP>
+  static bool _eliminate
+    ( std::vector<t_row>& row, unsigned const nnew, std::vector<unsigned> const& rank, double const tol,
+      std::vector<bool>& pivoted, std::vector<double>& mag, std::vector<t_op>& ops, STOP const& stop )
+    {
+      // Sparsity is kept by the choice of the pivots: the columns are taken by increasing number of
+      // rows that hold them at the start, and the pivot of a column is the shortest of the rows whose
+      // coefficient is within a factor 10 of the largest one -- the first in the order of rank in
+      // case of ties --, so that the multipliers stay bounded. A column held by a single row costs
+      // no operation
+      double const PIVTHR = 0.1;
+      unsigned const nrow = row.size();
+      std::vector< std::vector<unsigned> > colrow( nnew );
+      for( unsigned r=0; r<nrow; ++r )
+        for( auto const& [c,a] : row[r] )
+          if( c < nnew ) colrow[c].push_back( r ); else break;
+      std::vector<unsigned> colord( nnew );
+      for( unsigned c=0; c<nnew; ++c ) colord[c] = c;
+      std::stable_sort( colord.begin(), colord.end(),
+        [&colrow]( unsigned const i, unsigned const j ){ return colrow[i].size() < colrow[j].size(); } );
+
+      pivoted.assign( nrow, false );
+      mag.assign( nrow, 1. );
+      std::vector<unsigned> seen( nrow, nnew );
+      std::vector< std::pair<unsigned,double> > cand;
+      t_row work;
+      auto const ltcol = []( std::pair<unsigned,double> const& e, unsigned const c ){ return e.first < c; };
+      unsigned count = 0;
+      for( unsigned const c : colord ){
+        if( !( ++count % 64 ) && stop() ) return false;
+        // rows that hold the column: the list may name a row twice, or one that lost its coefficient
+        cand.clear();
+        double amax = 0.;
+        for( unsigned const r : colrow[c] ){
+          if( pivoted[r] || seen[r] == c ) continue;
+          seen[r] = c;
+          auto it = std::lower_bound( row[r].begin(), row[r].end(), c, ltcol );
+          if( it == row[r].end() || it->first != c ) continue;
+          double const a = std::fabs( it->second );
+          if( a <= tol * mag[r] ){ row[r].erase( it ); continue; }
+          cand.push_back( std::make_pair( r, it->second ) );
+          if( a > amax ) amax = a;
+        }
+        std::vector<unsigned>().swap( colrow[c] );
+        if( cand.empty() ) continue;
+        unsigned ip = cand.size();
+        for( unsigned i=0; i<cand.size(); ++i ){
+          if( std::fabs( cand[i].second ) < PIVTHR * amax ) continue;
+          if( ip == cand.size() ){ ip = i; continue; }
+          unsigned const r = cand[i].first, p = cand[ip].first;
+          if( row[r].size() < row[p].size() || ( row[r].size() == row[p].size() && rank[r] < rank[p] ) ) ip = i;
+        }
+        unsigned const p = cand[ip].first;
+        double const ap = cand[ip].second;
+        pivoted[p] = true;
+        double pmax = 0.;
+        for( auto const& [j,v] : row[p] ) if( std::fabs( v ) > pmax ) pmax = std::fabs( v );
+        for( auto const& [r,a] : cand ){
+          if( r == p ) continue;
+          // row r less mul times row p: the two are merged, the column eliminated and the
+          // coefficients that cancel left out; a new coefficient in a column to eliminate is recorded
+          double const mul = a / ap;
+          work.clear();
+          auto ir = row[r].cbegin(), er = row[r].cend();
+          auto ipv = row[p].cbegin(), ep = row[p].cend();
+          while( ir != er || ipv != ep ){
+            if( ipv == ep || ( ir != er && ir->first < ipv->first ) ){ work.push_back( *ir ); ++ir; continue; }
+            if( ir == er || ipv->first < ir->first ){
+              if( ipv->first != c ){
+                work.push_back( std::make_pair( ipv->first, -mul * ipv->second ) );
+                if( ipv->first < nnew ) colrow[ipv->first].push_back( r );
+              }
+              ++ipv; continue;
+            }
+            if( ir->first != c ){
+              double const w = ir->second - mul * ipv->second;
+              if( w != 0. ) work.push_back( std::make_pair( ir->first, w ) );
+            }
+            ++ir; ++ipv;
+          }
+          row[r].assign( work.begin(), work.end() );
+          mag[r] += std::fabs( mul ) * pmax;
+          ops.push_back( { r, p, mul } );
+        }
+      }
+      return true;
+    }
+
 
   //! @brief Products selected for the elimination: constraint and multiplier or divider monomial
   std::vector< std::pair< unsigned, t_SMon const* > > _SelMul, _SelDiv;
@@ -555,7 +672,7 @@ public:
   //! @brief Default Constructor
   SRed
     ()
-    : _MIPexcpt(false), _exhaustive(false), _nord(0), _nvar(0), _nmon(0),
+    : _MIPexcpt(false), _exhaustive(false), _interrupted(false), _order(0), _nord(0), _nvar(0), _nmon(0),
       _posord(nullptr), _expmon(nullptr), _binom(nullptr)
     {}
 
@@ -583,6 +700,18 @@ public:
     ()
     const
     { return _exhaustive; }
+
+  //! @brief Whether the last search was abandoned because it took longer than options.TIMELIMIT: it then returns no reduction constraint
+  bool interrupted
+    ()
+    const
+    { return _interrupted; }
+
+  //! @brief Order at which the last search was made: options.ORDER, or a lower one if the number of products exceeded options.PRODMAX -- 0 if it did at order 1, and no search was made
+  unsigned order
+    ()
+    const
+    { return _order; }
 
   //! @brief Declare the variables <a>Par</a> as parameters, in place of any declared before: they are treated like coefficients, so that the reduction constraints hold for all their values (a monomial stands for its part in the other variables; parameters are neither multipliers nor dividers; terms cancel only if they hold the same parameters). Call without argument for no parameter. To be set before set_monomials and search_reductions
   void set_parameter
@@ -818,6 +947,8 @@ SRed<KEY,COMP>::search_reductions
   bool const LINEARIZE )
 {
   _Reduc_reset();
+  _interrupted = false;
+  _order = options.ORDER;
   if( ndxSPol.empty() ) return 0;
 #ifdef CANON__SRED_DEBUG
   for( auto const& i : ndxSPol )
@@ -838,6 +969,21 @@ SRed<KEY,COMP>::search_reductions
   _SetVar.clear();
   for( auto const& [var,ord] : _VarDeg.expr )
     _SetVar.insert( var );
+
+  // Order of the search: the highest one, up to options.ORDER, whose products -- the constraints
+  // times the monomials of degree 1 up to the order -- are no more than options.PRODMAX
+  auto const tstart = std::chrono::steady_clock::now();
+  auto const overtime = [this,&tstart](){
+    return std::chrono::duration<double>( std::chrono::steady_clock::now() - tstart ).count() > options.TIMELIMIT; };
+  _exhaustive = false;
+  _order = 0;
+  double nmul = 1.;
+  for( unsigned ord=1; ord<=options.ORDER; ++ord ){
+    nmul *= double( _SetVar.size() + ord ) / double( ord );
+    if( options.PRODMAX && ( nmul - 1. ) * ndxSPol.size() > options.PRODMAX ) break;
+    _order = ord;
+  }
+  if( !_order ) return 0;
 
   // Generate set of multiplier/divider monomials
   _sizemon();
@@ -897,6 +1043,10 @@ SRed<KEY,COMP>::search_reductions
       kmon.tord += exp;
     }
     if( !kmon.tord ) continue;
+    if( overtime() ){
+      _interrupted = true;
+      return 0;
+    }
     auto [ktmon,ins] = _SetMonOp.insert( kmon );
     bool const divok = _divok( kmon );
 #ifdef CANON__SRED_DEBUG
@@ -912,7 +1062,7 @@ SRed<KEY,COMP>::search_reductions
       bool skipmul = false;
       if( options.PRUNE )
         for( unsigned b=0; b<ctrnlead[i] && !skipmul; ++b )
-          skipmul = ( lead[b].tord && lead[b].subseteq( kmon ) && kmon.tord + ctrdeg[i] <= options.ORDER + lead[b].tord );
+          skipmul = ( lead[b].tord && lead[b].subseteq( kmon ) && kmon.tord + ctrdeg[i] <= _order + lead[b].tord );
       if( skipmul ) _Skip.insert( std::make_pair( i, &*ktmon ) );
       for( auto const& [mon,coef] : (pSPol[i].*mapmon)() ){
         if( coef == 0. ) continue;
@@ -950,6 +1100,10 @@ SRed<KEY,COMP>::search_reductions
   _select( ndxSPol );
   if( _MIPexcpt ){
     _RedCtr.clear();
+    return 0;
+  }
+  if( overtime() ){
+    _interrupted = true;
     return 0;
   }
 
@@ -999,9 +1153,10 @@ SRed<KEY,COMP>::search_reductions
     std::cout << "_new[" << monnew->display(0) << "]: " << pos << std::endl;
 #endif
 
-  // The selected products, scaled, are the rows of a dense matrix over the new monomials first,
-  // then the existing ones (stored by columns: column r holds product r). The products are
-  // ordered by increasing multiplier degree, so the reduction constraints of lowest order come first
+  // The selected products, scaled, are the sparse rows of a matrix over the new monomials first,
+  // then the existing ones: a product holds a few monomials only, whatever the number of products.
+  // The products are ordered by increasing multiplier degree, so the reduction constraints of
+  // lowest order come first
   unsigned const nrow = _rhs.size(), nnew = _new.size();
   double const tol = options.RKRTOL;
   std::map< t_SMon, unsigned, lt_SMon<COMP> > colmon;
@@ -1028,54 +1183,40 @@ SRed<KEY,COMP>::search_reductions
       colmon.insert( std::make_pair( mon, colmon.size() ) );
     }
   }
-  unsigned const nexi = colmon.size(), ncol = nnew + nexi;
-  arma::mat T( ncol, nrow, arma::fill::zeros );
+  unsigned const nexi = colmon.size();
+  std::vector<t_row> row( nrow );
   for( unsigned irow=0; irow<nrow; ++irow ){
+    row[irow].reserve( _coef[irow].size() + _rhs[irow].mapmon().size() );
     for( auto const& [monnew,coef] : _coef[irow] )
-      T( _new[monnew], irow ) = coef;
+      row[irow].push_back( std::make_pair( _new[monnew], coef ) );
     for( auto const& [mon,coef] : _rhs[irow].mapmon() )
-      if( coef != 0. ) T( nnew + colmon[mon], irow ) = coef;
+      if( coef != 0. ) row[irow].push_back( std::make_pair( nnew + colmon[mon], coef ) );
+    std::sort( row[irow].begin(), row[irow].end() );
   }
-  std::vector<unsigned> active( nrow );
+  std::vector<unsigned> active( nrow ), rank( nrow );
   for( unsigned irow=0; irow<nrow; ++irow ) active[irow] = irow;
   std::stable_sort( active.begin(), active.end(),
     [&roword]( unsigned const i, unsigned const j ){ return roword[i] < roword[j]; } );
+  for( unsigned k=0; k<nrow; ++k ) rank[active[k]] = k;
 
-  // Gaussian elimination of the new monomials, one at a time. The pivot is the first product,
-  // in the order above, whose coefficient is within a factor 10 of the largest one, so that the
-  // multipliers stay bounded. mag[r] adds up the sizes of what was subtracted from product r:
-  // coefficients below RKRTOL*mag[r] are taken as zero. The row operations are recorded
-  struct t_op{ unsigned row, piv; double mul; };
+  // Gaussian elimination of the new monomials, one at a time, on the sparse rows. mag[r] adds up
+  // the sizes of what was subtracted from product r: coefficients below RKRTOL*mag[r] are taken as
+  // zero. The row operations are recorded
+  std::vector<bool> pivoted;
+  std::vector<double> mag;
   std::vector<t_op> ops;
-  std::vector<double> mag( nrow, 1. );
-  for( unsigned c=0; c<nnew && ncol; ++c ){
-    double amax = 0.;
-    for( unsigned const r : active ){
-      double const a = std::fabs( T(c,r) );
-      if( a <= tol * mag[r] ){ T(c,r) = 0.; continue; }
-      if( a > amax ) amax = a;
-    }
-    if( amax == 0. ) continue;
-    unsigned ip = 0;
-    for( ; ip<active.size(); ++ip )
-      if( std::fabs( T(c,active[ip]) ) >= 1.0 * amax ) break;
-    unsigned const p = active[ip];
-    active.erase( active.begin() + ip );
-    double const pmax = arma::abs( T.col(p) ).max();
-    for( unsigned const r : active ){
-      double const a = T(c,r);
-      if( a == 0. ) continue;
-      double const mul = a / T(c,p);
-      T.col(r).subvec( c, ncol-1 ) -= mul * T.col(p).subvec( c, ncol-1 );
-      T(c,r) = 0.;
-      mag[r] += std::fabs( mul ) * pmax;
-      ops.push_back( { r, p, mul } );
-    }
+  if( !_eliminate( row, nnew, rank, tol, pivoted, mag, ops, overtime ) ){
+    _interrupted = true;
+    return 0;
   }
 
   // Orthonormal basis, over the existing monomials, of the polynomials that are already known:
-  // the constraints themselves, then the reduction constraints as they are found
-  double const tolind = 1e2 * tol;
+  // the constraints themselves, then the reduction constraints as they are found. A constraint
+  // enters the basis if it stands out of the span of the others by more than tolind. A reduction
+  // constraint must stand out by much more, tolnew: a combination that differs from the known
+  // polynomials by rounding errors only is not a new one, and as an equality in a relaxation it
+  // would contradict them
+  double const tolind = 1e2 * tol, tolnew = std::sqrt( tol ), tolres = 1e-3 * tol;
   std::vector<arma::vec> basis;
   auto remainder = [&basis]( arma::vec v ){
     double const nrm = arma::norm( v );
@@ -1085,31 +1226,42 @@ SRed<KEY,COMP>::search_reductions
       for( auto const& q : basis ) v -= arma::dot( q, v ) * q;
     return v;
   };
-  auto append_if_independent = [&]( arma::vec const& v ){
+  auto append_if_independent = [&]( arma::vec const& v, double const thres ){
     arma::vec const w = remainder( v );
     double const nrm = arma::norm( w );
-    if( nrm <= tolind ) return false;
+    if( nrm <= thres ) return false;
     basis.push_back( w / nrm );
     return true;
   };
   for( auto const& pol : ctrpol ){
     arma::vec v( nexi, arma::fill::zeros );
     for( auto const& [mon,coef] : pol ) v( colmon[mon] ) = coef;
-    append_if_independent( v );
+    append_if_independent( v, tolind );
   }
 
   // A product left without pivot is a combination of products without any new monomial: a
   // candidate reduction constraint. If it does not vanish and is not in the span of the basis,
   // the multipliers of the products are recovered by replaying the row operations backwards and
-  // the combination is computed anew from the products: it is retained if the new monomials
-  // cancel in it, and if it is linearly independent of the basis
+  // the combination is computed anew from the products. It is retained if the new monomials
+  // cancel in it to rounding errors -- to within tolres of the sum of the magnitudes of the
+  // multipliers, the coefficients of a product being no larger than 1 -- and if it stands out of
+  // the span of the basis
   _RedCtr.clear();
   std::vector<double> y( nrow );
   for( unsigned const r : active ){
     if( !nexi ) break;
-    arma::vec const b = T.col(r).subvec( nnew, ncol-1 );
+    if( pivoted[r] ) continue;
+    arma::vec b( nexi, arma::fill::zeros );
+    for( auto const& [col,coef] : row[r] )
+      if( col >= nnew ) b( col - nnew ) = coef;
     if( arma::abs( b ).max() <= tol * mag[r] ) continue;
-    if( arma::norm( remainder( b ) ) <= tolind ) continue;
+    if( arma::norm( remainder( b ) ) <= tolnew ) continue;
+    if( overtime() ){
+      _RedCtr.clear();
+      _ndxCtrUse.clear();
+      _interrupted = true;
+      return 0;
+    }
 
     std::fill( y.begin(), y.end(), 0. );
     y[r] = 1.;
@@ -1130,9 +1282,9 @@ SRed<KEY,COMP>::search_reductions
     for( auto const& [monnew,coef] : resnew )
       if( std::fabs( coef ) > resmax ) resmax = std::fabs( coef );
     double const cmax = arma::abs( v ).max();
-    if( cmax <= tolind * ysum || resmax > tolind * cmax ) continue;
+    if( resmax > tolres * ysum || cmax <= tolind * ysum ) continue;
     v /= cmax;
-    if( !append_if_independent( v ) ) continue;
+    if( !append_if_independent( v, tolnew ) ) continue;
 
     t_SPoly red( _zero() );
     for( auto const& [mon,col] : colmon )
@@ -1668,9 +1820,9 @@ SRed<KEY,COMP>::_sizemon
 {
   //if( _SetVar.empty() ) throw Exceptions( Exceptions::SIZE );
 
-  if( _nvar == _SetVar.size() && _nord == options.ORDER ) return;
+  if( _nvar == _SetVar.size() && _nord == _order ) return;
   _nvar = _SetVar.size();
-  _nord = options.ORDER;
+  _nord = _order;
 
   _cleanmon();
   _binom = new t_size[_nord?(_nvar+_nord-1)*(_nord+1):_nvar];

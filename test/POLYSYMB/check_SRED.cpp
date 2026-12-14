@@ -34,6 +34,8 @@
 //    span of those of the exhaustive search; so does the selection after pruning in these models
 //  - an example where the selection after pruning misses a reduction constraint that the
 //    exhaustive search, and the selection without pruning, find
+//  - limits of a search: with more products than PRODMAX at the order asked, the search is made
+//    at the highest order that has no more, or not at all; a search past TIMELIMIT is abandoned
 // And for reduction orders 1 to 3, with index variables:
 //  - the reduction constraints are linearly independent of each other and of the equality
 //    constraints, involve no monomial outside the monomial set, and their number does not
@@ -574,6 +576,39 @@ int main( int argc, char** argv )
       CHECK( SR2.exhaustive() && SR2.RedCtr().size() == SR.RedCtr().size() && rank( coefficients( both ) ) == rk,
              "same model, default settings: exhaustive search, " << SR2.RedCtr().size() << " reduction constraints with the same span" );
     }
+  }
+
+  std::cout << "\n=== LIMITS OF A SEARCH" << std::endl;
+  {
+    // FT x1 = F1, FT x2 = F2 and x1 + x2 = 1: 5 variables and 3 constraints, hence 15 products at
+    // order 1 and 60 at order 2
+    typedef mc::SPoly<> POL;
+    std::vector<POL> X( 5 ); for( unsigned i=0; i<5; ++i ) X[i].var( i );
+    std::vector<POL> const F = { X[3]*X[0] - X[1], X[4]*X[0] - X[2], X[3] + X[4] - 1. };
+    mc::SRed<> SR;
+    SR.set_monomials( F.size(), F.data(), &POL::mapmon );
+    SR.search_reductions( F.size(), F.data(), &POL::mapmon, false );
+    unsigned const n1 = SR.RedCtr().size();
+    CHECK( n1 && SR.order() == 1 && !SR.interrupted() && SR.options.PRODMAX == 1000000 && SR.options.TIMELIMIT == 600.,
+           "PRODMAX is 1000000 and TIMELIMIT 600 s by default; search at order 1 made at order 1, not interrupted ("
+           << n1 << " reduction constraint(s))" );
+    unsigned const prodmax[5] = { 0, 60, 59, 15, 14 }, order[5] = { 2, 2, 1, 1, 0 };
+    bool ok = true;
+    for( unsigned k=0; k<5; ++k ){
+      mc::SRed<> SR2; SR2.options.ORDER = 2; SR2.options.PRODMAX = prodmax[k];
+      SR2.set_monomials( F.size(), F.data(), &POL::mapmon );
+      SR2.search_reductions( F.size(), F.data(), &POL::mapmon, false );
+      ok = ok && SR2.order() == order[k] && !SR2.interrupted() && SR2.RedCtr().size() == ( order[k]? n1: 0 );
+    }
+    CHECK( ok, "order 2 with PRODMAX at 0 (no limit), 60, 59, 15 and 14: search at order 2, 2, 1, 1, and none -- "
+           "with the reduction constraints of that order" );
+    SR.options.TIMELIMIT = -1.;
+    unsigned const nlin = SR.search_reductions( F.size(), F.data(), &POL::mapmon );
+    CHECK( !nlin && SR.interrupted() && SR.RedCtr().empty() && SR.ElimMon().empty(),
+           "time limit passed: search abandoned, without reduction constraint" );
+    SR.options.TIMELIMIT = 600.;
+    SR.search_reductions( F.size(), F.data(), &POL::mapmon, false );
+    CHECK( !SR.interrupted() && SR.RedCtr().size() == n1, "the same object with the time limit restored: search made" );
   }
 
   std::cout << "\n=== VARIABLES EXCLUDED FROM THE DIVIDERS" << std::endl;

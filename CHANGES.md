@@ -104,6 +104,34 @@ gaps.
   any.  `SRed` searches products and divisions of the constraints by monomials in one graph, with the redundant
   products removed first.  In `MINLPREF`, each of these MIPs runs in the time left and within its own
   `MIPSLV.TIMELIMIT` (600 s), and returns its best selection at that limit.
+* **`mc::SRed`: sparse elimination, limits of a search, and a stricter test of what it returns.**  The products
+  selected were eliminated in a dense matrix, products by monomials, although a product holds a few monomials
+  only: 0.2 GB for `wastewater05m2` of MINLPLib at order 1, 3.9 GB and 12 s for two copies of it in one model,
+  20 GB for three, and at order 2 `std::bad_alloc` (614 GB asked) -- for no reduction constraint in any of them.
+  The elimination now works on sparse rows, with pivots chosen to keep them sparse (the new monomials by
+  increasing number of products that hold them; the product with the fewest monomials among those whose coefficient
+  is within a factor 10 of the largest): 0.05 s for four copies, and 3 s in 180 MB for the matrix of order 2,
+  295062 products by 259940 new monomials.
+  - **Invalid reduction constraints at order 2.**  With the pivot on the largest coefficient, the matrix filled in
+    (30 times its nonzeros on `kriging_peaks-full010`, order 2) and rounding errors were taken for pivots: 7028
+    found for a matrix of rank 6936 (singular values: a gap from 6.6e-6 to 3.5e-15 there).  14 reduction constraints
+    were returned that are combinations of the constraints plus rounding errors of 1e-7, and the relaxation with
+    them was infeasible over the box of a feasible model -- in `MINLGO` the root node was fathomed and the
+    incumbent reported as optimal.  The new pivots find the rank, and no reduction constraint of order 2 on that
+    model.  Whatever the pivots, a combination is now retained only if its new monomials cancel to rounding errors
+    (within `RKRTOL`/1000 of the sum of the magnitudes of its multipliers; it was 100 `RKRTOL` of its largest
+    coefficient) and if it stands out of the span of the constraints and of those retained by the square root of
+    `RKRTOL` (it was 100 `RKRTOL`).  At order 1 on 52 models of MINLPLib the reduction constraints cancel to 2e-16
+    and stand out by 1e-2 or more; the invalid ones cancelled to 1e-11 and stood out by 1e-7.
+  - **Limits** (options `PRODMAX`, 1000000, and `TIMELIMIT`, 600 s; properties `order` and `interrupted`).  The
+    number of products is the number of constraints times the number of monomials of degree 1 up to the order: if
+    it exceeds `PRODMAX`, the search is made at the highest order at which it does not, and not at all if it does at
+    order 1.  A search past its time limit -- in `MINLPREF`, the time left -- is abandoned without reduction
+    constraint: there was no test of the time, and `kriging_peaks-full030` at order 2 ran past the limit of the
+    presolve.  `MINLPREF` displays both.
+  - Order 1 on 52 models of MINLPLib (`REFORM = 1`, `REDCUTS = 1`): the same 199 reduction constraints on 10
+    models, and the same relaxation bounds on all, to the last digit.  The reduction constraints of a large
+    elimination may be other combinations of the same products, with the same span.
 * **`mc::SQuad` is in MC++ again** (`squad.hpp` of MC++ 5.2): the decomposition of sparse polynomials into quadratic
   forms -- `process`, `tighten`, `check`, the parameters, the reduction constraints -- needs no solver and serves
   the relaxations of polynomials there (`mc::FFSPoly`).  CANON keeps the minimisation of the number of auxiliary

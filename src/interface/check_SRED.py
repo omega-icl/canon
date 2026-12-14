@@ -16,6 +16,10 @@
 #    nor dividers; the monomials linearized have no parameter in their coefficients; pruning gives
 #    the same reduction constraints; a parameter that is in no polynomial changes nothing
 #  - the options belong to the object; a MIP solver that is not in this build is refused
+#  - limits of a search: with more products than PRODMAX at the order asked, the search is made at
+#    the highest order that has no more, or not at all; a search past TIMELIMIT is abandoned
+#  - a large model: many copies of a model in separate variables give the reduction constraints
+#    of each copy
 #  - selection of the products (orders 1 and 2): by default all the products that can take part
 #    in a reduction constraint are used (exhaustive search); a selection by matching, by MIP and
 #    by the linear relaxation of the MIP give as many reduction constraints, in the span of those
@@ -369,6 +373,45 @@ for RED, POLY in ( ( canon.SRed, pymc.SPoly ), ( canon.FFRed, pymc.FFPoly ) ):
          and A.options.SELECT == RED.Options.MATCH and A.options.PRUNE and A.options.ALLMAX == 2000, "options copied, assigned and reset" )
   B.options.MIPSLV = MIPSLV.Options(); B.options.MIPSLV.TIMELIMIT = 7.
   check( B.options.MIPSLV.TIMELIMIT == 7., "MIP solver options assigned from MIPSLV.Options" )
+
+  # Limits of a search. BALANCE has 5 variables and 3 constraints: 15 products at order 1, 60 at order 2
+  print( "\n=== LIMITS OF A SEARCH" )
+  NX, NC, nodiv, F, point = MODELS["BALANCE (with multiplication)"]
+  X, key, DAG = variables( POLY, NX ); P = F( X )
+  SR = environment( RED )
+  check( SR.options.PRODMAX == 1000000 and SR.options.TIMELIMIT == 600., "PRODMAX is 1000000 and TIMELIMIT 600 s by default" )
+  SR.set_monomials( P ); SR.search_reductions( P[:NC], LINEARIZE=False ); n1 = len( SR.RedCtr )
+  check( n1 > 0 and SR.order == 1 and not SR.interrupted, "search at order 1: made at order 1, not interrupted (%d reduction constraints)" % n1 )
+  res = []
+  for prodmax, order in ( ( 0, 2 ), ( 60, 2 ), ( 59, 1 ), ( 15, 1 ), ( 14, 0 ) ):
+    SR = environment( RED ); SR.options.ORDER = 2; SR.options.PRODMAX = prodmax
+    SR.set_monomials( P ); SR.search_reductions( P[:NC], LINEARIZE=False )
+    res.append( SR.order == order and not SR.interrupted and len( SR.RedCtr ) == ( n1 if order else 0 ) )
+  check( all( res ), "order 2 with PRODMAX at 0 (no limit), 60, 59, 15 and 14: search at order 2, 2, 1, 1, and none -- "
+         "with the reduction constraints of that order" )
+  SR = environment( RED ); SR.options.TIMELIMIT = -1.
+  SR.set_monomials( P ); nred = SR.search_reductions( P[:NC] )
+  check( nred == 0 and SR.interrupted and len( SR.RedCtr ) == 0 and len( SR.ElimMon ) == 0,
+         "time limit passed: search abandoned, without reduction constraint" )
+  SR.options.TIMELIMIT = 600.; SR.search_reductions( P[:NC], LINEARIZE=False )
+  check( not SR.interrupted and len( SR.RedCtr ) == n1, "the same object with the time limit restored: search made" )
+
+  # A large model: 60 copies of BALANCE in separate variables, 300 variables, 180 constraints and 54000 products.
+  # Each copy gives the reduction constraints of one, by the exhaustive search and by the selection by matching
+  NCOPY = 60
+  X, key, DAG = variables( POLY, NX*NCOPY )
+  P = [ p for c in range( NCOPY ) for p in F( X[NX*c:NX*(c+1)] )[:NC] ]
+  for allmax in ( 2000, 0 ):
+    SR = environment( RED ); SR.options.ALLMAX = allmax; SR.set_monomials( P )
+    SR.search_reductions( P, LINEARIZE=False )
+    worst = 0.
+    for trial in range( 3 ):
+      at = dict( zip( key, [ v for c in range( NCOPY ) for v in point( [ random.uniform( 1., 2. ) for i in range( NX ) ] ) ] ) )
+      worst = max( [ worst ] + [ abs( r.eval( at ) ) / max( 1., magnitude( r, at ) ) for r in SR.RedCtr ] )
+    check( len( SR.RedCtr ) == NCOPY*n1 and SR.exhaustive == ( allmax > 0 ) and not SR.interrupted and worst < 1e-9,
+           "%d copies of BALANCE, %d products, %s: %d reduction constraints, %d for each copy, which vanish at feasible "
+           "points (worst %.1e)" % ( NCOPY, len( P )*len( X ), "exhaustive search" if allmax else "selection by matching",
+                                    len( SR.RedCtr ), n1, worst ) )
 
   NX, NC, nodiv, F, point = MODELS["BALANCE (with division)"]
   X, key, DAG = variables( POLY, NX ); P = F( X )
