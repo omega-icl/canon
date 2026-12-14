@@ -379,7 +379,7 @@ for RED, POLY in ( ( canon.SRed, pymc.SPoly ), ( canon.FFRed, pymc.FFPoly ) ):
   NX, NC, nodiv, F, point = MODELS["BALANCE (with multiplication)"]
   X, key, DAG = variables( POLY, NX ); P = F( X )
   SR = environment( RED )
-  check( SR.options.PRODMAX == 1000000 and SR.options.TIMELIMIT == 600., "PRODMAX is 1000000 and TIMELIMIT 600 s by default" )
+  check( SR.options.PRODMAX == 5000000 and SR.options.TIMELIMIT == 600., "PRODMAX is 5000000 and TIMELIMIT 600 s by default" )
   SR.set_monomials( P ); SR.search_reductions( P[:NC], LINEARIZE=False ); n1 = len( SR.RedCtr )
   check( n1 > 0 and SR.order == 1 and not SR.interrupted, "search at order 1: made at order 1, not interrupted (%d reduction constraints)" % n1 )
   res = []

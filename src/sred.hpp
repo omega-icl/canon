@@ -56,7 +56,7 @@ The new monomials are eliminated from the products by Gaussian elimination, one 
 .
 Coefficients are scaled to a largest magnitude of 1 in each product, and those below <tt>RKRTOL</tt> times the sum of the magnitudes subtracted from a product in the course of the elimination are taken as zero.
 
-<b>Limits.</b> The number of products grows as the number of constraints times the number of variables to the power of the order. If it exceeds <tt>PRODMAX</tt> at the order <tt>ORDER</tt>, the search is made at the highest order at which it does not (mc::SRed::order), and not at all if it does at order 1. A search that takes longer than <tt>TIMELIMIT</tt> is abandoned, without reduction constraint (mc::SRed::interrupted).
+<b>Limits.</b> The number of products grows as the number of constraints times the number of variables to the power of the order. They are enumerated with their monomials as lists of integers, and their new monomials numbered through a hash table: about 0.1 GB and one second for a million products. If it exceeds <tt>PRODMAX</tt> at the order <tt>ORDER</tt>, the search is made at the highest order at which it does not (mc::SRed::order), and not at all if it does at order 1. A search that takes longer than <tt>TIMELIMIT</tt> is abandoned, without reduction constraint (mc::SRed::interrupted).
 
 <b>Divisions.</b> With <tt>NODIV</tt> set to false, each constraint is also divided by each monomial \f$t\f$ of degree 1 up to the order. A term of the quotient \f$f_\lambda/t\f$ that is not a monomial, because \f$t\f$ does not divide it, counts as new, and the search proceeds as above. A reduction constraint obtained with a division is <i>not</i> implied by the constraints everywhere: \f$f_\lambda({\bf v})/t({\bf v})\f$ vanishes wherever \f$f_\lambda\f$ does and \f$t({\bf v})\neq 0\f$, but not necessarily where \f$t({\bf v})=0\f$. For instance, dividing \f$v_0v_1+v_0v_2-v_0=0\f$ by \f$v_0\f$ gives \f$v_1+v_2-1=0\f$, which the points with \f$v_0=0\f$ and \f$v_1+v_2\neq 1\f$ violate although they satisfy the original constraint. Such a reduction constraint is therefore implied only if none of the variables of its dividers can be zero. mc::SRed does not know the range of the variables: the variables that can be zero are to be listed in the option <tt>NODIVVAR</tt>, and no constraint is then divided by a monomial that holds one of them (they are still used as multipliers). mc::MINLPREF fills this set from the variable bounds. Divisions by a variable that can be zero remain possible, by leaving it out of <tt>NODIVVAR</tt>, when the solutions lost in this way are of no interest.
 
@@ -157,7 +157,7 @@ The available options are the following:
  <TR><TD><tt>mc::SRed::Options::NODIVVAR</tt> <TD><tt>std::set<KEY,COMP></tt> <TD>empty <TD>Variables excluded from the dividers when divisions are enabled, e.g. those whose range contains zero: no constraint is divided by a monomial that holds one of them
  <TR><TD><tt>mc::SRed::Options::PRUNE</tt> <TD><tt>bool</tt> <TD>true <TD>Whether to remove the products that are combinations of other products through the identities \f$f_\lambda\cdot f_\mu - f_\mu\cdot f_\lambda = 0\f$
  <TR><TD><tt>mc::SRed::Options::ALLMAX</tt> <TD><tt>unsigned int</tt> <TD>2000 <TD>Largest number of products for which all of them are passed to the elimination, after removing those that hold a new monomial found in no other product: the search is then exhaustive. A selection is made beyond this number, or always with 0
- <TR><TD><tt>mc::SRed::Options::PRODMAX</tt> <TD><tt>unsigned int</tt> <TD>1000000 <TD>Largest number of products that are enumerated -- the number of constraints times the number of monomials of degree 1 up to the order in the participating variables. If the order <tt>ORDER</tt> gives more, the search is made at the highest order that does not, and is not made if order 1 gives more (see mc::SRed::order); 0 for no limit
+ <TR><TD><tt>mc::SRed::Options::PRODMAX</tt> <TD><tt>unsigned int</tt> <TD>5000000 <TD>Largest number of products that are enumerated -- the number of constraints times the number of monomials of degree 1 up to the order in the participating variables. If the order <tt>ORDER</tt> gives more, the search is made at the highest order that does not, and is not made if order 1 gives more (see mc::SRed::order); 0 for no limit
  <TR><TD><tt>mc::SRed::Options::TIMELIMIT</tt> <TD><tt>double</tt> <TD>600 <TD>Time limit of a search, in seconds of wall-clock time: a search that takes longer is abandoned, without reduction constraint (see mc::SRed::interrupted)
  <TR><TD><tt>mc::SRed::Options::SELECT</tt> <TD><tt>int</tt> <TD>mc::SRed::Options::MATCH <TD>Selection of the products when not all of them are passed to the elimination: <tt>MATCH</tt>, by maximum matching between the products and the new monomials, without solver; <tt>MIP</tt>, by mixed-integer program with <tt>MIPSLV</tt>, or its linear relaxation with <tt>MIPSLV.CONTRELAX</tt>
  <TR><TD><tt>mc::SRed::Options::REDTOL</tt> <TD><tt>double</tt> <TD>1e-3 <TD>With <tt>SELECT=MIP</tt>, tolerance on new monomials in objective function to penalize operations that do not create redundancy
@@ -212,6 +212,7 @@ bilinear programming problems</A>, <i>Journal of Global Optimization</i>, <b>2</
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 #include <armadillo>
 
@@ -297,7 +298,7 @@ public:
         SELECT        = MATCH;
         PRUNE         = true;
         ALLMAX        = 2000;
-        PRODMAX       = 1000000;
+        PRODMAX       = 5000000;
         TIMELIMIT     = 600;
         MIPSLV.reset();
         MIPSLV.FEASTOL    = 1e-7;
@@ -374,7 +375,7 @@ public:
     bool PRUNE;
     //! @brief Largest number of products for which all of them are passed to the elimination, after removing those that hold a new monomial found in no other product: the search is then exhaustive for the order, and no selection is made. Beyond this number, a selection is made with SELECT (default: 2000; 0 to always make a selection)
     unsigned ALLMAX;
-    //! @brief Largest number of products of a constraint with a multiplier that are enumerated: if the order ORDER gives more, the search is made at the highest order that does not, and is not made if order 1 gives more (see mc::SRed::order). The number of products is the number of constraints times the number of monomials of degree 1 up to the order in the participating variables; 0 for no limit (default: 1000000)
+    //! @brief Largest number of products of a constraint with a multiplier that are enumerated: if the order ORDER gives more, the search is made at the highest order that does not, and is not made if order 1 gives more (see mc::SRed::order). The number of products is the number of constraints times the number of monomials of degree 1 up to the order in the participating variables; 0 for no limit (default: 5000000)
     unsigned PRODMAX;
     //! @brief Time limit of a search, in seconds of wall-clock time: a search that takes longer is abandoned, without reduction constraint (see mc::SRed::interrupted) (default: 600)
     double TIMELIMIT;
@@ -433,17 +434,216 @@ protected:
   //! @brief Set of multiplier/divider monomials in reduction problem
   set_SMon _SetMonOp;
 
-  //! @brief Set of new candidate monomials in reduction problem
-  set_SMonExt _SetMonNew;
-
   //! @brief Set of particpating variables in reduction problem
   set_SVar _SetVar;
 
-  //! @brief Map of new monomials created upon multiplying a polynomial constraint with a multiplier monomial
-  map_CtrMon _NewMul;
+  //! @brief Monomial as the list of its variables and exponents: index of a variable, exponent, index of the next variable, ..., by increasing index and without zero exponent. The exponents of a quotient may be negative
+  typedef std::vector<int> t_key;
 
-  //! @brief Map of new monomials created upon dividing a polynomial constraint with a divider monomial
-  map_CtrMon _NewDiv;
+  //! @brief Monomials in the form t_key, numbered in the order they are entered: the lists are stored one after the other, and found through a hash table
+  struct t_Keys
+  {
+    //! @brief The lists, one after the other
+    std::vector<int> data;
+    //! @brief Position of the list of each monomial in data, and end of the last one
+    std::vector<size_t> pos;
+    //! @brief Hash table with open addressing: number of a monomial plus one, 0 for a free slot
+    std::vector<unsigned> slot;
+
+    t_Keys() { clear(); }
+
+    //! @brief Remove the monomials and release their storage
+    void clear
+      ()
+      {
+        std::vector<int>().swap( data );
+        std::vector<size_t>( 1, 0 ).swap( pos );
+        std::vector<unsigned>( 1024, 0 ).swap( slot );
+      }
+
+    //! @brief Number of monomials
+    unsigned size
+      ()
+      const
+      { return pos.size() - 1; }
+
+    //! @brief Hash value of a list
+    static size_t hash
+      ( int const* key, size_t const len )
+      {
+        std::uint64_t h = 1469598103934665603ull;
+        for( size_t k=0; k<len; ++k ){
+          h ^= (std::uint64_t)(unsigned)key[k];
+          h *= 1099511628211ull;
+        }
+        return (size_t)( h ^ ( h >> 29 ) );
+      }
+
+    //! @brief Whether monomial <a>i</a> is <a>key</a>
+    bool same
+      ( unsigned const i, t_key const& key )
+      const
+      {
+        return pos[i+1] - pos[i] == key.size() && std::equal( key.begin(), key.end(), data.begin() + pos[i] );
+      }
+
+    //! @brief Number of monomial <a>key</a>, size() if it was not entered
+    unsigned find
+      ( t_key const& key )
+      const
+      {
+        size_t const mask = slot.size() - 1;
+        for( size_t s = hash( key.data(), key.size() ) & mask; ; s = ( s + 1 ) & mask ){
+          if( !slot[s] ) return size();
+          if( same( slot[s]-1, key ) ) return slot[s]-1;
+        }
+      }
+
+    //! @brief Number of monomial <a>key</a>, which is entered if it was not
+    unsigned enter
+      ( t_key const& key )
+      {
+        size_t mask = slot.size() - 1, s = hash( key.data(), key.size() ) & mask;
+        for( ; slot[s]; s = ( s + 1 ) & mask )
+          if( same( slot[s]-1, key ) ) return slot[s]-1;
+        unsigned const i = size();
+        data.insert( data.end(), key.begin(), key.end() );
+        pos.push_back( data.size() );
+        slot[s] = i + 1;
+        // the table is kept at most half full
+        if( 2 * pos.size() > slot.size() ){
+          std::vector<unsigned> big( 2 * slot.size(), 0 );
+          mask = big.size() - 1;
+          for( unsigned j=0; j<=i; ++j ){
+            size_t t = hash( data.data() + pos[j], pos[j+1] - pos[j] ) & mask;
+            while( big[t] ) t = ( t + 1 ) & mask;
+            big[t] = j + 1;
+          }
+          slot.swap( big );
+        }
+        return i;
+      }
+  };
+
+  //! @brief Term of a constraint: its monomial, and the part of it in the variables that are not parameters
+  struct t_term
+  {
+    t_key full, var;
+    unsigned tordvar;
+    bool par;
+  };
+
+  //! @brief Index of the variables and parameters in the monomials of the form t_key, and the reverse
+  std::map<KEY,int,COMP> _VarNdx;
+  std::vector<KEY> _NdxVar;
+
+  //! @brief Multiplier/divider monomials in the order of _SetMonOp, their form t_key and their position
+  std::vector<t_SMon const*> _Mul;
+  std::vector<t_key> _MulKey;
+  std::map<t_SMon const*,unsigned> _MulPos;
+
+  //! @brief Position of each constraint of the search, and its terms with a nonzero coefficient
+  std::map<unsigned,unsigned> _CtrPos;
+  std::vector< std::vector<t_term> > _CtrTerm;
+
+  //! @brief Existing monomials (_SetMon) and new monomials of the products, in the form t_key
+  t_Keys _KeyMon, _KeyNew;
+
+  //! @brief Products of a constraint with a multiplier or a divider, in the order of the multipliers then of the constraints -- those removed as combinations of other products left out: constraint, position of the multiplier, whether it is a division, and the new monomials it creates (those of product r are _ProdNew[_ProdPos[r]] to _ProdNew[_ProdPos[r+1]-1])
+  std::vector<unsigned> _ProdCtr, _ProdMul;
+  std::vector<bool> _ProdDiv;
+  std::vector<size_t> _ProdPos;
+  std::vector<unsigned> _ProdNew;
+
+  //! @brief Whether some of the products are divisions
+  bool _anydiv;
+
+  //! @brief Start of the last search
+  std::chrono::steady_clock::time_point _tstart;
+
+  //! @brief Whether the last search has run past its time limit
+  bool _overtime
+    ()
+    const
+    { return std::chrono::duration<double>( std::chrono::steady_clock::now() - _tstart ).count() > options.TIMELIMIT; }
+
+  //! @brief Form t_key of a monomial
+  template <typename MON>
+  t_key _key
+    ( MON const& mon )
+    const
+    {
+      t_key key;
+      key.reserve( 2 * mon.expr.size() );
+      for( auto const& [var,ord] : mon.expr ){
+        key.push_back( _VarNdx.at( var ) );
+        key.push_back( (int)ord );
+      }
+      return key;
+    }
+
+  //! @brief Extended monomial of a form t_key
+  t_SMonExt _monkey
+    ( t_Keys const& keys, unsigned const i )
+    const
+    {
+      t_SMonExt mon;
+      for( size_t k=keys.pos[i]; k<keys.pos[i+1]; k+=2 )
+        mon.expr[_NdxVar[keys.data[k]]] = keys.data[k+1];
+      return mon;
+    }
+
+  //! @brief Product (<a>sign</a> 1) or quotient (<a>sign</a> -1) <a>c</a> of monomial <a>a</a> by monomial <a>b</a>
+  static void _keyop
+    ( t_key const& a, t_key const& b, int const sign, t_key& c )
+    {
+      c.clear();
+      size_t i = 0, j = 0;
+      while( i < a.size() || j < b.size() ){
+        if( j == b.size() || ( i < a.size() && a[i] < b[j] ) ){
+          c.push_back( a[i] ); c.push_back( a[i+1] ); i += 2;
+        }
+        else if( i == a.size() || b[j] < a[i] ){
+          c.push_back( b[j] ); c.push_back( sign * b[j+1] ); j += 2;
+        }
+        else{
+          int const ord = a[i+1] + sign * b[j+1];
+          if( ord ){ c.push_back( a[i] ); c.push_back( ord ); }
+          i += 2; j += 2;
+        }
+      }
+    }
+
+  //! @brief Whether monomial <a>a</a> divides monomial <a>b</a>, both without negative exponent
+  static bool _keydiv
+    ( t_key const& a, t_key const& b )
+    {
+      size_t j = 0;
+      for( size_t i=0; i<a.size(); i+=2 ){
+        while( j < b.size() && b[j] < a[i] ) j += 2;
+        if( j == b.size() || b[j] != a[i] || b[j+1] < a[i+1] ) return false;
+      }
+      return true;
+    }
+
+  //! @brief Release the products and their monomials, once the selected ones are built
+  void _Prod_reset
+    ()
+    {
+      _KeyMon.clear();
+      _KeyNew.clear();
+      std::vector<unsigned>().swap( _ProdCtr );
+      std::vector<unsigned>().swap( _ProdMul );
+      std::vector<bool>().swap( _ProdDiv );
+      std::vector<size_t>().swap( _ProdPos );
+      std::vector<unsigned>().swap( _ProdNew );
+      std::vector< std::vector<t_term> >().swap( _CtrTerm );
+      std::vector<t_key>().swap( _MulKey );
+      std::vector<t_SMon const*>().swap( _Mul );
+      _MulPos.clear();
+      _CtrPos.clear();
+      _anydiv = false;
+    }
 
   //! @brief Set of original polynomial constraints multiplied or divided to obtain the reduction constraints
   std::set<unsigned> _ndxCtrUse;
@@ -559,9 +759,6 @@ protected:
   //! @brief Products selected for the elimination: constraint and multiplier or divider monomial
   std::vector< std::pair< unsigned, t_SMon const* > > _SelMul, _SelDiv;
 
-  //! @brief Products by a multiplier that are removed as combinations of other products
-  std::set< std::pair< unsigned, t_SMon const* >, lt_CtrMon<COMP> > _Skip;
-
   //! @brief Set of monomials in MIP optimization model
   set_SMon _MIP_SetMon;
 
@@ -578,19 +775,16 @@ protected:
   std::map< std::pair< unsigned, t_SMon const* >, MIPVar, lt_CtrMon<COMP> > _MIP_CtrDiv;
 
   //! @brief map of variables for new monomials from multiplication
-  std::map< t_SMonExt const*, MIPVar, lt_pSMonExt<COMP> > _MIP_NewMul;
+  std::map< unsigned, MIPVar > _MIP_NewMul;
 
   //! @brief map of variables for new monomials from division
-  std::map< t_SMonExt const*, MIPVar, lt_pSMonExt<COMP> > _MIP_NewDiv;
+  std::map< unsigned, MIPVar > _MIP_NewDiv;
 
   //! @brief dense coefficient matrix for constraint reduction
   arma::mat _mat;
 
-  //! @brief sparse coefficient matrix for constraint reduction
-  std::vector< std::map< t_SMonExt const*, double, lt_pSMonExt<COMP> > > _coef;
-  
-  //! @brief coefficient matrix for constraint reduction
-  std::map< t_SMonExt const*, unsigned, lt_pSMonExt<COMP> > _new;
+  //! @brief Coefficients of the new monomials in each product selected: column of the monomial and coefficient
+  std::vector< std::vector< std::pair<unsigned,double> > > _coef;
 
   //! @brief right-hand side vector for constraint reduction
   std::vector< t_SPoly > _rhs;
@@ -672,7 +866,7 @@ public:
   //! @brief Default Constructor
   SRed
     ()
-    : _MIPexcpt(false), _exhaustive(false), _interrupted(false), _order(0), _nord(0), _nvar(0), _nmon(0),
+    : _MIPexcpt(false), _exhaustive(false), _interrupted(false), _order(0), _anydiv(false), _nord(0), _nvar(0), _nmon(0),
       _posord(nullptr), _expmon(nullptr), _binom(nullptr)
     {}
 
@@ -972,9 +1166,8 @@ SRed<KEY,COMP>::search_reductions
 
   // Order of the search: the highest one, up to options.ORDER, whose products -- the constraints
   // times the monomials of degree 1 up to the order -- are no more than options.PRODMAX
-  auto const tstart = std::chrono::steady_clock::now();
-  auto const overtime = [this,&tstart](){
-    return std::chrono::duration<double>( std::chrono::steady_clock::now() - tstart ).count() > options.TIMELIMIT; };
+  _tstart = std::chrono::steady_clock::now();
+  auto const overtime = [this](){ return _overtime(); };
   _exhaustive = false;
   _order = 0;
   double nmul = 1.;
@@ -1031,9 +1224,8 @@ SRed<KEY,COMP>::search_reductions
     }
   }
 
-  // Create sets of new monomials for each polynomial constraint and each multiplier/divider monomial
+  // Multiplier/divider monomials
   for( t_size k=0; k<_nmon; ++k ){
-    // Create candidate multiplier/divider monomial
     t_SMon kmon;
     unsigned j = 0;
     for( auto const& var : _SetVar ){
@@ -1042,105 +1234,153 @@ SRed<KEY,COMP>::search_reductions
       kmon.expr[var] = exp;
       kmon.tord += exp;
     }
-    if( !kmon.tord ) continue;
+    if( kmon.tord ) _SetMonOp.insert( kmon );
+  }
+
+  // The products are enumerated with the monomials as lists of variable indices and exponents
+  // (t_key) -- the variables then the parameters, in their order -- and the new monomials numbered
+  // through a hash table: a product only costs the few operations on integers that its terms take
+  _VarNdx.clear();
+  _NdxVar.clear();
+  {
+    set_SVar all( _SetVar );
+    all.insert( _SetPar.begin(), _SetPar.end() );
+    for( auto const& var : all ){
+      _VarNdx.insert( std::make_pair( var, (int)_NdxVar.size() ) );
+      _NdxVar.push_back( var );
+    }
+  }
+  for( auto const& mon : _SetMon ) _KeyMon.enter( _key( mon ) );
+  for( auto const& mon : _SetMonOp ){
+    _MulPos.insert( std::make_pair( &mon, (unsigned)_Mul.size() ) );
+    _Mul.push_back( &mon );
+    _MulKey.push_back( _key( mon ) );
+  }
+  for( auto const& i : ndxSPol ){
+    _CtrPos.insert( std::make_pair( i, (unsigned)_CtrTerm.size() ) );
+    _CtrTerm.push_back( std::vector<t_term>() );
+    for( auto const& [mon,coef] : (pSPol[i].*mapmon)() ){
+      if( coef == 0. ) continue;
+      // with parameters, a term is new if its part in the other variables is
+      t_term term;
+      term.par  = _haspar( mon );
+      term.full = _key( mon );
+      t_SMon const monvar = ( term.par? _varmon( mon ): mon );
+      term.var  = ( term.par? _key( monvar ): term.full );
+      term.tordvar = monvar.tord;
+      _CtrTerm.back().push_back( term );
+    }
+  }
+  std::vector<t_key> leadkey;
+  for( auto const& mon : lead ) leadkey.push_back( _key( mon ) );
+
+  // New monomials of each product of a constraint with a multiplier or divider, the multipliers in
+  // their order and the constraints in theirs
+  _anydiv = false;
+  t_key key;
+  std::vector<unsigned> divlead;
+  for( unsigned km=0; km<_Mul.size(); ++km ){
     if( overtime() ){
       _interrupted = true;
+      _Prod_reset();
       return 0;
     }
-    auto [ktmon,ins] = _SetMonOp.insert( kmon );
+    t_SMon const& kmon = *_Mul[km];
+    t_key const& kkey = _MulKey[km];
     bool const divok = _divok( kmon );
 #ifdef CANON__SRED_DEBUG
     std::cout << "kmon: " << kmon.display(0) << std::endl;
 #endif
-    // Test if multiplier monomial exists in product with monomials in constraints
+    // Pruning: with g in the span of the constraints before f_i and kmon = h*lm(g), the identity
+    // h*g*f_i = h*f_i*g gives kmon*f_i = -h*(g-lm(g))*f_i + h*f_i*g, a combination of products of
+    // f_i by smaller multipliers and of products of the constraints before f_i by the monomials
+    // of h*f_i, which are in the pool if their degree is within the order. This product adds
+    // nothing to the span of the others and of the constraints: it is removed. The leading
+    // monomials that divide the multiplier are found once for all the constraints
+    divlead.clear();
+    for( unsigned b=0; b<lead.size(); ++b )
+      if( lead[b].tord && _keydiv( leadkey[b], kkey ) ) divlead.push_back( b );
+
+    unsigned ic = 0;
     for( auto const& i : ndxSPol ){
-      // Pruning: with g in the span of the constraints before f_i and kmon = h*lm(g), the identity
-      // h*g*f_i = h*f_i*g gives kmon*f_i = -h*(g-lm(g))*f_i + h*f_i*g, a combination of products of
-      // f_i by smaller multipliers and of products of the constraints before f_i by the monomials
-      // of h*f_i, which are in the pool if their degree is within the order. This product adds
-      // nothing to the span of the others and of the constraints: it is removed
+      std::vector<t_term> const& terms = _CtrTerm[ic++];
       bool skipmul = false;
       if( options.PRUNE )
-        for( unsigned b=0; b<ctrnlead[i] && !skipmul; ++b )
-          skipmul = ( lead[b].tord && lead[b].subseteq( kmon ) && kmon.tord + ctrdeg[i] <= _order + lead[b].tord );
-      if( skipmul ) _Skip.insert( std::make_pair( i, &*ktmon ) );
-      for( auto const& [mon,coef] : (pSPol[i].*mapmon)() ){
-        if( coef == 0. ) continue;
-        // New multiplier term added if not present and has order greater than one
-        // (with parameters, a term is new if its part in the other variables is)
-        t_SMon monnew( kmon );
-        if( mon.tord ) monnew += mon;
-        bool const monpar = _haspar( mon );
-        t_SMon const monvar = ( monpar? _varmon( mon ): t_SMon() );
-        t_SMon const& xmon = ( monpar? monvar: mon );
-        bool const newmul = ( monpar? xmon.tord + kmon.tord > 1 && !_SetMon.count( xmon + kmon )
-                                    : monnew.tord > 1 && !_SetMon.count( monnew ) );
-        if( !skipmul && newmul ){
-          auto [iktmon,ins] = _SetMonNew.insert( monnew );
-          _NewMul[std::make_pair(i,&*ktmon)].insert( &*iktmon );
-#ifdef CANON__SRED_DEBUG
-          std::cout << "  ctr " << i << ", mon " << mon.display(0) << std::endl;
-#endif
+        for( unsigned const b : divlead ){
+          if( b >= ctrnlead[i] ) break;
+          if( kmon.tord + ctrdeg[i] <= _order + lead[b].tord ){ skipmul = true; break; }
         }
-        if( !divok ) continue;
-        // New division term added if not present and has order greater than one
-        if( !kmon.subseteq( xmon ) || ( xmon.tord > kmon.tord+1 && !_SetMon.count( xmon - kmon ) ) ){
-#ifdef CANON__SRED_DEBUG
-          std::cout << "  imon " << mon.display(0) << " - kmon " << kmon.display(0) << std::endl;
-#endif
-          t_SMonExt monnew( mon ); monnew -= kmon;
-          auto [iktmon,ins] = _SetMonNew.insert( monnew );
-          _NewDiv[std::make_pair(i,&*ktmon)].insert( &*iktmon );
+
+      // Multiplication: a term is new if it is not present and has order greater than one
+      if( !skipmul ){
+        _ProdCtr.push_back( i ); _ProdMul.push_back( km ); _ProdDiv.push_back( false );
+        _ProdPos.push_back( _ProdNew.size() );
+        for( auto const& term : terms ){
+          if( term.tordvar + kmon.tord <= 1 ) continue;
+          _keyop( term.var, kkey, 1, key );
+          if( _KeyMon.find( key ) != _KeyMon.size() ) continue;
+          if( term.par ) _keyop( term.full, kkey, 1, key );
+          _ProdNew.push_back( _KeyNew.enter( key ) );
         }
+      }
+
+      // Division: a term is new if the divider does not divide it, or if the quotient is not
+      // present and has order greater than one
+      if( !divok ) continue;
+      _anydiv = true;
+      _ProdCtr.push_back( i ); _ProdMul.push_back( km ); _ProdDiv.push_back( true );
+      _ProdPos.push_back( _ProdNew.size() );
+      for( auto const& term : terms ){
+        if( _keydiv( kkey, term.var ) ){
+          if( term.tordvar <= kmon.tord + 1 ) continue;
+          _keyop( term.var, kkey, -1, key );
+          if( _KeyMon.find( key ) != _KeyMon.size() ) continue;
+        }
+        _keyop( term.full, kkey, -1, key );
+        _ProdNew.push_back( _KeyNew.enter( key ) );
       }
     }
   }
-  
+  _ProdPos.push_back( _ProdNew.size() );
+
   // Select the products: no reduction constraint if the MIP model could not be solved
   _select( ndxSPol );
   if( _MIPexcpt ){
     _RedCtr.clear();
+    _Prod_reset();
     return 0;
   }
-  if( overtime() ){
+  if( _interrupted || overtime() ){
     _interrupted = true;
+    _SelMul.clear();
+    _SelDiv.clear();
+    _Prod_reset();
     return 0;
   }
 
-  // Coefficient matrix and right-hand-side vector holding the reduction constraints
-  std::vector<unsigned> rowctr, roword;
-  for( auto const& [ctr,monop] : _SelMul ){
-    rowctr.push_back( ctr );
-    roword.push_back( monop->tord );
-    _rhs.push_back( _zero() );
-    _coef.push_back( std::map<t_SMonExt const*,double,lt_pSMonExt<COMP>>() );
-    for( auto const& [mon,coef] : (pSPol[ctr].*mapmon)() ){
-      if( coef == 0. ) continue;
-      t_SMonExt monnew( mon ); monnew += *monop;
-      auto itmonnew = _SetMonNew.find( monnew );
-      if( itmonnew == _SetMonNew.end() )
-        _rhs.back() += std::make_pair( mon + *monop, coef );
-      else{
-        _new.insert( std::make_pair( &*itmonnew, _new.size() ) );
-        _coef.back().insert( std::make_pair( &*itmonnew, coef ) );
-      }
-    }
-  }
-
-  for( auto const& [ctr,monop] : _SelDiv ){
-    rowctr.push_back( ctr );
-    roword.push_back( monop->tord );
-    _rhs.push_back( _zero() );
-    _coef.push_back( std::map<t_SMonExt const*,double,lt_pSMonExt<COMP>>() );
-    for( auto const& [mon,coef] : (pSPol[ctr].*mapmon)() ){
-      if( coef == 0. ) continue;
-      t_SMonExt monnew( mon ); monnew -= *monop;
-      auto itmonnew = _SetMonNew.find( monnew );
-      if( itmonnew == _SetMonNew.end() )
-        _rhs.back() += std::make_pair( mon - *monop, coef );
-      else{
-        _new.insert( std::make_pair( &*itmonnew, _new.size() ) );
-        _coef.back().insert( std::make_pair( &*itmonnew, coef ) );
+  // Rows of the selected products: their new monomials, numbered as they come, and their
+  // polynomial in the existing ones
+  std::vector<unsigned> rowctr, roword, newcol( _KeyNew.size(), UINT_MAX );
+  unsigned nnewcol = 0;
+  for( int div=0; div<2; ++div ){
+    for( auto const& [ctr,monop] : ( div? _SelDiv: _SelMul ) ){
+      rowctr.push_back( ctr );
+      roword.push_back( monop->tord );
+      _rhs.push_back( _zero() );
+      _coef.push_back( std::vector< std::pair<unsigned,double> >() );
+      t_key const& kkey = _MulKey[_MulPos.at( monop )];
+      auto iterm = _CtrTerm[_CtrPos.at( ctr )].cbegin();
+      for( auto const& [mon,coef] : (pSPol[ctr].*mapmon)() ){
+        if( coef == 0. ) continue;
+        _keyop( (iterm++)->full, kkey, div? -1: 1, key );
+        unsigned const inew = _KeyNew.find( key );
+        if( inew == _KeyNew.size() ){
+          if( div ) _rhs.back() += std::make_pair( mon - *monop, coef );
+          else      _rhs.back() += std::make_pair( mon + *monop, coef );
+          continue;
+        }
+        if( newcol[inew] == UINT_MAX ) newcol[inew] = nnewcol++;
+        _coef.back().push_back( std::make_pair( newcol[inew], coef ) );
       }
     }
   }
@@ -1149,15 +1389,18 @@ SRed<KEY,COMP>::search_reductions
   unsigned irhs = 0;
   for( auto const& pol : _rhs )
     std::cout << "_rhs[" << irhs++ << "]: " << pol << std::endl;
-  for( auto const& [monnew,pos] : _new )
-    std::cout << "_new[" << monnew->display(0) << "]: " << pos << std::endl;
+  for( unsigned inew=0; inew<_KeyNew.size(); ++inew )
+    if( newcol[inew] != UINT_MAX )
+      std::cout << "_new[" << _monkey( _KeyNew, inew ).display(0) << "]: " << newcol[inew] << std::endl;
 #endif
+  std::vector<unsigned>().swap( newcol );
+  _Prod_reset();
 
   // The selected products, scaled, are the sparse rows of a matrix over the new monomials first,
   // then the existing ones: a product holds a few monomials only, whatever the number of products.
   // The products are ordered by increasing multiplier degree, so the reduction constraints of
   // lowest order come first
-  unsigned const nrow = _rhs.size(), nnew = _new.size();
+  unsigned const nrow = _rhs.size(), nnew = nnewcol;
   double const tol = options.RKRTOL;
   std::map< t_SMon, unsigned, lt_SMon<COMP> > colmon;
   for( unsigned irow=0; irow<nrow; ++irow ){
@@ -1187,8 +1430,8 @@ SRed<KEY,COMP>::search_reductions
   std::vector<t_row> row( nrow );
   for( unsigned irow=0; irow<nrow; ++irow ){
     row[irow].reserve( _coef[irow].size() + _rhs[irow].mapmon().size() );
-    for( auto const& [monnew,coef] : _coef[irow] )
-      row[irow].push_back( std::make_pair( _new[monnew], coef ) );
+    for( auto const& [col,coef] : _coef[irow] )
+      row[irow].push_back( std::make_pair( col, coef ) );
     for( auto const& [mon,coef] : _rhs[irow].mapmon() )
       if( coef != 0. ) row[irow].push_back( std::make_pair( nnew + colmon[mon], coef ) );
     std::sort( row[irow].begin(), row[irow].end() );
@@ -1267,7 +1510,7 @@ SRed<KEY,COMP>::search_reductions
     y[r] = 1.;
     for( auto it=ops.crbegin(); it!=ops.crend(); ++it )
       if( y[it->row] != 0. ) y[it->piv] -= it->mul * y[it->row];
-    std::map< t_SMonExt const*, double, lt_pSMonExt<COMP> > resnew;
+    std::map<unsigned,double> resnew;
     arma::vec v( nexi, arma::fill::zeros );
     double ysum = 0., ymax = 0.;
     for( unsigned k=0; k<nrow; ++k ){
@@ -1513,18 +1756,14 @@ SRed<KEY,COMP>::_Reduc_reset
 ()
 {
   _SetMonOp.clear();
-  _SetMonNew.clear();
   _SetVar.clear();
-  _Skip.clear();
   _SelMul.clear();
   _SelDiv.clear();
-  _NewMul.clear();
-  _NewDiv.clear();
+  _Prod_reset();
   _ndxCtrUse.clear();
 
   _rhs.clear();
   _coef.clear();
-  _new.clear();
   _RedCtr.clear();
 }
 
@@ -1554,6 +1793,10 @@ SRed<KEY,COMP>::_select
     _graph_select( ndxSPol, false );
     return;
   }
+  if( _overtime() ){
+    _interrupted = true;
+    return;
+  }
 
   // Selection by mixed-integer or linear program
   _MIP_optimize( ndxSPol );
@@ -1569,59 +1812,38 @@ inline void
 SRed<KEY,COMP>::_graph_select
 ( std::set<unsigned> const& ndxSPol, bool const all )
 {
-  // Bipartite graph: products (rows) and the new monomials they create (columns). As in the MIP
-  // model, the new monomials of the multiplications and those of the divisions are kept apart
-  std::vector< std::pair< unsigned, t_SMon const* > > row;
-  std::vector<bool> rowdiv;
-  std::vector< std::vector<int> > adj;
-  std::map< t_SMonExt const*, int, lt_pSMonExt<COMP> > colmul, coldiv;
-  int ncol = 0;
-  for( auto const& monop : _SetMonOp ){
-    for( auto const& ctr : ndxSPol ){
-      auto const key = std::make_pair( ctr, &monop );
-      if( !_Skip.count( key ) ){
-        row.push_back( key ); rowdiv.push_back( false ); adj.push_back( std::vector<int>() );
-        auto it = _NewMul.find( key );
-        if( it != _NewMul.end() )
-          for( auto const& pmon : it->second ){
-            auto [itcol,ins] = colmul.insert( std::make_pair( pmon, ncol ) );
-            if( ins ) ++ncol;
-            adj.back().push_back( itcol->second );
-          }
-      }
-      if( !_divok( monop ) ) continue;
-      row.push_back( key ); rowdiv.push_back( true ); adj.push_back( std::vector<int>() );
-      auto it = _NewDiv.find( key );
-      if( it != _NewDiv.end() )
-        for( auto const& pmon : it->second ){
-          auto [itcol,ins] = coldiv.insert( std::make_pair( pmon, ncol ) );
-          if( ins ) ++ncol;
-          adj.back().push_back( itcol->second );
-        }
-    }
-  }
-  int const nrow = row.size();
+  // Bipartite graph: products (rows) and the new monomials they create (columns), as they were
+  // enumerated. As in the MIP model, the new monomials of the multiplications and those of the
+  // divisions are kept apart
+  int const nrow = _ProdCtr.size(), ncol = ( _anydiv? 2: 1 ) * _KeyNew.size();
+  auto const col = [this]( int const r, size_t const e ){
+    return (int)( _anydiv? 2 * _ProdNew[e] + ( _ProdDiv[r]? 1: 0 ): _ProdNew[e] ); };
   std::vector<bool> keep( nrow, false );
 
   // All the products: a product with a new monomial that no other product holds cannot take
   // part in a combination without new monomial, and is removed; this is repeated until every
-  // new monomial left is in two products at least
+  // new monomial left is in two products at least. xorrow[c] combines the products left that
+  // hold new monomial c: the product itself when it is the only one
   if( all ){
-    std::vector< std::vector<int> > colrow( ncol );
-    for( int r=0; r<nrow; ++r ) for( int const c : adj[r] ) colrow[c].push_back( r );
-    std::vector<int> deg( ncol ), queue;
-    for( int c=0; c<ncol; ++c ){
-      deg[c] = colrow[c].size();
+    std::vector<int> deg( ncol, 0 ), xorrow( ncol, 0 ), queue;
+    for( int r=0; r<nrow; ++r )
+      for( size_t e=_ProdPos[r]; e<_ProdPos[r+1]; ++e ){
+        int const c = col( r, e );
+        ++deg[c];
+        xorrow[c] ^= r;
+      }
+    for( int c=0; c<ncol; ++c )
       if( deg[c] == 1 ) queue.push_back( c );
-    }
     keep.assign( nrow, true );
-    for( unsigned q=0; q<queue.size(); ++q ){
+    for( size_t q=0; q<queue.size(); ++q ){
       int const c = queue[q];
       if( deg[c] != 1 ) continue;
-      for( int const r : colrow[c] ){
-        if( !keep[r] ) continue;
-        keep[r] = false;
-        for( int const c2 : adj[r] ) if( --deg[c2] == 1 ) queue.push_back( c2 );
+      int const r = xorrow[c];
+      keep[r] = false;
+      for( size_t e=_ProdPos[r]; e<_ProdPos[r+1]; ++e ){
+        int const c2 = col( r, e );
+        xorrow[c2] ^= r;
+        if( --deg[c2] == 1 ) queue.push_back( c2 );
       }
     }
   }
@@ -1631,36 +1853,41 @@ SRed<KEY,COMP>::_graph_select
   // over new monomials. Each search that fails to match a product visits such a set (a
   // dilation, in the terms of Liberti and Pantelides)
   else{
-    std::vector<int> matchrow( nrow, -1 ), matchcol( ncol, -1 ), dist( nrow ), next( nrow );
+    std::vector<int> matchrow( nrow, -1 ), matchcol( ncol, -1 ), dist( nrow ), queue;
+    std::vector<size_t> next( nrow );
     for( ; ; ){
-      std::vector<int> queue;
+      if( _overtime() ){
+        _interrupted = true;
+        return;
+      }
+      queue.clear();
       for( int r=0; r<nrow; ++r ){
         dist[r] = ( matchrow[r] < 0? 0: -1 );
         if( !dist[r] ) queue.push_back( r );
       }
       bool found = false;
-      for( unsigned q=0; q<queue.size(); ++q ){
+      for( size_t q=0; q<queue.size(); ++q ){
         int const r = queue[q];
-        for( int const c : adj[r] ){
-          int const r2 = matchcol[c];
+        for( size_t e=_ProdPos[r]; e<_ProdPos[r+1]; ++e ){
+          int const r2 = matchcol[col( r, e )];
           if( r2 < 0 ) found = true;
           else if( dist[r2] < 0 ){ dist[r2] = dist[r] + 1; queue.push_back( r2 ); }
         }
       }
       if( !found ) break;
-      std::fill( next.begin(), next.end(), 0 );
+      for( int r=0; r<nrow; ++r ) next[r] = _ProdPos[r];
       for( int r0=0; r0<nrow; ++r0 ){
         if( matchrow[r0] >= 0 ) continue;
         // depth-first search for an augmenting path along the layers, without recursion
         std::vector<int> path( 1, r0 );
         while( !path.empty() ){
           int const r = path.back();
-          if( next[r] == (int)adj[r].size() ){ dist[r] = -2; path.pop_back(); continue; }
-          int const c = adj[r][next[r]++], r2 = matchcol[c];
+          if( next[r] == _ProdPos[r+1] ){ dist[r] = -2; path.pop_back(); continue; }
+          int const c = col( r, next[r]++ ), r2 = matchcol[c];
           if( r2 < 0 ){
             // augment: each product on the path takes the new monomial it just tried
             for( int k=path.size()-1; k>=0; --k ){
-              int const rk = path[k], ck = adj[rk][next[rk]-1];
+              int const rk = path[k], ck = col( rk, next[rk]-1 );
               matchcol[ck] = rk; matchrow[rk] = ck;
             }
             break;
@@ -1669,20 +1896,22 @@ SRed<KEY,COMP>::_graph_select
         }
       }
     }
-    std::vector<int> queue;
+    queue.clear();
     for( int r=0; r<nrow; ++r )
       if( matchrow[r] < 0 ){ keep[r] = true; queue.push_back( r ); }
-    for( unsigned q=0; q<queue.size(); ++q )
-      for( int const c : adj[queue[q]] ){
-        int const r2 = matchcol[c];
+    for( size_t q=0; q<queue.size(); ++q ){
+      int const r = queue[q];
+      for( size_t e=_ProdPos[r]; e<_ProdPos[r+1]; ++e ){
+        int const r2 = matchcol[col( r, e )];
         if( r2 >= 0 && !keep[r2] ){ keep[r2] = true; queue.push_back( r2 ); }
       }
+    }
   }
 
   for( int r=0; r<nrow; ++r ){
     if( !keep[r] ) continue;
-    if( rowdiv[r] ) _SelDiv.push_back( row[r] );
-    else            _SelMul.push_back( row[r] );
+    if( _ProdDiv[r] ) _SelDiv.push_back( std::make_pair( _ProdCtr[r], _Mul[_ProdMul[r]] ) );
+    else              _SelMul.push_back( std::make_pair( _ProdCtr[r], _Mul[_ProdMul[r]] ) );
   }
 }
 
@@ -1732,45 +1961,41 @@ SRed<KEY,COMP>::_MIP_encode
 
   // Minimize the number of new monomials (weight coef each) minus the number of operations
   MIPExpr obj;
-  for( auto const& monop : _SetMonOp ){
-    for( auto const& ctr : ndxSPol ){
-      std::pair< unsigned, t_SMon const* > keyctr = std::make_pair( ctr, &monop );
-      std::string const name = std::to_string( ctr ) + "_" + std::to_string( _MIP_CtrMul.size() );
+  std::string name;
+  for( unsigned r=0; r<_ProdCtr.size(); ++r ){
+    unsigned const ctr = _ProdCtr[r];
+    std::pair< unsigned, t_SMon const* > keyctr = std::make_pair( ctr, _Mul[_ProdMul[r]] );
+    // a multiplication and the division that follows it for the same constraint and monomial share their name
+    if( !_ProdDiv[r] || !r || _ProdDiv[r-1] || _ProdCtr[r-1] != ctr || _ProdMul[r-1] != _ProdMul[r] )
+      name = std::to_string( ctr ) + "_" + std::to_string( _MIP_CtrMul.size() );
 
-      // Binary variables and constraints for multiplication operations
-      if( !_Skip.count( keyctr ) ){
-        auto [mipctrmul,insm] = _MIP_CtrMul.insert( std::make_pair( keyctr, _MIP.add_variable( 0., 1., t_MIP::BINARY, "mul" + name ) ) );
-        obj.add( -1., mipctrmul->second );
-        auto itnewmul = _NewMul.find( std::make_pair( ctr, &monop ) );
-        if( itnewmul !=  _NewMul.end() ){
-          for( auto const& keymon : itnewmul->second ){
-            auto mipnewmul = _MIP_NewMul.find( keymon );
-            if( mipnewmul == _MIP_NewMul.end() ){
-              mipnewmul = _MIP_NewMul.insert( std::make_pair( keymon, _MIP.add_variable( 0., 1., t_MIP::CONTINUOUS,
-                            "newmul" + std::to_string( _MIP_NewMul.size() ) ) ) ).first;
-              obj.add( coef, mipnewmul->second );
-            }
-            _MIP.add_constraint( mipnewmul->second, BASE_OPT::GE, mipctrmul->second );
-          }
+    // Binary variables and constraints for multiplication operations
+    if( !_ProdDiv[r] ){
+      auto [mipctrmul,insm] = _MIP_CtrMul.insert( std::make_pair( keyctr, _MIP.add_variable( 0., 1., t_MIP::BINARY, "mul" + name ) ) );
+      obj.add( -1., mipctrmul->second );
+      for( size_t e=_ProdPos[r]; e<_ProdPos[r+1]; ++e ){
+        auto mipnewmul = _MIP_NewMul.find( _ProdNew[e] );
+        if( mipnewmul == _MIP_NewMul.end() ){
+          mipnewmul = _MIP_NewMul.insert( std::make_pair( _ProdNew[e], _MIP.add_variable( 0., 1., t_MIP::CONTINUOUS,
+                        "newmul" + std::to_string( _MIP_NewMul.size() ) ) ) ).first;
+          obj.add( coef, mipnewmul->second );
         }
+        _MIP.add_constraint( mipnewmul->second, BASE_OPT::GE, mipctrmul->second );
       }
+      continue;
+    }
 
-      // Binary variables and constraints for division operations
-      if( !_divok( monop ) ) continue;
-      auto [mipctrdiv,insd] = _MIP_CtrDiv.insert( std::make_pair( keyctr, _MIP.add_variable( 0., 1., t_MIP::BINARY, "div" + name ) ) );
-      obj.add( -1., mipctrdiv->second );
-      auto itnewdiv = _NewDiv.find( std::make_pair( ctr, &monop ) );
-      if( itnewdiv !=  _NewDiv.end() ){
-        for( auto const& keymon : itnewdiv->second ){
-          auto mipnewdiv = _MIP_NewDiv.find( keymon );
-          if( mipnewdiv == _MIP_NewDiv.end() ){
-            mipnewdiv = _MIP_NewDiv.insert( std::make_pair( keymon, _MIP.add_variable( 0., 1., t_MIP::CONTINUOUS,
-                          "newdiv" + std::to_string( _MIP_NewDiv.size() ) ) ) ).first;
-            obj.add( coef, mipnewdiv->second );
-          }
-          _MIP.add_constraint( mipnewdiv->second, BASE_OPT::GE, mipctrdiv->second );
-        }
+    // Binary variables and constraints for division operations
+    auto [mipctrdiv,insd] = _MIP_CtrDiv.insert( std::make_pair( keyctr, _MIP.add_variable( 0., 1., t_MIP::BINARY, "div" + name ) ) );
+    obj.add( -1., mipctrdiv->second );
+    for( size_t e=_ProdPos[r]; e<_ProdPos[r+1]; ++e ){
+      auto mipnewdiv = _MIP_NewDiv.find( _ProdNew[e] );
+      if( mipnewdiv == _MIP_NewDiv.end() ){
+        mipnewdiv = _MIP_NewDiv.insert( std::make_pair( _ProdNew[e], _MIP.add_variable( 0., 1., t_MIP::CONTINUOUS,
+                      "newdiv" + std::to_string( _MIP_NewDiv.size() ) ) ) ).first;
+        obj.add( coef, mipnewdiv->second );
       }
+      _MIP.add_constraint( mipnewdiv->second, BASE_OPT::GE, mipctrdiv->second );
     }
   }
   _MIP.set_objective( obj, BASE_OPT::MIN );
@@ -1787,7 +2012,7 @@ SRed<KEY,COMP>::_MIP_display
   }
   for( auto const& [keymon,mipvar] : _MIP_NewMul ){
     if( _MIP_getval(mipvar) < 0.9 ) continue;
-    std::cout << "New Mon " << keymon->display(0) << std::endl;
+    std::cout << "New Mon " << _monkey( _KeyNew, keymon ).display(0) << std::endl;
   }
   for( auto const& [keyctr,mipvar] : _MIP_CtrDiv ){
     if( _MIP_getval(mipvar) < 0.9 ) continue;
@@ -1795,7 +2020,7 @@ SRed<KEY,COMP>::_MIP_display
   }
   for( auto const& [keymon,mipvar] : _MIP_NewDiv ){
     if( _MIP_getval(mipvar) < 0.9 ) continue;
-    std::cout << "New Mon " << keymon->display(0) << std::endl;
+    std::cout << "New Mon " << _monkey( _KeyNew, keymon ).display(0) << std::endl;
   }
 }
 

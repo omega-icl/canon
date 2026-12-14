@@ -589,8 +589,8 @@ int main( int argc, char** argv )
     SR.set_monomials( F.size(), F.data(), &POL::mapmon );
     SR.search_reductions( F.size(), F.data(), &POL::mapmon, false );
     unsigned const n1 = SR.RedCtr().size();
-    CHECK( n1 && SR.order() == 1 && !SR.interrupted() && SR.options.PRODMAX == 1000000 && SR.options.TIMELIMIT == 600.,
-           "PRODMAX is 1000000 and TIMELIMIT 600 s by default; search at order 1 made at order 1, not interrupted ("
+    CHECK( n1 && SR.order() == 1 && !SR.interrupted() && SR.options.PRODMAX == 5000000 && SR.options.TIMELIMIT == 600.,
+           "PRODMAX is 5000000 and TIMELIMIT 600 s by default; search at order 1 made at order 1, not interrupted ("
            << n1 << " reduction constraint(s))" );
     unsigned const prodmax[5] = { 0, 60, 59, 15, 14 }, order[5] = { 2, 2, 1, 1, 0 };
     bool ok = true;

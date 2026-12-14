@@ -123,7 +123,15 @@ gaps.
     coefficient) and if it stands out of the span of the constraints and of those retained by the square root of
     `RKRTOL` (it was 100 `RKRTOL`).  At order 1 on 52 models of MINLPLib the reduction constraints cancel to 2e-16
     and stand out by 1e-2 or more; the invalid ones cancelled to 1e-11 and stood out by 1e-7.
-  - **Limits** (options `PRODMAX`, 1000000, and `TIMELIMIT`, 600 s; properties `order` and `interrupted`).  The
+  - **Enumeration of the products.**  Each product of a constraint with a multiplier had its monomials built as
+    maps and held in sets of pointers: 30 s and over 2.3 GB for the 4.35 million products of
+    `kriging_peaks-full030` at order 2.  The monomials are now lists of integers, the new ones numbered through a
+    hash table, and the products and their new monomials held in arrays, on which the selection works: for the
+    search as a whole, 81 s and 2.3 GB to 5 s and 0.4 GB on that model, 71 s to 2.5 s on `kriging_peaks-red020`
+    (3.8 million products, the same 38 reduction constraints), 14 s to 3 s on `wastewater05m2`.  The products, their
+    order and the selection are the same: same reduction constraints and bounds on 52 models at order 1 and on 13
+    searches at order 2 or with divisions, and the same output of `check_SRED.cpp`, line for line.
+  - **Limits** (options `PRODMAX`, 5000000, and `TIMELIMIT`, 600 s; properties `order` and `interrupted`).  The
     number of products is the number of constraints times the number of monomials of degree 1 up to the order: if
     it exceeds `PRODMAX`, the search is made at the highest order at which it does not, and not at all if it does at
     order 1.  A search past its time limit -- in `MINLPREF`, the time left -- is abandoned without reduction
