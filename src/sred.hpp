@@ -885,8 +885,8 @@ public:
   //! @brief Default Constructor
   SRed
     ()
-    : _MIPexcpt(false), _exhaustive(false), _interrupted(false), _order(0), _anydiv(false), _nord(0), _nvar(0), _nmon(0),
-      _posord(nullptr), _expmon(nullptr), _binom(nullptr)
+    : _anydiv(false), _MIPexcpt(false), _exhaustive(false), _interrupted(false), _order(0), _nord(0), _nvar(0),
+      _nmon(0), _posord(nullptr), _expmon(nullptr), _binom(nullptr)
     {}
 
   //! @brief Destructor
@@ -1900,7 +1900,7 @@ SRed<KEY,COMP>::_select
 template <typename KEY, typename COMP>
 inline void
 SRed<KEY,COMP>::_graph_select
-( std::set<unsigned> const& ndxSPol, bool const all )
+( std::set<unsigned> const& /*ndxSPol*/, bool const all )
 {
   // Bipartite graph: products (rows) and the new monomials they create (columns), as they were
   // enumerated. As in the MIP model, the new monomials of the multiplications and those of the
@@ -2045,7 +2045,7 @@ SRed<KEY,COMP>::_MIP_solve
 template <typename KEY, typename COMP>
 inline void
 SRed<KEY,COMP>::_MIP_encode
-( std::set<unsigned> const& ndxSPol )
+( std::set<unsigned> const& /*ndxSPol*/ )
 {
   double const coef = 1. + options.REDTOL;
 
