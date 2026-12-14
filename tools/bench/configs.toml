@@ -501,6 +501,15 @@ baseline = "RSBB"
 [config.RSBB-selim5s.set]
 "MINLPBND.SELIM.MIPSLV.TIMELIMIT" = 5
 
+# The functions of the reduced-space operation relaxed through their expression trees, with auxiliary variables, in
+# place of McCormick relaxations cut at the mid-point of the variable ranges (the default of RSBB)
+[config.RSBB-opaux]
+strategy = "RSBB"
+stage = 2
+baseline = "RSBB"
+[config.RSBB-opaux.set]
+"MINLPBND.OPELIM.RELAX" = ["AUX"]
+
 # --------------------------------------------------------------------------------------------------------------
 # Stage 2: piecewise-linear refinement
 # --------------------------------------------------------------------------------------------------------------

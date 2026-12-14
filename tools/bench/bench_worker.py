@@ -121,6 +121,13 @@ def set_option(options, path, value):
         parent = getattr(parent, p)
     attr = parts[-1]
     current = getattr(parent, attr)                     # AttributeError for a path that does not exist
+    if not isinstance(current, (set, frozenset)) and hasattr(current, "add") and hasattr(current, "discard"):
+        # a set type of pymcpp, not a Python set (the relaxations OPELIM.RELAX of the reduced-space operation): it is
+        # assigned from a Python set, and its values are attributes of the option set that takes them
+        if not isinstance(value, (list, tuple)):
+            value = [value]
+        setattr(parent, attr, set(getattr(parent, v) if isinstance(v, str) else v for v in value))
+        return getattr(parent, attr)
     if isinstance(current, (set, frozenset)):
         if not isinstance(value, (list, tuple)):
             value = [value]
