@@ -208,8 +208,12 @@ def run(job, result_path):
             set_option(M.options, path, value)
         res.update(mip_solver=M.options.MINLPBND.MIPSLV.SOLVER.name,
                    nlp_solver=M.options.MINLPSLV.NLPSLV.SOLVER.name, option_keys=lines)
-        print("# BENCH: %s, %s -- option keys: %s; set: %s"
-              % (res["model"], res["config"] or job["strategy"], "; ".join(lines), job.get("set") or {}), flush=True)
+        route = job.get("gams_route")
+        if route:                                       # route of the GAMS reader, the build's own otherwise
+            canon.GAMSIO.options.ROUTE = getattr(canon.GAMSIO, route)
+        print("# BENCH: %s, %s -- option keys: %s; set: %s%s"
+              % (res["model"], res["config"] or job["strategy"], "; ".join(lines), job.get("set") or {},
+                 "; GAMS route: %s" % route if route else ""), flush=True)
 
         # Model
         save(phase="read")

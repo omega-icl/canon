@@ -29,6 +29,8 @@ Other options:
     --mip-solver S     MIP solver, overriding the default of the configurations (not the solver a configuration
                        names itself, e.g. GUROBI for NCVX)
     --nlp-solver S     NLP solver, likewise
+    --gams-route R     route by which the GAMS reader takes a .gms model, NL or API (default: that of the build);
+                       the two hand over the same model written differently, which the relaxations can feel
     --key KEY=VALUE    a key of the option file set in every configuration, after its own (may be repeated), e.g.
                        --key MAXITER=1 stops each run after the first node or relaxation: its bound is the root bound
     --out DIR          output directory (default: bench-out/<date>-<time>)
@@ -76,6 +78,7 @@ COLUMNS = ["model", "config", "strategy", "stage", "baseline", "class", "band", 
 def parse_args(argv):
     opts = {"models": None, "configs": os.path.join(HERE, "configs.toml"), "stage": None, "config": None,
             "model": None, "class": None, "time-limit": None, "mip-solver": None, "nlp-solver": None, "out": None,
+            "gams-route": None,
             "jobs": "1", "grace": None, "python": sys.executable}
     flags = {"resume": False, "retry": False, "dry-run": False}
     files, keys = [], {}
@@ -104,6 +107,10 @@ def parse_args(argv):
             files.append(a)
         i += 1
     opts["keys"] = keys
+    if opts["gams-route"] is not None:
+        opts["gams-route"] = opts["gams-route"].upper()
+        if opts["gams-route"] not in ("NL", "API"):
+            sys.exit("bench.py: --gams-route is NL or API")
     return opts, flags, files
 
 
@@ -311,6 +318,7 @@ def main(argv):
                          "config": n, "strategy": c["strategy"], "stage": c["stage"], "baseline": c["baseline"],
                          "mip_solver": mip, "nlp_solver": nlp, "keys": dict(c["keys"], **opts["keys"]), "set": c["set"],
                          "time_limit": float(opts["time-limit"] or c["time_limit"]),
+                         "gams_route": opts["gams-route"],
                          "ref": {"sense": m["sense"], "primal": m["primal"], "dual": m["dual"]}})
     missing = sorted({j["model"] for j in jobs if not os.path.isfile(j["model"])})
     if missing:

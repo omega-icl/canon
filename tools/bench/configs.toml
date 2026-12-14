@@ -180,6 +180,25 @@ baseline = "FSBB"
 [config.FSBB-viol.keys]
 "BCHVAR" = "VIOL"
 
+# The same on the flattened model, and with the reduction constraints of order 1 appended to it (as FSBB-reform1 and
+# FSBB-redcuts with the widest relative range)
+[config.FSBB-viol-reform1]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reform1"
+[config.FSBB-viol-reform1.keys]
+"BCHVAR" = "VIOL"
+"REFORM" = 1
+
+[config.FSBB-viol-redcuts]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-redcuts"
+[config.FSBB-viol-redcuts.keys]
+"BCHVAR" = "VIOL"
+"REFORM" = 1
+"REDCUTS" = 1
+
 [config.FSBB-viol-uniform]
 strategy = "FSBB"
 stage = 2
