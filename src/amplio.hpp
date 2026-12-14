@@ -42,10 +42,12 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 #if defined(CANON__WITH_AMPL)
 #include "extcall.hpp"
@@ -77,12 +79,19 @@ public:
   AMPLIO() : BASE_NLP(), _dag(nullptr), _nvar(0), _nctr(0) {}
   virtual ~AMPLIO() { delete _dag; }
 
+  //! @brief Form in which the expressions of a .nl file are built in the DAG
+  enum FORM_TYPE {
+    ASIS=0,  //!< As the file has them
+    QUAD,    //!< Constant factors of products gathered; quadratic functions from their monomials
+    QUADSQ   //!< As QUAD, with the squares of sums kept in the quadratic functions
+  };
+
   //! @brief Options of the AMPL reader. They are shared by all the objects that read a model,
   //!        of which mc::AMPLIO is a base class: set them through mc::AMPLIO::options, before the
   //!        call to read
   struct Options {
     //! @brief Constructor
-    Options() : PRESOLVE(false) {}
+    Options() : PRESOLVE(false), FORM(QUAD) {}
     //! @brief Whether AMPL presolves the model of a .mod file before it writes the .nl file that
     //!        is read. The presolve of AMPL tightens the variable bounds from the constraints, in
     //!        floating-point arithmetic, and removes the constraints and variables that it can do
@@ -91,6 +100,19 @@ public:
     //!        own presolve. A model file that sets <tt>option presolve</tt> itself keeps its
     //!        setting. No effect on a .nl file, which is read as it is [Default: false]
     bool PRESOLVE;
+    //! @brief Form in which the expressions of a .nl file are built in the DAG, on which the
+    //!        relaxations depend. ASIS: as the file has them. QUAD: the constant factors of a
+    //!        product, a quotient or an opposite are gathered in one coefficient -- 3*x*y and
+    //!        x*(5*y) are 3*(x*y) and 5*(x*y), with the product x*y as one operation, shared by
+    //!        the functions it is in --, and an objective or a constraint that is a quadratic
+    //!        polynomial is built from its monomials, c*x, c*sqr(x) and c*(x*y), its products of
+    //!        sums expanded: the form in which the GAMS libraries hand over a quadratic function
+    //!        (mc::GAMSIO::API), so that a GAMS model gives the same relaxations by either route.
+    //!        QUADSQ: as QUAD, but the square of a sum of two terms or more in a quadratic
+    //!        function is kept as it is, a convex term whose expansion holds products of two
+    //!        variables. A quadratic function of more than a million monomials is left as it
+    //!        is written [Default: QUAD]
+    FORM_TYPE FORM;
   };
 
   //! @brief Options of the AMPL reader, shared by all the objects that read a model
@@ -132,7 +154,58 @@ private:
   FFVar _walk(mp::NumericExpr e, mp::Problem const& problem,
               std::vector<FFVar>& common,
               std::vector<unsigned char>& common_state);
+  FFVar _walk_asis(mp::NumericExpr e, mp::Problem const& problem,
+                   std::vector<FFVar>& common,
+                   std::vector<unsigned char>& common_state);
   FFVar _linear(mp::LinearExpr const& lin) const;
+
+  // Constant factor and expression of a product, a quotient or an opposite; a number has no
+  // expression
+  struct Scaled {
+    double coef;
+    FFVar expr;
+    bool number;
+    FFVar value() const { return number ? FFVar(coef) : coef * expr; }
+  };
+  Scaled _scaled(mp::NumericExpr e, mp::Problem const& problem,
+                 std::vector<FFVar>& common,
+                 std::vector<unsigned char>& common_state);
+
+  // Sum of a constant and of variables with their coefficients, by index
+  struct Affine {
+    double cst = 0.;
+    std::map<int, double> lin;
+  };
+  // Quadratic polynomial in the variables of the model: a sum as above, the products of two
+  // variables with their coefficients, by pair of indices, the smaller first, and the squares
+  // of sums that are kept (QUADSQ), each with its coefficient. No coefficient is zero
+  struct QuadPoly : Affine {
+    std::map<std::pair<int, int>, double> quad;
+    std::vector<std::pair<double, Affine>> squares;
+    int degree() const { return !quad.empty() || !squares.empty() ? 2 : !lin.empty() ? 1 : 0; }
+    template <typename M, typename K>
+    static void add(M& map, K const& key, double const coef) {
+      if (coef == 0.) return;
+      auto [it, ins] = map.insert(std::make_pair(key, coef));
+      if (!ins && (it->second += coef) == 0.) map.erase(it);
+    }
+    void add(QuadPoly const& p, double const scal) {
+      cst += scal * p.cst;
+      if (scal == 0.) return;
+      for (auto const& [j, c] : p.lin) add(lin, j, scal * c);
+      for (auto const& [ij, c] : p.quad) add(quad, ij, scal * c);
+      for (auto const& [c, sq] : p.squares) squares.push_back(std::make_pair(scal * c, sq));
+    }
+  };
+  // Largest number of products of two variables in a function built from its monomials
+  static constexpr std::size_t QUADMAX = 1000000;
+  static bool _product(QuadPoly const& a, QuadPoly const& b, QuadPoly& pol, bool keepsq);
+  bool _quadratic(mp::NumericExpr e, mp::Problem const& problem, QuadPoly& pol,
+                  std::vector<unsigned char>& visiting) const;
+  FFVar _monomials(QuadPoly const& pol) const;
+  FFVar _function(mp::LinearExpr const& lin, mp::NumericExpr nonlin,
+                  mp::Problem const& problem, std::vector<FFVar>& common,
+                  std::vector<unsigned char>& common_state);
   bool _populate(mp::Problem& problem, bool init, bool disp,
                  std::string const& stub);
 
@@ -265,9 +338,196 @@ inline FFVar AMPLIO::_linear(mp::LinearExpr const& lin) const {
   return result;
 }
 
+// A product, a quotient or an opposite with its constant factors gathered in one coefficient, so
+// that the expression they multiply is one operation of the DAG whatever the coefficient
+inline AMPLIO::Scaled AMPLIO::_scaled(mp::NumericExpr e, mp::Problem const& problem,
+                                      std::vector<FFVar>& common,
+                                      std::vector<unsigned char>& common_state) {
+  if (e) {
+    const mp::expr::Kind kind = e.kind();
+    if (kind == mp::expr::NUMBER)
+      return { mp::Cast<mp::NumericConstant>(e).value(), FFVar(), true };
+    if (kind == mp::expr::MINUS) {
+      Scaled a = _scaled(mp::Cast<mp::UnaryExpr>(e).arg(), problem, common, common_state);
+      a.coef = -a.coef;
+      return a;
+    }
+    if (kind == mp::expr::MUL || kind == mp::expr::DIV) {
+      auto binary = mp::Cast<mp::BinaryExpr>(e);
+      Scaled a = _scaled(binary.lhs(), problem, common, common_state);
+      Scaled b = _scaled(binary.rhs(), problem, common, common_state);
+      if (kind == mp::expr::MUL) {
+        if (a.number) { b.coef *= a.coef; return b; }
+        if (b.number) { a.coef *= b.coef; return a; }
+        return { a.coef * b.coef, a.expr * b.expr, false };
+      }
+      // a division by the number zero is left to the DAG, as it is written
+      if (b.number && b.coef == 0.) return { 1., a.value() / FFVar(0.0), false };
+      if (b.number) { a.coef /= b.coef; return a; }
+      if (a.number) return { a.coef / b.coef, 1. / b.expr, false };
+      return { a.coef / b.coef, a.expr / b.expr, false };
+    }
+  }
+  return { 1., _walk_asis(e, problem, common, common_state), false };
+}
+
+// Product of two polynomials whose degrees add up to two at most: false otherwise, or where the
+// product would hold more than QUADMAX monomials. With keepsq, the square of a sum of two terms
+// or more is kept
+inline bool AMPLIO::_product(QuadPoly const& a, QuadPoly const& b, QuadPoly& pol,
+                             bool const keepsq) {
+  if (a.degree() + b.degree() > 2) return false;
+  if (a.lin.size() * b.lin.size() > QUADMAX) return false;
+  QuadPoly p;
+  if (keepsq && a.degree() == 1 && (a.lin.size() > 1 || a.cst != 0.)
+   && a.cst == b.cst && a.lin == b.lin) {
+    p.squares.push_back(std::make_pair(1., static_cast<Affine const&>(a)));
+    pol = std::move(p);
+    return true;
+  }
+  p.cst = a.cst * b.cst;
+  for (auto const& [j, c] : a.lin) QuadPoly::add(p.lin, j, b.cst * c);
+  for (auto const& [j, c] : b.lin) QuadPoly::add(p.lin, j, a.cst * c);
+  for (auto const& [ij, c] : a.quad) QuadPoly::add(p.quad, ij, b.cst * c);
+  for (auto const& [ij, c] : b.quad) QuadPoly::add(p.quad, ij, a.cst * c);
+  for (auto const& [c, sq] : a.squares)
+    if (b.cst != 0.) p.squares.push_back(std::make_pair(b.cst * c, sq));
+  for (auto const& [c, sq] : b.squares)
+    if (a.cst != 0.) p.squares.push_back(std::make_pair(a.cst * c, sq));
+  for (auto const& [i, ci] : a.lin)
+    for (auto const& [j, cj] : b.lin)
+      QuadPoly::add(p.quad, std::make_pair(std::min(i, j), std::max(i, j)), ci * cj);
+  pol = std::move(p);
+  return true;
+}
+
+// The expression as a quadratic polynomial in the variables: false if it is not one, or cannot be
+// read as one -- the expression is then built as it is written, and _walk reports what is wrong
+// with it, if anything
+inline bool AMPLIO::_quadratic(mp::NumericExpr e, mp::Problem const& problem, QuadPoly& pol,
+                               std::vector<unsigned char>& visiting) const {
+  pol = QuadPoly();
+  if (!e) return true;
+  const mp::expr::Kind kind = e.kind();
+  bool const keepsq = (options.FORM == QUADSQ);
+
+  if (kind == mp::expr::NUMBER) {
+    pol.cst = mp::Cast<mp::NumericConstant>(e).value();
+    return std::isfinite(pol.cst);
+  }
+
+  if (kind == mp::expr::VARIABLE) {
+    int j = mp::Cast<mp::Reference>(e).index();
+    if (j < 0 || j >= _nvar) return false;
+    pol.lin[j] = 1.;
+    return true;
+  }
+
+  if (kind == mp::expr::COMMON_EXPR) {
+    int j = mp::Cast<mp::Reference>(e).index();
+    if (j < 0 || j >= static_cast<int>(visiting.size()) || visiting[j]) return false;
+    auto ce = problem.common_expr(j);
+    if (!ce.is_known()) return false;
+    QuadPoly nonlin;
+    visiting[j] = 1;
+    bool const ok = _quadratic(ce.nonlinear_expr(), problem, nonlin, visiting);
+    visiting[j] = 0;
+    if (!ok) return false;
+    for (auto const& t : ce.linear_expr()) {
+      if (t.var_index() < 0 || t.var_index() >= _nvar) return false;
+      QuadPoly::add(pol.lin, t.var_index(), t.coef());
+    }
+    pol.add(nonlin, 1.);
+    return true;
+  }
+
+  if (kind == mp::expr::MINUS || kind == mp::expr::POW2) {
+    QuadPoly a;
+    if (!_quadratic(mp::Cast<mp::UnaryExpr>(e).arg(), problem, a, visiting)) return false;
+    if (kind == mp::expr::POW2) return _product(a, a, pol, keepsq);
+    pol.add(a, -1.);
+    return true;
+  }
+
+  if (kind == mp::expr::ADD || kind == mp::expr::SUB || kind == mp::expr::MUL
+   || kind == mp::expr::DIV || kind == mp::expr::POW || kind == mp::expr::POW_CONST_EXP) {
+    auto binary = mp::Cast<mp::BinaryExpr>(e);
+    QuadPoly a, b;
+    if (!_quadratic(binary.lhs(), problem, a, visiting)
+     || !_quadratic(binary.rhs(), problem, b, visiting)) return false;
+    switch (kind) {
+      case mp::expr::ADD: pol = std::move(a); pol.add(b, 1.); return true;
+      case mp::expr::SUB: pol = std::move(a); pol.add(b, -1.); return true;
+      case mp::expr::MUL: return _product(a, b, pol, keepsq);
+      case mp::expr::DIV:
+        if (b.degree() || b.cst == 0.) return false;
+        pol.add(a, 1. / b.cst);
+        return true;
+      default:   // a power with the exponent 1 or 2
+        if (b.degree() || (b.cst != 1. && b.cst != 2.)) return false;
+        if (b.cst == 2.) return _product(a, a, pol, keepsq);
+        pol = std::move(a);
+        return true;
+    }
+  }
+
+  if (kind == mp::expr::SUM) {
+    for (auto arg : mp::Cast<mp::IteratedExpr>(e)) {
+      QuadPoly a;
+      if (!_quadratic(arg, problem, a, visiting)) return false;
+      pol.add(a, 1.);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+// A quadratic polynomial from its monomials: the constant, the variables, their squares and
+// products, each with its coefficient outside -- the terms of a quadratic function of the GAMS
+// libraries (mc::GAMSIO::API) --, then the squares of sums that were kept
+inline FFVar AMPLIO::_monomials(QuadPoly const& pol) const {
+  FFVar result(pol.cst);
+  for (auto const& [j, c] : pol.lin) result += c * _var[j];
+  for (auto const& [ij, c] : pol.quad) {
+    if (ij.first == ij.second) result += c * mc::sqr(_var[ij.first]);
+    else result += c * (_var[ij.first] * _var[ij.second]);
+  }
+  for (auto const& [c, sq] : pol.squares) {
+    FFVar sum(sq.cst);
+    for (auto const& [j, cj] : sq.lin) sum += cj * _var[j];
+    result += c * mc::sqr(sum);
+  }
+  return result;
+}
+
+// Objective or constraint of the file, from its linear and nonlinear parts
+inline FFVar AMPLIO::_function(mp::LinearExpr const& lin, mp::NumericExpr nonlin,
+                              mp::Problem const& problem, std::vector<FFVar>& common,
+                              std::vector<unsigned char>& common_state) {
+  FFVar result = _linear(lin);   // checks the indices of the variables
+  if (!nonlin) return result;
+  if (options.FORM != ASIS) {
+    QuadPoly pol;
+    std::vector<unsigned char> visiting(problem.num_common_exprs(), 0);
+    if (_quadratic(nonlin, problem, pol, visiting)) {
+      for (auto const& t : lin) QuadPoly::add(pol.lin, t.var_index(), t.coef());
+      return _monomials(pol);
+    }
+  }
+  return result + _walk(nonlin, problem, common, common_state);
+}
+
 inline FFVar AMPLIO::_walk(mp::NumericExpr e, mp::Problem const& problem,
                           std::vector<FFVar>& common,
                           std::vector<unsigned char>& common_state) {
+  if (options.FORM == ASIS) return _walk_asis(e, problem, common, common_state);
+  return _scaled(e, problem, common, common_state).value();
+}
+
+inline FFVar AMPLIO::_walk_asis(mp::NumericExpr e, mp::Problem const& problem,
+                               std::vector<FFVar>& common,
+                               std::vector<unsigned char>& common_state) {
   if (!e) return FFVar(0.0);
   using namespace mp;
   using K = mp::expr::Kind;
@@ -454,8 +714,8 @@ inline bool AMPLIO::_populate(mp::Problem& problem, bool const init,
 
   if (problem.num_objs()) {
     auto o = problem.obj(0);
-    FFVar expression = _linear(o.linear_expr());
-    if (o.nonlinear_expr()) expression += _walk(o.nonlinear_expr(), problem, common, common_state);
+    FFVar expression = _function(o.linear_expr(), o.nonlinear_expr(), problem, common,
+                                 common_state);
     const auto sense = o.type() == mp::obj::MAX ? BASE_OPT::MAX : BASE_OPT::MIN;
     if (disp) {
       auto sg = _dag->subgraph(1, &expression);
@@ -471,8 +731,8 @@ inline bool AMPLIO::_populate(mp::Problem& problem, bool const init,
     std::string name = i < static_cast<int>(rownames.size()) && !rownames[i].empty()
                         ? rownames[i] : ("c" + std::to_string(i));
     _ctrname[i] = name;
-    FFVar expression = _linear(c.linear_expr());
-    if (c.nonlinear_expr()) expression += _walk(c.nonlinear_expr(), problem, common, common_state);
+    FFVar expression = _function(c.linear_expr(), c.nonlinear_expr(), problem, common,
+                                 common_state);
     const double lb = bound(c.lb(), true);
     const double ub = bound(c.ub(), false);
     if (lb > ub) throw std::runtime_error("AMPLIO(MP): invalid constraint bounds " + name);

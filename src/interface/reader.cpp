@@ -30,11 +30,19 @@ py::register_exception_translator(
 );
 
 // Options of the AMPL reader, shared by all the classes that read a model:
-// canon.AMPLIO.options.PRESOLVE = True, before the call to read
+// canon.AMPLIO.options.PRESOLVE = True, canon.AMPLIO.options.FORM = canon.AMPLIO.ASIS, before the call to read
 py::class_<mc::AMPLIO> pyAMPLIO( m, "AMPLIO",
   "The reader of AMPL files: its options (AMPLIO.options), shared by all the objects that read a model." );
 
+py::enum_<mc::AMPLIO::FORM_TYPE>( pyAMPLIO, "FORM", "Form in which the expressions of a .nl file are built in the DAG" )
+ .value( "ASIS",   mc::AMPLIO::FORM_TYPE::ASIS,   "as the file has them" )
+ .value( "QUAD",   mc::AMPLIO::FORM_TYPE::QUAD,   "constant factors of the products gathered; quadratic functions from their monomials" )
+ .value( "QUADSQ", mc::AMPLIO::FORM_TYPE::QUADSQ, "as QUAD, with the squares of sums kept in the quadratic functions" )
+ .export_values()
+;
+
 py::class_<mc::AMPLIO::Options>( pyAMPLIO, "Options", "Options of the AMPL reader" )
+ .def_readwrite( "FORM", &mc::AMPLIO::Options::FORM, "Form in which the expressions of a .nl file -- also the one that GAMS writes, route GAMSIO.NL -- are built in the DAG, on which the relaxations depend. AMPLIO.ASIS: as the file has them. AMPLIO.QUAD: the constant factors of a product are gathered in one coefficient, so that 3*x*y and x*(5*y) share the operation x*y, and a quadratic objective or constraint is built from its monomials, with its products of sums expanded -- the form in which the GAMS libraries hand over a quadratic function (route GAMSIO.API). AMPLIO.QUADSQ: as QUAD, with the square of a sum kept as it is in a quadratic function [AMPLIO.QUAD]" )
  .def_readwrite( "PRESOLVE", &mc::AMPLIO::Options::PRESOLVE, "Whether AMPL presolves the model of a .mod file before it writes the .nl file that is read; a model file that sets option presolve itself keeps its setting; no effect on a .nl file [False]" )
 ;
 

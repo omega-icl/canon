@@ -283,6 +283,18 @@ gaps.
   `entropy`, `sigmoid`, `sign` and `signpower` in a `.nl` file, and writes `log2` as a file that cannot be parsed:
   the read fails with a message that says so, and the route `API` reads these.  It writes `arctan2` and `centropy` as
   other expressions (GAMS 54.7 and 55.1): the route `NL` refuses a model that calls them.
+* **Form of the expressions of a `.nl` file** (`mc::AMPLIO::options.FORM`, in Python `canon.AMPLIO.options.FORM`;
+  also for the file that GAMS writes, route `NL`).  The relaxations are built on the DAG, and so depend on how a
+  function is written.  With `QUAD`, the default: the constant factors of a product, a quotient or an opposite are
+  gathered in one coefficient, so that `3*x*y` and `x*(5*y)` share the operation `x*y` instead of holding one
+  product each; and an objective or a constraint that is a quadratic polynomial is built from its monomials --
+  `c*x`, `c*sqr(x)`, `c*(x*y)` --, its products of sums expanded.  This is the form in which the GAMS libraries hand
+  over a quadratic function (route `API`): a GAMS model read through a `.nl` file had looser root bounds than by the
+  route `API` on 8 of 52 models of MINLPLib -- `nvs23` 22 times further from the optimum; `nous2`, solved in 13
+  nodes by the route `API`, not solved in 700 -- and the reduction constraints (`REDCUTS`) had little effect on it.
+  The two routes now build the same relaxations of a quadratic function.  `QUADSQ` keeps the square of a sum in a
+  quadratic function, a convex term whose expansion holds products of two variables (tighter on some models, looser
+  on others); `ASIS` builds the expressions as the file has them, as until now.
 * A `.nl` file that declares special ordered sets (suffix `sosno`) is refused: the sets were left out without a
   word, and the model read was another model.
 * Route `API` of the reader of GAMS files, four corrections.  The function `errorf` is read as the distribution
@@ -463,6 +475,9 @@ gaps.
   "Remainder of the Chebyshev models in the monomial basis"), and the bounds in the monomial basis come out at
   those of the Chebyshev basis on these models.  A polynomial of degree no higher than the order of the models has
   no remainder and was not affected.
+* **Models read from a `.nl` file** are built in another form (`mc::AMPLIO::options.FORM = QUAD`, see "Model
+  readers"): the same functions, whose relaxations and bounds differ from those of 4.1, which built the expressions
+  as the file has them (`FORM = ASIS`).
 * **SCDRL relaxes the products of its monomials as chains** (`MINLPBND::Options::SCPOLY.PRODUCT`, `BILINEAR` by
   default): a monomial of the Chebyshev basis in three variables or more was one multilinear term, with its
   envelopes; it is a chain of bilinear terms whose partial products the monomials share.  Of the 446 relaxations

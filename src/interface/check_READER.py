@@ -458,6 +458,133 @@ if readers["GAMS"] and gams and gams["found"]:
 else:
   print( "GAMS: no reader in this build, or no gams executable found -- .gms file not read" )
 
+# Form of the expressions of a .nl file in the DAG (AMPLIO.options.FORM), on a file written by hand: x, y, z in [0,1],
+#   c1: 3*x*y - x*(2*y) >= 0     c2: x*(y + z) - x*y >= 0     c3: (x - y)*(x - y) >= 0
+#   c4: (3*x)*exp(y) >= 0        c5: x*(5*exp(y)) >= 0
+# The functions take the same values in every form; the ranges that interval arithmetic gives them over the box,
+# and the number of operations, tell the forms apart
+NLFORM = """g3 0 1 0	# problem forms
+ 3 5 1 0 0	# vars, constraints, objectives, ranges, eqns
+ 5 0	# nonlinear constraints, objectives
+ 0 0	# network constraints: nonlinear, linear
+ 3 0 0	# nonlinear vars in constraints, objectives, both
+ 0 0 0 1	# linear network variables; functions; arith, flags
+ 0 0 0 0 0	# discrete variables: binary, integer, nonlinear (b,c,o)
+ 11 0	# nonzeros in Jacobian, gradients
+ 2 1	# max name lengths: constraints, variables
+ 0 0 0 0 0	# common exprs: b,c,o,c1,o1
+b
+0 0 1
+0 0 1
+0 0 1
+r
+2 0
+2 0
+2 0
+2 0
+2 0
+C0
+o0
+o2
+o2
+n3
+v0
+v1
+o16
+o2
+v0
+o2
+n2
+v1
+C1
+o1
+o2
+v0
+o0
+v1
+v2
+o2
+v0
+v1
+C2
+o2
+o1
+v0
+v1
+o1
+v0
+v1
+C3
+o2
+o2
+n3
+v0
+o44
+v1
+C4
+o2
+v0
+o2
+n5
+o44
+v1
+O0 0
+n0
+k2
+5
+10
+J0 2
+0 0
+1 0
+J1 3
+0 0
+1 0
+2 0
+J2 2
+0 0
+1 0
+J3 2
+0 0
+1 0
+J4 2
+0 0
+1 0
+"""
+with tempfile.TemporaryDirectory() as tmp:
+  stub = os.path.join( tmp, "forms" )
+  open( stub + ".nl", "w" ).write( NLFORM )
+  open( stub + ".col", "w" ).write( "x\ny\nz\n" )
+  FORM = canon.AMPLIO.FORM
+  check( canon.AMPLIO.options.FORM == FORM.QUAD and [ int( f ) for f in ( FORM.ASIS, FORM.QUAD, FORM.QUADSQ ) ] == [ 0, 1, 2 ],
+         "AMPLIO.options.FORM is QUAD by default; the forms are ASIS, QUAD, QUADSQ" )
+  pt = [ 0.3, 0.6, 0.2 ]
+  ref = [ pt[0]*pt[1], pt[0]*pt[2], (pt[0]-pt[1])**2, 3.*pt[0]*math.exp( pt[1] ), 5.*pt[0]*math.exp( pt[1] ) ]
+  res = {}
+  for form in ( FORM.ASIS, FORM.QUAD, FORM.QUADSQ ):
+    canon.AMPLIO.options.FORM = form
+    R = READER()
+    ok = R.read( stub + ".nl" )
+    DAG, X = R.dag(), R.var_decision
+    G = R.var_constraint[1]
+    val = DAG.eval( G, X, pt )
+    rng = DAG.eval( G, X, [ pymc.Interval( 0., 1. ) ]*3 )
+    res[form] = ( ok and len( G ) == 5 and all( near( a, b ) for a, b in zip( val, ref ) ),
+                  [ ( round( i.l, 9 ), round( i.u, 9 ) ) for i in rng[:3] ], len( DAG.subgraph( G[3:] ).l_op ) )
+  canon.AMPLIO.options.FORM = FORM.QUAD
+  check( all( r[0] for r in res.values() ), "the five functions take their values at a point in the three forms" )
+  check( res[FORM.ASIS][1][0] == ( -2., 3. ) and res[FORM.QUAD][1][0] == ( 0., 1. ) and res[FORM.QUADSQ][1][0] == ( 0., 1. ),
+         "3*x*y - x*(2*y): two products as written, range %s; the one product x*y from its monomials, range %s"
+         % ( res[FORM.ASIS][1][0], res[FORM.QUAD][1][0] ) )
+  check( res[FORM.ASIS][1][1] == ( -1., 2. ) and res[FORM.QUAD][1][1] == ( 0., 1. ) and res[FORM.QUADSQ][1][1] == ( 0., 1. ),
+         "x*(y + z) - x*y: range %s as written; the product is expanded and x*y cancels, range %s"
+         % ( res[FORM.ASIS][1][1], res[FORM.QUAD][1][1] ) )
+  check( res[FORM.ASIS][1][2] == ( 0., 1. ) and res[FORM.QUAD][1][2] == ( -2., 2. ) and res[FORM.QUADSQ][1][2] == ( 0., 1. ),
+         "(x - y)*(x - y): expanded with QUAD, range %s; kept as a square with QUADSQ, range %s"
+         % ( res[FORM.QUAD][1][2], res[FORM.QUADSQ][1][2] ) )
+  check( res[FORM.QUAD][2] < res[FORM.ASIS][2] and res[FORM.QUADSQ][2] == res[FORM.QUAD][2],
+         "(3*x)*exp(y) and x*(5*exp(y)), not quadratic: %d operations as written, %d with the constant factors gathered -- one product x*exp(y)"
+         % ( res[FORM.ASIS][2], res[FORM.QUAD][2] ) )
+
 # Options of the AMPL reader
 check( canon.AMPLIO.options.PRESOLVE is False, "AMPLIO.options.PRESOLVE is off by default" )
 
