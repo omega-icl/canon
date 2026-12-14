@@ -7,7 +7,8 @@
 #    gamspy_base, or the PATH), by each route of canon.GAMSIO.options.ROUTE -- through an AMPL .nl file that GAMS
 #    writes (NL, the default), and through the GAMS libraries (API): the same model as the .nl file, and nothing left
 #    where the reader runs; indexed names; functions that GAMS does not write in a .nl file; a model without
-#    objective, and one with complementarity conditions, which is refused. The route API is not tested where the
+#    objective, and one with complementarity conditions, which is refused; the constant factors of the products
+#    gathered by both routes (AMPLIO.options.FORM). The route API is not tested where the
 #    GAMS libraries cannot be loaded for want of a recent C++ runtime library (libstdc++), nor on MS-Windows where
 #    they do not load the control file that GAMS wrote (a known gap: see CHANGES.md)
 #
@@ -329,6 +330,17 @@ Model m / e1.x, e2.y /;
 Solve m using MCP;
 """
 
+# Functions that are not quadratic, with constant factors spread over their products
+GMS_FACTORS = """Variables x, y, z, w, obj;
+Equations e1, e2, e3;
+e1.. obj =E= x + y;
+e2.. 3*x*y*z + x*(5*y)*w =G= 1;
+e3.. 2*x*y*exp(z) - 7*y*x*exp(z) =L= 4;
+x.lo = 0; x.up = 1; y.lo = 0; y.up = 1; z.lo = 0; z.up = 1; w.lo = 0; w.up = 1;
+Model m / all /;
+Solve m using NLP minimizing obj;
+"""
+
 def read_gams( text, name="model.gms" ):
   # Read a GAMS model from a new directory, which is also the current one during the read. Returns the reader,
   # whether the model was read, the messages sent to sys.stderr, and what the read left in the directory
@@ -445,6 +457,23 @@ if readers["GAMS"] and gams and gams["found"]:
     val = math.log10( .7 ) + 1. + 2.*.7 + 3.*.7**2 + 4.*.7**3
     check( ok is True and len( gv ) == 1 and near( abs( gv[0] ), abs( val - 5. ), 1e-9 ),
            tag + "function poly after another function: constraint evaluated" + ( "" if ok else ": " + msg.strip() ) )
+    # Constant factors gathered in the functions that are not quadratic, by either route (AMPLIO.options.FORM)
+    pt = { "x": .3, "y": .6, "z": .2, "w": .9, "obj": .9 }
+    ref = [ abs( 3.*.3*.6*.2 + 5.*.3*.6*.9 - 1. ), abs( -5.*.3*.6*math.exp( .2 ) - 4. ) ]
+    form0, res = canon.AMPLIO.options.FORM, {}
+    for form in ( canon.AMPLIO.ASIS, canon.AMPLIO.QUAD ):
+      canon.AMPLIO.options.FORM = form
+      RG, ok, msg, left = read_gams( GMS_FACTORS )
+      GG, XG = ( RG.var_constraint[1], RG.var_decision ) if ok else ( [], [] )
+      gv = [ abs( g ) for g in RG.dag().eval( GG, XG, [ pt[str( x )] for x in XG ] ) ] if ok else []
+      res[form] = ( ok and all( any( near( a, b, 1e-9 ) for b in gv ) for a in ref ),
+                    len( RG.dag().subgraph( GG ).l_op ) if ok else 0 )
+    canon.AMPLIO.options.FORM = form0
+    check( res[canon.AMPLIO.ASIS][0] and res[canon.AMPLIO.QUAD][0],
+           tag + "functions with constant factors in their products: same values as written and with them gathered" )
+    check( 0 < res[canon.AMPLIO.QUAD][1] < res[canon.AMPLIO.ASIS][1],
+           tag + "3*x*y*z + x*(5*y)*w and 2*x*y*exp(z) - 7*y*x*exp(z): %d operations as written, %d with the constant "
+           "factors gathered -- one product x*y" % ( res[canon.AMPLIO.ASIS][1], res[canon.AMPLIO.QUAD][1] ) )
     RG, ok, msg, left = read_gams( GMS_NOOBJ )
     check( ok is True and RG.var_objective[1] == [] and len( RG.var_constraint[1] ) == 2
            and RG.var_constraint[0] == [EQ]*2,

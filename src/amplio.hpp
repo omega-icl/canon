@@ -111,7 +111,9 @@ public:
     //!        QUADSQ: as QUAD, but the square of a sum of two terms or more in a quadratic
     //!        function is kept as it is, a convex term whose expansion holds products of two
     //!        variables. A quadratic function of more than a million monomials is left as it
-    //!        is written [Default: QUAD]
+    //!        is written. The functions that mc::GAMSIO reads through the GAMS libraries
+    //!        (mc::GAMSIO::API) and that are not quadratic follow this option too: their
+    //!        constant factors are gathered unless it is ASIS [Default: QUAD]
     FORM_TYPE FORM;
   };
 

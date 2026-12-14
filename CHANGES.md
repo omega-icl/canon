@@ -296,6 +296,13 @@ gaps.
   The two routes now build the same relaxations of a quadratic function.  `QUADSQ` keeps the square of a sum in a
   quadratic function, a convex term whose expansion holds products of two variables (tighter on some models, looser
   on others); `ASIS` builds the expressions as the file has them, as until now.
+* The route `API` of the reader of GAMS files follows the same option for the functions that are not quadratic,
+  which it builds from the instructions of GAMS: their constant factors are gathered too, so that
+  `3*x*y*z + x*(5*y)*w` holds the one product `x*y` -- it held two, `x*3` times `y` and `y*5` times `x`.  On 52
+  models of MINLPLib the root bound is tighter on 5 and the same on 47: `alkyl` 0.098 to 0.084 from the optimum,
+  relative to it, `st_e32` 3.58 to 3.48, and a finite root bound within 30 s where there was none on
+  `ann_peaks_exp`, `autocorr_bern35-04` (solved at the root) and `ex7_3_4`.  With `FORM = ASIS` these functions are
+  built as GAMS has them, as until now.
 * A `.nl` file that declares special ordered sets (suffix `sosno`) is refused: the sets were left out without a
   word, and the model read was another model.
 * Route `API` of the reader of GAMS files, four corrections.  The function `errorf` is read as the distribution
@@ -487,7 +494,8 @@ gaps.
   no remainder and was not affected.
 * **Models read from a `.nl` file** are built in another form (`mc::AMPLIO::options.FORM = QUAD`, see "Model
   readers"): the same functions, whose relaxations and bounds differ from those of 4.1, which built the expressions
-  as the file has them (`FORM = ASIS`).
+  as the file has them (`FORM = ASIS`).  So are the functions of a GAMS model that are not quadratic and hold
+  constant factors in their products, whichever the route.
 * **SCDRL relaxes the products of its monomials as chains** (`MINLPBND::Options::SCPOLY.PRODUCT`, `BILINEAR` by
   default): a monomial of the Chebyshev basis in three variables or more was one multilinear term, with its
   envelopes; it is a chain of bilinear terms whose partial products the monomials share.  Of the 446 relaxations

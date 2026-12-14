@@ -19,6 +19,7 @@
 //   model as an AMPL .nl file, which mc::AMPLIO reads. Nothing of GAMS is loaded into the program
 // - API, the default without AMPL MP: GAMS writes its model instance, read through the GAMS C API,
 //   whose libraries are loaded from the directory of the gams executable
+// On both routes the expressions are built in the DAG in the form of mc::AMPLIO::options.FORM
 #if defined (CANON__WITH_GAMS)
 #include <cassert>
 #include <cctype>
@@ -92,7 +93,10 @@ namespace mc
 //! Both routes give the same variables, with their names, bounds,
 //! types and initial values, and the same objective and constraints,
 //! possibly in another order and with the opposite sign for an
-//! inequality.
+//! inequality. On both, the constant factors of the products are
+//! gathered in one coefficient unless mc::AMPLIO::options.FORM is
+//! mc::AMPLIO::ASIS, so that 3*x*y*z and x*(5*y)*w share the
+//! operation x*y, on which the relaxations depend.
 ////////////////////////////////////////////////////////////////////////
 class GAMSIO:
   public virtual BASE_NLP,
@@ -1027,7 +1031,39 @@ GAMSIO::_parse
   bool debugoutput = (gevGetIntOpt(_gev, gevInteger1) & 0x4) && (2651979 != gevGetIntOpt(_gev, gevInteger1));
 #define debugout if( debugoutput ) std::clog
 
-  std::list<FFVar> stack;
+  // An entry of the stack is an expression with a coefficient. With mc::AMPLIO::options.FORM other
+  // than ASIS, the constant factors of a product, a quotient or an opposite are gathered in the
+  // coefficient, so that 3*x*y*z and x*(5*y)*w hold the same operation x*y -- as mc::AMPLIO does
+  // for a .nl file (route NL). GAMS hands over a quadratic function by its monomials, which are
+  // not parsed here: this is for the other functions. A division by the number zero is left as
+  // it is written
+  bool const gather = ( AMPLIO::options.FORM != AMPLIO::ASIS );
+  struct Entry {
+    double coef;
+    FFVar expr;
+    Entry( FFVar const& x ) : coef( 1. ), expr( x ) {}
+    Entry( double const c, FFVar const& x ) : coef( c ), expr( x ) {}
+    bool number() const { return expr.cst(); }
+    double num() const { return coef * expr.num().val(); }
+    FFVar value() const { return coef == 1.? expr: number()? FFVar( num() ): coef * expr; }
+  };
+  auto mul = [gather]( Entry const& a, Entry const& b ) -> Entry {
+    if( !gather )    return a.value() * b.value();
+    if( a.number() ) return Entry( a.num() * b.coef, b.expr );
+    if( b.number() ) return Entry( b.num() * a.coef, a.expr );
+    return Entry( a.coef * b.coef, a.expr * b.expr );
+  };
+  auto div = [gather]( Entry const& a, Entry const& b ) -> Entry { // a / b
+    if( !gather || ( b.number() && b.num() == 0. ) ) return a.value() / b.value();
+    if( b.number() ) return Entry( a.coef / b.num(), a.expr );
+    if( a.number() ) return Entry( a.num() / b.coef, 1. / b.expr );
+    return Entry( a.coef / b.coef, a.expr / b.expr );
+  };
+  auto neg = [gather]( Entry const& a ) -> Entry {
+    if( !gather ) return -a.value();
+    return Entry( -a.coef, a.expr );
+  };
+  std::list<Entry> stack;
 
   int nargs = -1;
   for( int pos = 0; pos < codelen; ++pos ){
@@ -1068,44 +1104,45 @@ GAMSIO::_parse
 
       case nlAdd: // add
         debugout << "add" << std::endl;
-        res  = stack.back();  stack.pop_back();
-        res += stack.back(); stack.pop_back();
+        res  = stack.back().value();  stack.pop_back();
+        res += stack.back().value(); stack.pop_back();
         def = true;
         break;
       
       case nlAddV: // add variable
         address = gmoGetjSolver( _gmo, address );
         debugout << "add variable " << address << std::endl;
-        res  = stack.back(); stack.pop_back();
+        res  = stack.back().value(); stack.pop_back();
         res += _var[address];
         def = true;
         break;
 
       case nlAddI: // add immediate
         debugout << "add constant " << constants[address] << std::endl;
-        res = stack.back(); stack.pop_back();
+        res = stack.back().value(); stack.pop_back();
         res += constants[address];
         def = true;
         break;
         
       case nlUMin: // unary minus
+      {
         debugout << "negate" << std::endl;
-        res = -stack.back(); stack.pop_back();
-        def = true;
-        break;
+        Entry const term = neg( stack.back() ); stack.pop_back();
+        stack.push_back( term );
+        continue;
+      }
 
       case nlUMinV: // unary minus variable
         address = gmoGetjSolver( _gmo, address );
         debugout << "push negated variable " << address << std::endl;
-        res = -_var[address];
-        def = true;
-        break;
+        stack.push_back( neg( _var[address] ) );
+        continue;
 
       case nlSub: // subtract
       {
         debugout << "subtract" << std::endl;
-        FFVar term1 = stack.back(); stack.pop_back();
-        res  = stack.back(); stack.pop_back();
+        FFVar term1 = stack.back().value(); stack.pop_back();
+        res  = stack.back().value(); stack.pop_back();
         res -= term1;
         def = true;
         break;
@@ -1114,72 +1151,79 @@ GAMSIO::_parse
       case nlSubV: // subtract variable
         address = gmoGetjSolver( _gmo, address );
         debugout << "subtract variable " << address << std::endl;
-        res  = stack.back(); stack.pop_back();
+        res  = stack.back().value(); stack.pop_back();
         res -= _var[address];
         def = true;
         break;
 
       case nlSubI: // subtract immediate
         debugout << "subtract constant " << constants[address] << std::endl;
-        res  = stack.back(); stack.pop_back();
+        res  = stack.back().value(); stack.pop_back();
         res -= constants[address];
         def = true;
         break;
 
       case nlMul: // multiply
+      {
         debugout << "multiply" << std::endl;
-        res  = stack.back(); stack.pop_back();
-        res *= stack.back(); stack.pop_back();
-        def = true;
-        break;
+        Entry const term1 = stack.back(); stack.pop_back();
+        Entry const term2 = mul( term1, stack.back() ); stack.pop_back();
+        stack.push_back( term2 );
+        continue;
+      }
 
       case nlMulV: // multiply variable
+      {
         address = gmoGetjSolver( _gmo, address );
         debugout << "multiply variable " << address << std::endl;
-        res  = stack.back(); stack.pop_back();
-        res *= _var[address];
-        def = true;
-        break;
+        Entry const term = mul( stack.back(), _var[address] ); stack.pop_back();
+        stack.push_back( term );
+        continue;
+      }
 
       case nlMulI: // multiply immediate
+      {
         debugout << "multiply constant " << constants[address] << std::endl;
-        res  = stack.back(); stack.pop_back();
-        res *= constants[address];
-        def = true;
-        break;
+        Entry const term = mul( stack.back(), FFVar( constants[address] ) ); stack.pop_back();
+        stack.push_back( term );
+        continue;
+      }
 
       case nlMulIAdd: // multiply immediate add
+      {
         debugout << "multiply constant " << constants[address] << " and add " << std::endl;
-        res  = stack.back(); stack.pop_back();
-        res *= constants[address];
-        res += stack.back(); stack.pop_back();
+        Entry const term = mul( stack.back(), FFVar( constants[address] ) ); stack.pop_back();
+        res  = term.value();
+        res += stack.back().value(); stack.pop_back();
         def = true;
         break;
+      }
 
       case nlDiv: // divide
       {
         debugout << "divide" << std::endl;
-        FFVar term1 = stack.back(); stack.pop_back();
-        res  = stack.back(); stack.pop_back();
-        res /= term1;
-        def = true;
-        break;
+        Entry const term1 = stack.back(); stack.pop_back();
+        Entry const term2 = div( stack.back(), term1 ); stack.pop_back();
+        stack.push_back( term2 );
+        continue;
       }
  
       case nlDivV: // divide variable
+      {
         address = gmoGetjSolver( _gmo, address );
         debugout << "divide variable " << address << std::endl;
-        res  = stack.back(); stack.pop_back();
-        res /= _var[address];
-        def = true;
-        break;
+        Entry const term = div( stack.back(), _var[address] ); stack.pop_back();
+        stack.push_back( term );
+        continue;
+      }
 
       case nlDivI: // divide immediate
+      {
         debugout << "divide constant " << constants[address] << std::endl;
-        res  = stack.back(); stack.pop_back();
-        res /= constants[address];
-        def = true;
-        break;
+        Entry const term = div( stack.back(), FFVar( constants[address] ) ); stack.pop_back();
+        stack.push_back( term );
+        continue;
+      }
 
       case nlFuncArgN: // number of function arguments
         nargs = address + 1;  // undo shift by 1
@@ -1208,8 +1252,8 @@ GAMSIO::_parse
           case fnmin:
           {
             debugout << "min" << std::endl;
-            FFVar term1 = stack.back(); stack.pop_back();
-            FFVar term2 = stack.back(); stack.pop_back();
+            FFVar term1 = stack.back().value(); stack.pop_back();
+            FFVar term2 = stack.back().value(); stack.pop_back();
             res = min( term1, term2 );
             def = true;
             break;
@@ -1218,8 +1262,8 @@ GAMSIO::_parse
           case fnmax:
           {
             debugout << "max" << std::endl;
-            FFVar term1 = stack.back(); stack.pop_back();
-            FFVar term2 = stack.back(); stack.pop_back();
+            FFVar term1 = stack.back().value(); stack.pop_back();
+            FFVar term2 = stack.back().value(); stack.pop_back();
             res = max( term1, term2 );
             def = true;
             break;
@@ -1228,132 +1272,131 @@ GAMSIO::_parse
           case fndiv:
           {
             debugout << "divide" << std::endl;
-            FFVar term1 = stack.back(); stack.pop_back();
-            res  = stack.back(); stack.pop_back();
-            res /= term1;
+            Entry const term1 = stack.back(); stack.pop_back();
+            res = div( stack.back(), term1 ).value(); stack.pop_back();
             def = true;
             break;
           }
 
           case fnsqr:
             debugout << "sqr" << std::endl;
-            res = sqr( stack.back() ); stack.pop_back();
+            res = sqr( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnexp:
             debugout << "exp" << std::endl;
-            res = exp( stack.back() ); stack.pop_back();
+            res = exp( stack.back().value() ); stack.pop_back();
             def = true;
             break;
             
           case fnlog:
             debugout << "log" << std::endl;
-            res = log( stack.back() ); stack.pop_back();
+            res = log( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnlog10:
             debugout << "log10" << std::endl;
-            res = log( stack.back() ) * ( 1e0 / std::log(1e1) ); stack.pop_back();
+            res = log( stack.back().value() ) * ( 1e0 / std::log(1e1) ); stack.pop_back();
             def = true;
             break;
 
           case fnlog2:
             debugout << "log2" << std::endl;
-            res = log( stack.back() ) * ( 1e0 / std::log(2e0) ); stack.pop_back();
+            res = log( stack.back().value() ) * ( 1e0 / std::log(2e0) ); stack.pop_back();
             def = true;
             break;
             
           case fnentropy:
             debugout << "entropy" << std::endl;
-            res = -xlog( stack.back() ); stack.pop_back();
+            res = -xlog( stack.back().value() ); stack.pop_back();
             def = true;
             break;
             
           case fnsigmoid:
             debugout << "sigmoid" << std::endl;
-            res = 0.5*(1+tanh(0.5*stack.back())); stack.pop_back();
+            res = 0.5*(1+tanh(0.5*stack.back().value())); stack.pop_back();
             def = true;
             break;
 
           case fnsqrt:
             debugout << "sqrt" << std::endl;
-            res = sqrt( stack.back() ); stack.pop_back();
+            res = sqrt( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnabs:
             debugout << "abs" << std::endl;
-            res = fabs( stack.back() ); stack.pop_back();
+            res = fabs( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnerrf: // errorf of GAMS: the distribution function of the standard normal variable
             debugout << "errorf" << std::endl;
-            res = 0.5 * ( 1. + erf( stack.back() / std::sqrt( 2. ) ) ); stack.pop_back();
+            res = 0.5 * ( 1. + erf( stack.back().value() / std::sqrt( 2. ) ) ); stack.pop_back();
             def = true;
             break;
 
           case fncos:
             debugout << "cos" << std::endl;
-            res = cos( stack.back() ); stack.pop_back();
+            res = cos( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnsin:
             debugout << "sin" << std::endl;
-            res = sin( stack.back() ); stack.pop_back();
+            res = sin( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fntan:
             debugout << "tan" << std::endl;
-            res = tan( stack.back() ); stack.pop_back();
+            res = tan( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fncosh:
             debugout << "cosh" << std::endl;
-            res = cosh( stack.back() ); stack.pop_back();
+            res = cosh( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnsinh:
             debugout << "sinh" << std::endl;
-            res = sinh( stack.back() ); stack.pop_back();
+            res = sinh( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fntanh:
             debugout << "tanh" << std::endl;
-            res = tanh( stack.back() ); stack.pop_back();
+            res = tanh( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnarccos:
             debugout << "acos" << std::endl;
-            res = acos( stack.back() ); stack.pop_back();
+            res = acos( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnarcsin:
             debugout << "asin" << std::endl;
-            res = asin( stack.back() ); stack.pop_back();
+            res = asin( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnarctan:
             debugout << "atan" << std::endl;
-            res = atan( stack.back() ); stack.pop_back();
+            res = atan( stack.back().value() ); stack.pop_back();
             def = true;
             break;
 
           case fnarctan2:
           {
             debugout << "atan2" << std::endl;
-            FFVar term1 = stack.back(); stack.pop_back();
-            FFVar term2 = stack.back(); stack.pop_back();
+            FFVar term1 = stack.back().value(); stack.pop_back();
+            FFVar term2 = stack.back().value(); stack.pop_back();
             res = atan( term2 / term1 );
             def = true;
             break;
@@ -1365,8 +1408,8 @@ GAMSIO::_parse
           case fnvcpower: // x ^ constant
           {
             debugout << "power" << std::endl;
-            FFVar term1 = stack.back(); stack.pop_back();
-            FFVar term2 = stack.back(); stack.pop_back();
+            FFVar term1 = stack.back().value(); stack.pop_back();
+            FFVar term2 = stack.back().value(); stack.pop_back();
             res = pow( term2, term1 );
             def = true;
             break;
@@ -1374,15 +1417,15 @@ GAMSIO::_parse
 
           case fnsign:
             debugout << "sign" << std::endl;
-            res = fstep( stack.back() ) - bstep( stack.back() ); stack.pop_back();
+            res = fstep( stack.back().value() ) - bstep( stack.back().value() ); stack.pop_back();
             def = true;
             break;
             
           case fnsignpower:
           {
             debugout << "signpower" << std::endl;
-            FFVar term1 = stack.back(); stack.pop_back();
-            res = stack.back() * pow( fabs( stack.back() ), term1-1 ) ; stack.pop_back();
+            FFVar term1 = stack.back().value(); stack.pop_back();
+            res = stack.back().value() * pow( fabs( stack.back().value() ), term1-1 ) ; stack.pop_back();
             def = true;
             break;
           }
@@ -1399,7 +1442,7 @@ GAMSIO::_parse
                 break;
  
               case 2: // "constant" polynomial
-                res = stack.back(); stack.pop_back();
+                res = stack.back().value(); stack.pop_back();
                 stack.pop_back(); // erase variable of polynomial
                 break;
 
@@ -1408,13 +1451,13 @@ GAMSIO::_parse
                 std::vector<double> coef(nargs-1);
                 while( nargs > 1 )
                 {
-                  assert( !stack.empty() && stack.back().cst() );
-                  coef[nargs-2] = stack.back().num().val();
+                  assert( !stack.empty() && stack.back().number() );
+                  coef[nargs-2] = stack.back().num();
                   stack.pop_back();
                   --nargs;
                 }
                 assert( !stack.empty() );
-                FFVar var = stack.back(); stack.pop_back();
+                FFVar var = stack.back().value(); stack.pop_back();
                 res = coef[0] + coef[1] * var;
                 for( unsigned i=2; i<coef.size(); ++i )
                   res += coef[i] * pow( var, (int)i );
@@ -1473,7 +1516,7 @@ GAMSIO::_parse
   }
 
   assert( stack.size() == 1 );
-  return std::make_pair( stack.back(), true );
+  return std::make_pair( stack.back().value(), true );
 #undef debugout
 }
 #endif
