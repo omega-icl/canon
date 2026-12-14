@@ -401,21 +401,34 @@ def main():
   # Remainder of the Chebyshev models in the monomial basis (SCPOLY.BASIS for SCDRL, SCPOLY.SQUAD.BASIS
   # for SCQ): the polynomial converted to that basis keeps the remainder of the model. It was dropped,
   # and the bound was -2.50732 for f* = -2.8125 on the first model, -3.37403 for f* = -3.38906 on the
-  # second -- in the scaled variables as in the model variables, with SCDRL as with SCQ
+  # second, with SCDRL as with SCQ
   def model_rem( B, f, lo, up ):
     DAG = pymc.FFGraph(); x = pymc.FFVar( DAG, "x" )
     B.set_dag( DAG ); B.add_decision( [x], lo, up, 0 ); B.set_objective( B.MIN, f( x ) )
-  def monom_x( P ): P.BASIS = P.MONOM; P.SCALE = False
   for name, f, lo, up, fs in ( ( "x^2 - x^4 on [-1,1.5]", lambda x: pymc.sqr( x ) - pymc.pow( x, 4 ), -1., 1.5, -2.8125 ),
                                ( "2x - exp(x) on [0,2]", lambda x: 2.*x - pymc.exp( x ), 0., 2., 4. - math.exp( 2. ) ) ):
     lbs = []
-    for meth, opt in ( ( O.SCDRL, none ), ( O.SCDRL, monom ), ( O.SCDRL, monom_x ), ( O.SCQ, none ), ( O.SCQ, qmonom ) ):
+    for meth, opt in ( ( O.SCDRL, none ), ( O.SCDRL, monom ), ( O.SCQ, none ), ( O.SCQ, qmonom ) ):
       B = MINLPBND(); setopt( B ); model_rem( B, f, lo, up )
       B.options.RELAXMETH = { meth }; B.options.SCMODPROP = 3; opt( B.options.SCPOLY ); B.setup()
       lbs.append( bound( B, B.relax_model() ) )
     check( all( fs - 1. <= lb <= fs + 1e-6 for lb in lbs ),
-           "%s at order 3, f* = %.6g: SCDRL %.6g in the Chebyshev basis, %.6g in the monomial basis, %.6g in the model variables; SCQ %.6g, %.6g with the forms in the monomial basis"
+           "%s at order 3, f* = %.6g: SCDRL %.6g in the Chebyshev basis, %.6g in the monomial basis; SCQ %.6g, %.6g with the forms in the monomial basis"
            % ( ( name, fs ) + tuple( lbs ) ) )
+
+  # The monomial basis in the model variables (SCPOLY.SCALE off) is refused in this release: MC++ 5.2.1 converts a
+  # Chebyshev model in several variables to the model variables wrongly (corrected in MC++ 5.2.2). The basis that a
+  # method does not use, and the Chebyshev basis, are not concerned
+  def unscaled( meth, opt ):
+    B = MINLPBND(); setopt( B ); model_rem( B, lambda x: pymc.sqr( x ) - pymc.pow( x, 4 ), -1., 1.5 )
+    B.options.RELAXMETH = { meth }; B.options.SCMODPROP = 3; opt( B.options.SCPOLY ); B.options.SCPOLY.SCALE = False; B.setup()
+    try: B.relax_model()
+    except RuntimeError as e: return str( e )
+    return ""
+  why = [ unscaled( meth, opt ) for meth, opt in ( ( O.SCDRL, monom ), ( O.SCQ, qmonom ), ( O.SCDRL, none ), ( O.SCDRL, qmonom ), ( O.SCQ, monom ) ) ]
+  print( "        ", why[0] )
+  check( all( "SCPOLY.SCALE" in w and "refused" in w for w in why[:2] ) and why[2:] == [ "" ]*3,
+         "SCPOLY.SCALE off: the monomial basis of SCDRL (SCPOLY.BASIS) and that of SCQ (SCPOLY.SQUAD.BASIS) refused, with a message that names the option; the Chebyshev basis, and the basis of the other method, accepted" )
 
   # Quadratic forms of the polynomial functions in the Chebyshev basis (POLY.SQUAD.BASIS, in the
   # model variables): DRLQ takes their monomials in the basis of the forms. It read them as powers,

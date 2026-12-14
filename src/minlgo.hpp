@@ -512,6 +512,7 @@ public:
       PARAM,	        //!< Undefined parameter values
       STRATEGY,		//!< Invalid global search strategy
       SOLVER,		//!< MIP solver that cannot solve the relaxations of the global search strategy
+      OPTION,		//!< Setting of the options that is refused
       INTERN=-33	//!< Internal error
     };
     //! @brief Constructor for error <a>ierr</a>, with an optional message
@@ -526,6 +527,7 @@ public:
       case PARAM:    w = "MINLGO::Exceptions  Undefined parameter values"; break;
       case STRATEGY: w = "MINLGO::Exceptions  Invalid global search strategy"; break;
       case SOLVER:   w = "MINLGO::Exceptions  MIP solver unable to solve the relaxations of the global search strategy"; break;
+      case OPTION:   w = "MINLGO::Exceptions  Setting of the options that is refused"; break;
       case INTERN:
       default:       w = "MINLGO::Exceptions  Internal error"; break;
       }
@@ -763,6 +765,16 @@ protected:
   //! @brief Solve optimization model using spatial branch-and-bound
   int _optimize_sbb
     ( std::ostream& os );
+
+  //! @brief Refuse the settings that the bounders refuse (MINLPBND::refused_options), in options.MINLPPRE and options.MINLPBND, before anything is solved: a node whose relaxation throws is recorded as failed, and the search would go on without a word
+  void _check_options
+    ()
+    const
+    {
+      for( auto const& [name,opt] : { std::make_pair( "MINLPPRE", &options.MINLPPRE ), std::make_pair( "MINLPBND", &options.MINLPBND ) } )
+        if( std::string const why = MINLPBND<T>::refused_options( *opt ); !why.empty() )
+          throw Exceptions( Exceptions::OPTION, std::string( "options." ) + name + ": " + why );
+    }
 
   //! @brief Record status and wall time on leaving presolve
   int _presolved
@@ -1105,6 +1117,7 @@ MINLGO<T>::presolve
 (  T* Xbnd, double const* Xini, double const* Pval, std::ostream& os )
 {
   if( !_issetup ) throw Exceptions( Exceptions::SETUP );
+  _check_options();
   _ispresolved = false;
   _isopt = false;
 
@@ -1417,6 +1430,7 @@ MINLGO<T>::optimize
   // Strategy checked first, also when presolve has already proven the incumbent optimal
   if( options.STRATEGY < Options::NCVX || options.STRATEGY > Options::RSBB )
     throw Exceptions( Exceptions::STRATEGY );
+  _check_options();
 
   // The relaxations of strategy NCVX retain quadratic, nonlinear and disjunctive terms, which
   // only GUROBI solves: refused with another MIP solver before anything is solved
@@ -2515,7 +2529,7 @@ MINLGO<T>::Options::_add_keys
     ( "MINLPBND.POLYDCTOL",     opt::value<double>(&MINLPBND.POLY.DCTOL),               "polynomial functions: relative tolerance below which an eigenvalue is neglected in the cuts from the eigenvalue decomposition" )
     ( "MINLPBND.POLYDCMAXRATIO", opt::value<double>(&MINLPBND.POLY.DCMAXRATIO),         "polynomial functions: maximal width of an eigen-term relative to its quadratic form for cuts from the eigenvalue decomposition" )
     ( "MINLPBND.SCPOLYBASIS",   opt::value<int>(&MINLPBND.SCPOLY.BASIS),                "Chebyshev models: basis of the monomials of SCDRL (0: monomial; 1: Chebyshev)" )
-    ( "MINLPBND.SCPOLYSCALE",   opt::value<bool>(&MINLPBND.SCPOLY.SCALE),               "Chebyshev models: monomials of the monomial basis in the scaled variables" )
+    ( "MINLPBND.SCPOLYSCALE",   opt::value<bool>(&MINLPBND.SCPOLY.SCALE),               "Chebyshev models: monomials of the monomial basis in the scaled variables (needed with that basis in this release)" )
     ( "MINLPBND.SCPOLYPRODUCT", opt::value<int>(&_MINLPBND_SCPOLYPRODUCT),              "Chebyshev models: products of three basis functions or more in SCDRL (0: chains of bilinear terms; 1: multilinear terms)" )
     ( "MINLPBND.SCPOLYQUADBASIS", opt::value<int>(&MINLPBND.SCPOLY.SQUAD.BASIS),        "Chebyshev models: basis of the quadratic forms of SCQ (0: monomial; 1: Chebyshev)" )
     ( "MINLPBND.SCPOLYORDER",   opt::value<int>(&MINLPBND.SCPOLY.SQUAD.ORDER),          "Chebyshev models: monomial processing order in the quadratisation" )

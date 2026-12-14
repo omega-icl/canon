@@ -111,6 +111,15 @@ check( M.presolve() == MINLCP.SUCCESSFUL, "presolve" )
 X = M.variable_bounds
 check( len( X ) == 2 and X[0].l > -1 and X[0].u < 1 and X[1].l >= -0.51 and X[1].u <= 1.01, "presolve tightens the bounds" )
 check( refused( lambda: M.solve( resume=True ) ), "resume without a search refused" )
+# The Chebyshev models in the monomial basis without scaling are refused in this release, before anything is solved
+def scmonom( scale ):
+  M = MINLCP(); build1( M ); setopt( M )
+  B = M.options.MINLPBND
+  B.RELAXMETH = { B.DRL, B.SCDRL }; B.SCPOLY.BASIS = B.SCPOLY.MONOM; B.SCPOLY.SCALE = scale
+  M.setup()
+  return M
+check( refused( lambda: scmonom( False ).presolve() ) and not refused( lambda: scmonom( True ).presolve() ),
+       "SCDRL in the monomial basis: presolve refused with SCPOLY.SCALE off, accepted with it on" )
 check( M.solve() == MINLCP.SUCCESSFUL and M.status == MINLCP.SUCCESSFUL, "solve" )
 n_inner, n_open, n_nodes, v_inner = len( M.inner_boxes ), len( M.open_boxes ), M.nodes_processed, M.inner_volume
 check( 0 < M.open_measure < 1e-2, "measure below tolerance" )

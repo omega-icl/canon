@@ -142,7 +142,8 @@ gaps.
   relaxation method, which gives it an identity from a relaxation to the next.  One case keeps its expressions: the
   monomials of SCDRL in the model variables themselves (monomial basis, `SCPOLY.SCALE` off), which are one with the
   factors of the model that DRL relaxes -- the two methods together are tighter than either for it (-9.13 against
-  -11.44 and -10.81 on a product of four variables).  `MINLPBND` loses its own monomial code (`_set_mon_SQ`,
+  -11.44 and -10.81 on a product of four variables); this setting is refused in 5.0.0, see "Known gaps".  `MINLPBND`
+  loses its own monomial code (`_set_mon_SQ`,
   `_set_mon_SCDRL`, `_set_mon_DRL`, `_add_mon_DRL`, `_bnd_mon`, `_bnd_cheb`; 150 lines).  On 446 relaxations (8
   problems, 6 combinations of methods, 14 settings) the cuts are the same up to the identity of the variables, and
   the bounds equal: 432 to the last bit, the others to 2e-11.
@@ -545,6 +546,16 @@ gaps.
 * `NLPSLV_TORCH` handles bound constraints only.
 * The interval libraries PROFIL and FILIB++ and `CANON_WITH_HSL` are not tested; the build is tested under Linux with
   GCC only.
+* **The Chebyshev models in the monomial basis without scaling are refused**: `SCPOLY.BASIS = MONOM` with the method
+  SCDRL, or `SCPOLY.SQUAD.BASIS = MONOM` with SCQ, and `SCPOLY.SCALE` off (`MINLPBND::refused_options`).  MC++ 5.2.1
+  returns a wrong polynomial when it converts a model in several variables to the model variables (from the order 2
+  in a variable other than the first; an assertion in a build with assertions), and the cuts were built on it;
+  MC++ 5.2.2 corrects it.  A relaxation of `MINLPBND` with this setting throws `MINLPREF::Exceptions::OPTION`;
+  `MINLGO` and `MINLCP` refuse it at the presolve and at the search, in `options.MINLPBND` and `options.MINLPPRE`
+  (`Exceptions::OPTION`; in Python, `RuntimeError`), since a search would record each node as failed and go on.
+  `SCPOLY.SCALE` is off by default in `MINLGO`: with the monomial basis, set it (`MINLPBND.SCPOLYSCALE = 1` in an
+  option file).  Lost with it until CANON is built against MC++ 5.2.2: the monomials of SCDRL in the model variables,
+  shared with the factors that DRL relaxes.
 * `SPoly<>::options.BASIS` is static in MC++: environments of `SQuad`, `SElim` or `MINLPREF` working in different bases
   on several threads are not safe.
 * `test/AMPLIO/check_amplio.sh`, which compares the reader with the AMPL solver library, is run by hand (it needs ASL).

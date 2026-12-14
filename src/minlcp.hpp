@@ -277,6 +277,7 @@ public:
       SETUP,		//!< Incomplete setup before a presolve or solve
       PARAM,	        //!< Undefined parameter values
       STRATEGY,		//!< Invalid search strategy
+      OPTION,		//!< Setting of the options that is refused
       INTERN=-33	//!< Internal error
     };
     //! @brief Constructor for error <a>ierr</a>, with an optional message
@@ -290,6 +291,7 @@ public:
       case SETUP:    w = "MINLCP::Exceptions  Incomplete setup before a presolve or solve"; break;
       case PARAM:    w = "MINLCP::Exceptions  Undefined parameter values"; break;
       case STRATEGY: w = "MINLCP::Exceptions  Invalid search strategy"; break;
+      case OPTION:   w = "MINLCP::Exceptions  Setting of the options that is refused"; break;
       case INTERN:
       default:       w = "MINLCP::Exceptions  Internal error"; break;
       }
@@ -540,6 +542,16 @@ protected:
   //! @brief Set SBPSLV solver options
   void _set_options_sbpslv
     ();
+
+  //! @brief Refuse the settings that the bounders refuse (MINLPBND::refused_options), in options.MINLPPRE and options.MINLPBND, before anything is solved: a node whose contraction throws would be kept as it is, and the search would go on without a word
+  void _check_options
+    ()
+    const
+    {
+      for( auto const& [name,opt] : { std::make_pair( "MINLPPRE", &options.MINLPPRE ), std::make_pair( "MINLPBND", &options.MINLPBND ) } )
+        if( std::string const why = MINLPBND<T>::refused_options( *opt ); !why.empty() )
+          throw Exceptions( Exceptions::OPTION, std::string( "options." ) + name + ": " + why );
+    }
 
   //! @brief Record status and wall time on leaving presolve
   int _presolved
@@ -1019,6 +1031,7 @@ MINLCP<T>::presolve
   if( !_issetup ) throw Exceptions( Exceptions::SETUP );
   if( options.STRATEGY < Options::FSBP || options.STRATEGY > Options::RSBP )
     throw Exceptions( Exceptions::STRATEGY );
+  _check_options();
 
   // A solve starts here: the statistics keep the time of the setup only
   stats.reset_solve();
@@ -1174,6 +1187,7 @@ MINLCP<T>::solve
 {
   if( !_issetup || !_ispresolved ) throw Exceptions( Exceptions::SETUP );
   if( resume && !_issolved ) throw Exceptions( Exceptions::SETUP, "no search to resume" );
+  _check_options();
 
   // Nothing to search after an infeasible, unbounded or interrupted presolve
   if( !resume && _status != STATUS::SUCCESSFUL ){

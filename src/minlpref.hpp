@@ -542,10 +542,11 @@ public:
       MULTOBJ=1,	//!< Optimization problem may not have more than one objective functions
       SETUP,		//!< Incomplete setup before a solve
       PARAM,	        //!< Undefined parameter values
+      OPTION,		//!< Setting of the options that is refused
       INTERN=-33	//!< Internal error
     };
-    //! @brief Constructor for error <a>ierr</a>
-    Exceptions( TYPE ierr ) : _ierr( ierr ){}
+    //! @brief Constructor for error <a>ierr</a>, with an optional message
+    Exceptions( TYPE ierr, std::string const& msg="" ) : _ierr( ierr ), _msg( msg ){}
     //! @brief Inline function returning the error flag
     int ierr(){ return _ierr; }
     //! @brief Inline function returning the error description
@@ -557,12 +558,15 @@ public:
         return "MINLPREF::Exceptions  Incomplete setup before a solve";
       case PARAM:
         return "MINLPREF::Exceptions  Undefined parameter values";
+      case OPTION:
+        return "MINLPREF::Exceptions  Setting of the options that is refused" + ( _msg.empty()? "": ": " + _msg );
       case INTERN: default:
         return "MINLPREF::Exceptions  Internal error";
       }
     }
   private:
     TYPE _ierr;
+    std::string _msg;
   };
 
   //! @brief Setup optimization model before bounding

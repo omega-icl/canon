@@ -925,7 +925,10 @@ int main( int argc, char** argv )
 
   // Monomials in the model variables themselves (monomial basis, no scaling) relaxed with the
   // Chebyshev-derived cuts: they are one with the factors of the model that DRL relaxes, so that the
-  // two methods together are tighter than either
+  // two methods together are tighter than either.
+  // In this release the monomial basis without scaling is refused (MINLPBND::refused_options): MC++
+  // 5.2.1 converts a Chebyshev model in several variables to the model variables wrongly, which
+  // MC++ 5.2.2 corrects. The comparison comes back with it; until then the refusal is checked
   if( only.empty() || only == "DRL" || only == "SHAREDMON" ){
     std::cout << "\n=== MONOMIALS SHARED WITH THE FACTORS OF THE MODEL" << std::endl;
     typedef mc::MINLPBND<I>::Options OPT;
@@ -943,11 +946,16 @@ int main( int argc, char** argv )
       ncut = B.relax_size().second;
       return ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): -1e30;
     };
-    size_t ncd, ncs, ncb;
-    double const lbd = bound( { OPT::DRL }, ncd ), lbs = bound( { OPT::SCDRL }, ncs ), lbb = bound( { OPT::DRL, OPT::SCDRL }, ncb );
-    CHECK( lbb > std::max( lbd, lbs ) + 0.5 && ncb < ncd + ncs,
-           "four-variable product, monomial basis without scaling: bound " << lbb << " with DRL and SCDRL together (" << lbd
-           << " and " << lbs << " apart), " << ncb << " cuts (" << ncd << " and " << ncs << " apart)" );
+    size_t ncd;
+    double const lbd = bound( { OPT::DRL }, ncd );
+    std::string why;
+    for( auto const& meths : { std::set<OPT::RELAX>{ OPT::SCDRL }, std::set<OPT::RELAX>{ OPT::DRL, OPT::SCDRL } } ){
+      try{ size_t nc; bound( meths, nc ); why.clear(); break; }
+      catch( mc::MINLPREF<I>::Exceptions& e ){ if( e.ierr() == mc::MINLPREF<I>::Exceptions::OPTION ) why = e.what(); else{ why.clear(); break; } }
+    }
+    CHECK( lbd > -1e30 && why.find( "SCPOLY.SCALE" ) != std::string::npos,
+           "four-variable product, monomial basis without scaling: bound " << lbd << " with DRL (" << ncd
+           << " cuts); refused with SCDRL, alone and with DRL, in this release" );
   }
 
   // Relaxations over successive subdomains with the same bounder, without reinitialisation as in

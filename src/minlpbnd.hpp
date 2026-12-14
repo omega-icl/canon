@@ -467,7 +467,7 @@ public:
 
       //! @brief Basis of the monomials that the cuts of SCDRL are linear in: CHEB, products of Chebyshev polynomials in the scaled variables of the models; MONOM, monomials, in the scaled variables with SCALE and in the model variables otherwise. The models are always propagated in the Chebyshev basis (SCMODEL) and converted afterwards; the basis of the quadratic forms of SCQ is SQUAD.BASIS, with the same meaning [Default: CHEB]
       int BASIS;
-      //! @brief Whether the monomials of the monomial basis (BASIS for SCDRL, SQUAD.BASIS for SCQ) are in the variables scaled to [-1,1], rather than in the model variables [Default: true]
+      //! @brief Whether the monomials of the monomial basis (BASIS for SCDRL, SQUAD.BASIS for SCQ) are in the variables scaled to [-1,1], rather than in the model variables. The model variables (SCALE off) are refused in this release, see MINLPBND::refused_options: a relaxation with them throws MINLPREF::Exceptions::OPTION [Default: true]
       bool SCALE;
       //! @brief How a monomial with three basis functions or more is relaxed by SCDRL. BILINEAR: a chain of binary products, each with its bilinear envelopes and a variable; the monomials share the partial products that they have in common, and these take breakpoints in refine_polrelax. MULTILINEAR: the envelopes of the multilinear term, where the ranges of the basis functions are all centred at zero, as those of the Chebyshev polynomials are, and the chain otherwise (see mc::FFSPoly::Options::PRODUCT). The monomials in the model variables (BASIS = MONOM without SCALE) are chains whatever this option: they are the expressions of the DAG, shared with the factors of the model [Default: BILINEAR]
       PRODUCT_TYPE PRODUCT;
@@ -670,6 +670,10 @@ public:
     ()
     { return _MIPSLV; }
 
+  //! @brief Reason for which the setting <a>opt</a> of the options is refused, empty if it is not. Refused in this release: the Chebyshev models converted to the monomial basis in the model variables -- SCPOLY.BASIS = MONOM with the method SCDRL, or SCPOLY.SQUAD.BASIS = MONOM with the method SCQ, and SCPOLY.SCALE off. MC++ 5.2.1 returns a wrong polynomial for a model in several variables there (corrected in MC++ 5.2.2)
+  static std::string refused_options
+    ( Options const& opt );
+
 private:
 
   //! @brief Update MINLPREF baseclass options
@@ -828,6 +832,20 @@ MINLPBND<T>::_update_options
 {
   MINLPREF<T>::options = options;
   //stats.reset();
+}
+
+template <typename T>
+inline std::string
+MINLPBND<T>::refused_options
+( Options const& opt )
+{
+  if( !opt.SCPOLY.SCALE
+   && ( ( opt.RELAXMETH.count( Options::SCDRL ) && opt.SCPOLY.BASIS == t_quad::Options::MONOM )
+     || ( opt.RELAXMETH.count( Options::SCQ ) && opt.SCPOLY.SQUAD.BASIS == t_quad::Options::MONOM ) ) )
+    return "the Chebyshev models in the monomial basis need the scaled variables in this release -- set SCPOLY.SCALE"
+           " (key MINLPBND.SCPOLYSCALE = 1 in an option file of MINLGO), or keep the Chebyshev basis: MC++ 5.2.1"
+           " converts a model in several variables to the model variables wrongly";
+  return std::string();
 }
 
 template <typename T>
@@ -2185,6 +2203,10 @@ MINLPBND<T>::_set_cuts_SCM
   // Basis that the models are converted to: that of the quadratic forms (SCQ), or that of the
   // monomials of the linear cuts (SCDRL)
   int const BASIS = ( SQuadCuts? options.SCPOLY.SQUAD.BASIS: options.SCPOLY.BASIS );
+
+  // A setting that is refused, before any model is converted
+  if( std::string const why = refused_options( options ); !why.empty() )
+    throw typename MINLPREF<T>::Exceptions( MINLPREF<T>::Exceptions::OPTION, why );
 
   // Subset of functions to be relaxed
   std::set<unsigned> ndxF;

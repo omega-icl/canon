@@ -446,6 +446,29 @@ def main():
   check( r1 and r2 and M.status == MINLGO.ABORTED, "presolve before setup and optimize before presolve refused; status ABORTED before any solve" )
   M = MINLGO(); build_param( M ); setopt( M, OPT.PWREF ); M.setup()
   check( refused( lambda: M.presolve() ), "presolve without the parameter values refused" )
+  # The Chebyshev models in the monomial basis without scaling are refused in this release (MC++ 5.2.1 converts
+  # them wrongly in several variables), before anything is solved: SCPOLY.SCALE is off by default in MINLGO
+  def scmonom( scale, where="MINLPBND" ):
+    M = MINLGO(); build_hs071( M ); setopt( M, OPT.FSBB )
+    B = getattr( M.options, where )
+    B.RELAXMETH = { B.DRL, B.SCDRL }; B.SCMODPROP = 3; B.SCPOLY.BASIS = B.SCPOLY.MONOM; B.SCPOLY.SCALE = scale
+    M.setup()
+    return M
+  why = []
+  for where in ( "MINLPBND", "MINLPPRE" ):
+    try: scmonom( False, where ).presolve()
+    except RuntimeError as e: why.append( str( e ) )
+  print( "        ", why[0] if why else "" )
+  M = scmonom( True ); pre = M.presolve(); r3 = False
+  M.options.MINLPBND.SCPOLY.SCALE = False
+  try: M.optimize()
+  except RuntimeError: r3 = True
+  M.options.MINLPBND.SCPOLY.SCALE = True
+  stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
+  check( len( why ) == 2 and "options.MINLPBND" in why[0] and "options.MINLPPRE" in why[1] and all( "SCPOLYSCALE" in w for w in why )
+         and pre == MINLGO.SUCCESSFUL and r3 and stat == MINLGO.SUCCESSFUL and abs( M.incumbent_value - 17.014017 ) <= 1e-3,
+         "HS071, SCDRL in the monomial basis: refused at presolve with SCPOLY.SCALE off, in the options of the search and of the presolve, and at optimize; solved with it on (%s, %.6f)"
+         % ( stat, M.incumbent_value ) )
   wrong = False
   try: M.presolve( par=[ 1., 2. ] )
   except ValueError: wrong = True
