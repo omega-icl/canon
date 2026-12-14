@@ -38,7 +38,7 @@ Installation
 
 Wheels are built for Linux (x86_64), macOS (arm64) and Windows (x86_64), CPython 3.10 and later. ``pymcpp`` is
 installed with it, of the same release line, which the dependency enforces. The wheels carry the open-source solvers
--- HiGHS, Ipopt with MUMPS, SLSQP (not yet on Windows) and the optimizers of PyTorch -- and the AMPL MP library.
+-- HiGHS, Ipopt with MUMPS, SLSQP and the optimizers of PyTorch -- and the AMPL MP library.
 Gurobi and CPLEX are loaded at run time, from the user's own installation or from their Python packages, under their
 own licences; the readers of GAMS and AMPL model files call the ``gams`` and ``ampl`` executables. The `PyPI page
 <https://pypi.org/project/canon-mcpp/>`_ details these, and `INSTALL.md

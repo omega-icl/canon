@@ -10,9 +10,10 @@
 # packages (skipped with "none"), then builds from source into PREFIX the libraries the wheels bundle or compile in:
 #   SuiteSparse BTF (block decompositions of ffblock.hpp; LGPL-2.1-or-later, linked dynamically),
 #   HiGHS (MIT), MUMPS through ThirdParty-Mumps (CeCILL-C) and Ipopt (EPL-2.0) -- on Windows, where the build has no
-#   Fortran compiler, Ipopt, MUMPS and OpenBLAS as built by conda-forge --, and the AMPL MP library (static).  SLSQP is
-#   built by CANON's CMake from extern/slsqp.  Versions are those CANON is validated with.  Nothing GPL, nothing
-#   commercial.
+#   Fortran compiler for MSVC, Ipopt, MUMPS and OpenBLAS as built by conda-forge --, and the AMPL MP library (static).
+#   SLSQP is built by CANON's CMake from extern/slsqp; on Windows, where that build has no Fortran compiler, it is
+#   built here into a library of its own, slsqp.dll, with a MinGW gfortran.  Versions are those CANON is validated
+#   with.  Nothing GPL, nothing commercial.
 set -euo pipefail
 OS=${1:?linux|macos|windows|none} PREFIX=${2:?install prefix}
 SUITESPARSE_VERSION=7.6.1  HIGHS_VERSION=1.16.0  IPOPT_VERSION=3.14.20  MUMPS_TP_VERSION=3.0.9  BOOST_VERSION=1.86.0
@@ -138,6 +139,58 @@ step mp-build cmake --build mp --config Release --target mp -j"$JOBS"
 step mp-install cmake --install mp --config Release
 # The installed headers include ../../thirdparty/gharveymn/small_vector (header-only, MIT), which the install leaves out
 mkdir -p "$PREFIX/thirdparty" && cp -R "mp-${AMPLMP_COMMIT}/thirdparty/gharveymn" "$PREFIX/thirdparty/"
+# SLSQP on Windows: the module is built by ClangCL under Visual Studio, which compiles no Fortran, so the five files of
+# extern/slsqp are compiled here by a MinGW gfortran into slsqp.dll, which CANON's CMake then takes from SLSQP_HOME as
+# any SLSQP library that holds the C binding.  The library exports the five functions of that binding and nothing else
+# -- plain C, so that the compiler that built it does not matter to the module --, and has the run-time libraries of
+# gfortran linked in (-static), so that it loads nothing but system libraries: the same construction as the OpenBLAS
+# binaries for Windows.  -frecursive as everywhere: SLSQP states are driven from separate threads.  The import
+# library that the GNU linker writes (--out-implib) is one that lld-link, the linker of ClangCL, reads.  The library is
+# run once before it is installed (tools/ci/check_slsqp_dll.c).  gfortran: the one on the PATH (the MinGW of the
+# GitHub runner image), else that of an MSYS2 installation, installed with its pacman if need be.
+if [ "$OS" = windows ]; then
+  find_gfortran(){
+    local c
+    for c in "$( command -v gfortran 2>/dev/null || true )" /c/mingw64/bin/gfortran.exe \
+             /c/msys64/ucrt64/bin/gfortran.exe /c/msys64/mingw64/bin/gfortran.exe; do
+      if [ -n "$c" ] && [ -x "$c" ]; then echo "$c"; return 0; fi
+    done
+    return 0
+  }
+  FC=$( find_gfortran )
+  if [ -z "$FC" ] && [ -x /c/msys64/usr/bin/bash.exe ]; then
+    echo "== build_deps.sh: no gfortran found, installing that of MSYS2 (C:/msys64)"
+    # through cmd.exe: MSYS2's programs do not run as children of Git Bash, which has another MSYS runtime
+    cmd //c 'C:\msys64\usr\bin\bash.exe -lc "pacman --noconfirm -S --needed mingw-w64-ucrt-x86_64-gcc-fortran"'
+    FC=$( find_gfortran )
+  fi
+  [ -n "$FC" ] || { echo "build_deps.sh: no gfortran to build SLSQP with (looked on the PATH, in C:/mingw64 and C:/msys64)" >&2; exit 1; }
+  MINGW_BIN=$( dirname "$FC" )
+  SLSQP_SRC="$HERE/../../extern/slsqp/src"
+  slsqp_dll(){
+    local f d
+    export PATH="$MINGW_BIN:$PATH"                         # the compiler's own libraries
+    echo "gfortran: $FC"; "$FC" --version | head -n 1
+    for f in slsqp_kinds.F90 slsqp_support.F90 bvls_module.f90 slsqp_core.f90 slsqp_c.F90; do
+      "$FC" -O2 -frecursive -c "$SLSQP_SRC/$f" || return 1
+    done
+    printf '%s\n' "LIBRARY slsqp.dll" "EXPORTS" "  slsqp_c_create" "  slsqp_c_reset" "  slsqp_c_destroy" \
+           "  slsqp_c_iterate" "  slsqp_c_multipliers" > slsqp.def
+    "$FC" -shared -static -o slsqp.dll slsqp_kinds.o slsqp_support.o bvls_module.o slsqp_core.o slsqp_c.o slsqp.def \
+          -Wl,--out-implib,slsqp.lib || return 1
+    # nothing of MinGW to load at run time: its libraries (libgfortran-5.dll, libquadmath-0.dll, ...) are named lib*
+    for d in $( "$MINGW_BIN/objdump" -p slsqp.dll | sed -n 's/.*DLL Name: //p' | tr -d '\r' ); do
+      echo "slsqp.dll loads $d"
+      case "$d" in lib*|LIB*) echo "slsqp.dll is not self-contained: it loads $d"; return 1 ;; esac
+    done
+    "$MINGW_BIN/gcc" -O2 -o check_slsqp_dll.exe "$HERE/check_slsqp_dll.c" slsqp.lib || return 1
+    ./check_slsqp_dll.exe || return 1
+    mkdir -p "$PREFIX/bin" "$PREFIX/lib" && cp slsqp.dll "$PREFIX/bin/" && cp slsqp.lib "$PREFIX/lib/"
+  }
+  mkdir slsqp
+  ( cd slsqp && step slsqp-dll slsqp_dll )
+  cat "$W/slsqp-dll.log"
+fi
 # Linux: the libraries installed in PREFIX are found by the dynamic loader -- Ipopt's libcoinmumps through libipopt,
 # which the run path of the module does not reach (a run path applies to the module's own dependencies only) -- when
 # the module is imported to generate its stub during the build, and by auditwheel when it repairs the wheel
@@ -146,5 +199,7 @@ if [ "$OS" = linux ]; then
 fi
 MUMPS_FROM="MUMPS of ThirdParty-Mumps ${MUMPS_TP_VERSION}"
 [ "$OS" = windows ] && MUMPS_FROM="with MUMPS and OpenBLAS, from conda-forge"
+SLSQP_BUILT=""
+[ "$OS" = windows ] && SLSQP_BUILT=", SLSQP of extern/slsqp (slsqp.dll)"
 echo "build_deps.sh ($OS): SuiteSparse ${SUITESPARSE_VERSION} (BTF), HiGHS ${HIGHS_VERSION}, Ipopt ${IPOPT_VERSION}" \
-     "(${MUMPS_FROM}), AMPL MP ${AMPLMP_COMMIT:0:7} -> ${PREFIX}"
+     "(${MUMPS_FROM}), AMPL MP ${AMPLMP_COMMIT:0:7}${SLSQP_BUILT} -> ${PREFIX}"

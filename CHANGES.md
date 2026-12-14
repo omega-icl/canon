@@ -357,8 +357,8 @@ gaps.
 * **Logo** (`docs/images/canon-logo.svg`, and `-dark.svg`, `-55.svg` whose colours follow the colour scheme,
   `-256.png`): in the README, on the PyPI page, in the header of the Doxygen pages and on Read the Docs.
 * **Python wheels** (`pyproject.toml`, `tools/ci/build_deps.sh`, `.github/workflows/wheels.yml`, `README_PYPI.md`,
-  `THIRD_PARTY_NOTICES.txt`): the distribution `canon-mcpp` (module `canon`), with HiGHS, Ipopt with MUMPS, SLSQP
-  (not yet on Windows), the optimizers of PyTorch (`extern/torch`) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL
+  `THIRD_PARTY_NOTICES.txt`): the distribution `canon-mcpp` (module `canon`), with HiGHS, Ipopt with MUMPS, SLSQP,
+  the optimizers of PyTorch (`extern/torch`) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL
   files.  Each wheel is checked by the Python check scripts against the installed module
   (`tools/ci/run_checks.py`), with the Community Edition of CPLEX and the GAMS system of GAMSPy, and its bundled
   libraries against the notices (`tools/ci/check_notices.py`).  `INSTALL.md` describes the installation from PyPI,
@@ -377,8 +377,7 @@ gaps.
   quoted value of its key (`SCRDIR="..."`), not as a quoted argument (`"SCRDIR=..."`), which is how the paths of the
   scratch directory reached it through `cmd.exe`: every read of a `.gms` file failed on Windows (GAMS return code 6,
   `Option keyword expected`).  The paths are now passed as `key="value"` on every system (`extcall::keyvalue`).
-  `check_READER.py` writes its stand-in for the AMPL executable as a batch file on Windows, and
-  `tools/ci/run_checks.py --expect-wheel` does not expect SLSQP in a Windows wheel.
+  `check_READER.py` writes its stand-in for the AMPL executable as a batch file on Windows.
 * **Ipopt, MUMPS and OpenBLAS of the Windows wheels are conda-forge's builds** (`tools/ci/build_deps.sh`,
   `tools/ci/unpack_conda.py`, `.github/workflows/wheels.yml`, `THIRD_PARTY_NOTICES.txt`, `tools/ci/check_notices.py`):
   the build of the Windows wheels has no Fortran compiler for MUMPS, and the release binaries of the Ipopt project,
@@ -395,6 +394,16 @@ gaps.
   needs a licence.  For a user of the Windows wheels: MUMPS orders without METIS and runs on OpenBLAS, as in the
   Linux and macOS wheels; Pardiso of Intel MKL (`LINMETH = PARDISOMKL`) is in no wheel; the HSL solvers are loaded
   at run time as elsewhere (`HSLLIB`, `CANON_HSLLIB`).  The Linux and macOS wheels are unchanged.
+* **SLSQP in the Windows wheels** (`tools/ci/build_deps.sh`, `tools/ci/check_slsqp_dll.c`,
+  `.github/workflows/wheels.yml`, `tools/ci/run_checks.py`, `THIRD_PARTY_NOTICES.txt`, `tools/ci/check_notices.py`):
+  the module is built by ClangCL under Visual Studio, which compiles no Fortran, so the Windows wheels had no SLSQP.
+  `build_deps.sh` now compiles the five files of `extern/slsqp` with a MinGW gfortran (`-frecursive`, as elsewhere)
+  into a library of its own, `slsqp.dll`, which exports the five functions of the C binding and has the run-time
+  libraries of gfortran linked in, so that it loads system libraries only; CANON's CMake takes it from `SLSQP_HOME`
+  as any SLSQP library with the C binding -- no change to the build of the module.  The library is run before it is
+  installed (`check_slsqp_dll.c`: problem 71 of Hock and Schittkowski, then 200 solves on each of 8 threads), and the
+  wheel checks expect SLSQP on every system.  Notices: the run-time libraries of GCC and of MinGW-w64 that
+  `slsqp.dll` holds.
 * **Route `API` of the reader of GAMS files on Windows**: the GAMS libraries do not load the control file that GAMS
   wrote (`Failed to load control file`), for a reason not yet known; the route `NL`, the default in the wheels, reads
   the same files.  The message now tells whether GAMS left the control file in its scratch directory and what else

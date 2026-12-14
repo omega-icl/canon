@@ -77,13 +77,14 @@ jobs:
             DYLD_LIBRARY_PATH=$HOME/deps/lib delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}
           # Windows -- as pymcpp's wheels: ClangCL (the C++ ABI pymcpp is built with), vcpkg (Boost, Eigen), Armadillo's
           # headers; Ipopt, MUMPS and OpenBLAS as built by conda-forge (tools/ci/build_deps.sh: the build has no Fortran
-          # compiler for MUMPS); SuiteSparse BTF, HiGHS and AMPL MP from source.
-          # SLSQP is off until a Fortran route for ClangCL is settled (extern/slsqp needs a Fortran compiler).
+          # compiler for MUMPS); SuiteSparse BTF, HiGHS and AMPL MP from source.  SLSQP: Visual Studio compiles no
+          # Fortran, so build_deps.sh builds extern/slsqp into slsqp.dll with a MinGW gfortran, and CANON's CMake takes it
+          # from SLSQP_HOME.
           CIBW_BEFORE_ALL_WINDOWS: bash tools/ci/build_deps.sh windows C:/deps
           CIBW_ENVIRONMENT_WINDOWS: >
             MCPP_ROOT="$GITHUB_WORKSPACE/mcpp" CRONOS_ROOT="$GITHUB_WORKSPACE/cronos"
-            HIGHS_HOME=C:/deps IPOPT_HOME=C:/deps AMPLMP_HOME=C:/deps SUITESPARSE_ROOT=C:/deps
-            CMAKE_ARGS="-T ClangCL -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DARMADILLO_INCLUDE_DIR=C:/armadillo/include -DBLAS_LIBRARIES=C:/deps/lib/openblas.lib -DLAPACK_LIBRARIES=C:/deps/lib/openblas.lib -DCANON_WITH_SLSQP=OFF"
+            HIGHS_HOME=C:/deps IPOPT_HOME=C:/deps SLSQP_HOME=C:/deps AMPLMP_HOME=C:/deps SUITESPARSE_ROOT=C:/deps
+            CMAKE_ARGS="-T ClangCL -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DARMADILLO_INCLUDE_DIR=C:/armadillo/include -DBLAS_LIBRARIES=C:/deps/lib/openblas.lib -DLAPACK_LIBRARIES=C:/deps/lib/openblas.lib"
           CIBW_BEFORE_BUILD_WINDOWS: pip install delvewheel
           # openblas.dll is named explicitly and keeps its name: libblas.dll and liblapack.dll of conda-forge, which
           # Ipopt and MUMPS call, hold no code but pass every call on to "openblas.dll" by that name (forwarded

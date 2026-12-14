@@ -32,10 +32,14 @@ COVER = {
   # double precision is dmumps.dll, OpenBLAS is openblas.dll, and libblas.dll and liblapack.dll (above) pass the calls
   # of Ipopt and MUMPS on to it
   "dmumps": "MUMPS", "openblas": "OpenBLAS",
+  # Windows: SLSQP as a library of its own, built by tools/ci/build_deps.sh with a MinGW gfortran
+  "slsqp": "SLSQP",
 }
 # What a bundled library holds compiled in, without it being a file of the wheel: conda-forge builds MUMPS and
-# OpenBLAS for Windows with LLVM Flang, whose run-time library is linked into them
-INSIDE = { "dmumps": ( "LLVM Flang run-time library", ), "openblas": ( "LLVM Flang run-time library", ) }
+# OpenBLAS for Windows with LLVM Flang, whose run-time library is linked into them ...
+INSIDE = { "dmumps": ( "LLVM Flang run-time library", ), "openblas": ( "LLVM Flang run-time library", ),
+           # ... and slsqp.dll has the run-time libraries of gfortran and of MinGW-w64 linked in
+           "slsqp": ( "GCC runtime libraries", "MinGW-w64 runtime" ) }
 LIB = re.compile( r"\.(dll|dylib)$|\.so(\.\d+)*$", re.I )
 
 def bundled( wheel ):
