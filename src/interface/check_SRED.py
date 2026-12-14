@@ -17,7 +17,9 @@
 #    the same reduction constraints; a parameter that is in no polynomial changes nothing
 #  - the options belong to the object; a MIP solver that is not in this build is refused
 #  - limits of a search: with more products than PRODMAX at the order asked, the search is made at
-#    the highest order that has no more, or not at all; a search past TIMELIMIT is abandoned
+#    the highest order that has no more, or not at all; a search past TIMELIMIT is stopped
+#  - orders in turn: a search at order 2 returns the reduction constraints of order 1 first; the
+#    elimination of all the products is given up for a selection if it fills in beyond FILLMAX
 #  - a large model: many copies of a model in separate variables give the reduction constraints
 #    of each copy
 #  - selection of the products (orders 1 and 2): by default all the products that can take part
@@ -364,13 +366,13 @@ for RED, POLY in ( ( canon.SRed, pymc.SPoly ), ( canon.FFRed, pymc.FFPoly ) ):
   A.options.ORDER = 2; A.options.NODIV = False; A.options.MIPSLV.TIMELIMIT = 5.; A.options.REDTOL = 1e-2; A.options.DISPLEN = 3
   A.options.LINPRIO = RED.Options.DEGREE; A.options.SELECT = RED.Options.MIP; A.options.PRUNE = False; A.options.ALLMAX = 10
   check( B.options.ORDER == 1 and B.options.NODIV and B.options.MIPSLV.TIMELIMIT == 600. and B.options.LINPRIO == RED.Options.COUNT
-         and B.options.SELECT == RED.Options.MATCH == RED.Options.SELECT_TYPE.MATCH and B.options.PRUNE and B.options.ALLMAX == 2000,
+         and B.options.SELECT == RED.Options.MATCH == RED.Options.SELECT_TYPE.MATCH and B.options.PRUNE and B.options.ALLMAX == 500000 and B.options.FILLMAX == 3.,
          "options of an environment unchanged by those of another" )
   O = RED.Options( A.options ); B.options = O; A.options.reset()
   check( B.options.ORDER == 2 and not B.options.NODIV and B.options.REDTOL == 1e-2 and B.options.DISPLEN == 3
          and B.options.LINPRIO == RED.Options.DEGREE and B.options.SELECT == RED.Options.MIP and not B.options.PRUNE
          and B.options.ALLMAX == 10 and A.options.ORDER == 1 and A.options.NODIV and A.options.LINPRIO == RED.Options.COUNT
-         and A.options.SELECT == RED.Options.MATCH and A.options.PRUNE and A.options.ALLMAX == 2000, "options copied, assigned and reset" )
+         and A.options.SELECT == RED.Options.MATCH and A.options.PRUNE and A.options.ALLMAX == 500000, "options copied, assigned and reset" )
   B.options.MIPSLV = MIPSLV.Options(); B.options.MIPSLV.TIMELIMIT = 7.
   check( B.options.MIPSLV.TIMELIMIT == 7., "MIP solver options assigned from MIPSLV.Options" )
 
@@ -391,8 +393,8 @@ for RED, POLY in ( ( canon.SRed, pymc.SPoly ), ( canon.FFRed, pymc.FFPoly ) ):
          "with the reduction constraints of that order" )
   SR = environment( RED ); SR.options.TIMELIMIT = -1.
   SR.set_monomials( P ); nred = SR.search_reductions( P[:NC] )
-  check( nred == 0 and SR.interrupted and len( SR.RedCtr ) == 0 and len( SR.ElimMon ) == 0,
-         "time limit passed: search abandoned, without reduction constraint" )
+  check( nred == 0 and SR.interrupted and SR.order == 0 and len( SR.RedCtr ) == 0 and len( SR.ElimMon ) == 0,
+         "time limit passed: search stopped, no order completed, no reduction constraint" )
   SR.options.TIMELIMIT = 600.; SR.search_reductions( P[:NC], LINEARIZE=False )
   check( not SR.interrupted and len( SR.RedCtr ) == n1, "the same object with the time limit restored: search made" )
 
@@ -412,6 +414,31 @@ for RED, POLY in ( ( canon.SRed, pymc.SPoly ), ( canon.FFRed, pymc.FFPoly ) ):
            "%d copies of BALANCE, %d products, %s: %d reduction constraints, %d for each copy, which vanish at feasible "
            "points (worst %.1e)" % ( NCOPY, len( P )*len( X ), "exhaustive search" if allmax else "selection by matching",
                                     len( SR.RedCtr ), n1, worst ) )
+  # The elimination of all the products is given up for the selection if it fills in beyond FILLMAX: with FILLMAX
+  # below 1, as soon as there is a new monomial to eliminate. The search then returns what the selection does
+  res, given = [], []
+  for name, ( NXm, NCm, nodivm, Fm, pointm ) in MODELS.items():
+    Xm, keym, DAGm = variables( POLY, NXm ); Pm = Fm( Xm )
+    found = []
+    for allmax, fillmax in ( ( 500000, 3. ), ( 500000, 0.5 ), ( 0, 3. ) ):
+      SR = environment( RED, nodivm ); SR.options.ORDER = 2; SR.options.ALLMAX = allmax; SR.options.FILLMAX = fillmax
+      SR.set_monomials( Pm ); SR.search_reductions( Pm[:NCm], LINEARIZE=False )
+      found.append( ( [ str( r ) for r in SR.RedCtr ], SR.exhaustive, SR.interrupted ) )
+    res.append( found[0][1] and found[1][0] == found[2][0] and not found[2][1] and not any( f[2] for f in found ) )
+    if not found[1][1]: given.append( name )
+  check( all( res ) and len( given ) > 0, "order 2 with FILLMAX at 0.5: the elimination of all the products is given up for the "
+         "selection, with its reduction constraints, in %d of %d models" % ( len( given ), len( MODELS ) ) )
+  # Orders in turn: the search at order 2 returns the reduction constraints of order 1 first, whatever the selection
+  X, key, DAG = variables( POLY, NX ); P = F( X )
+  S1 = environment( RED ); S1.set_monomials( P ); S1.search_reductions( P[:NC], LINEARIZE=False )
+  res = []
+  for allmax in ( 500000, 0 ):
+    S2 = environment( RED ); S2.options.ORDER = 2; S2.options.ALLMAX = allmax
+    S2.set_monomials( P ); S2.search_reductions( P[:NC], LINEARIZE=False )
+    res.append( S2.order == 2 and len( S2.RedCtr ) >= len( S1.RedCtr ) > 0
+                and all( str( a ) == str( b ) for a, b in zip( S1.RedCtr, S2.RedCtr ) ) )
+  check( all( res ), "BALANCE: the %d reduction constraint(s) of order 1 come first at order 2, with all the products "
+         "and with the selection" % len( S1.RedCtr ) )
 
   NX, NC, nodiv, F, point = MODELS["BALANCE (with division)"]
   X, key, DAG = variables( POLY, NX ); P = F( X )

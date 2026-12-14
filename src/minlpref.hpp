@@ -2613,8 +2613,11 @@ MINLPREF<T>::append_reduction_constraints
 
   unsigned nred = _search_reduction_constraints( Ftpol, os );
   if( options.DISPLEVEL ){
-    if( _SRenv.interrupted() )
-      os << "# SEARCH ABANDONED AT THE TIME LIMIT" << std::endl;
+    if( _SRenv.interrupted() ){
+      os << "# SEARCH STOPPED AT THE TIME LIMIT";
+      if( _SRenv.order() ) os << ": ORDER " << _SRenv.order() << " COMPLETED";
+      os << std::endl;
+    }
     else if( !_SRenv.order() )
       os << "# NO SEARCH: MORE PRODUCTS AT ORDER 1 THAN SRED.PRODMAX" << std::endl;
     else if( _SRenv.order() < options.SRED.ORDER )

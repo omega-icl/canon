@@ -92,9 +92,10 @@ void bind_sred
      []( OPT& self, typename OPT::SELECT_TYPE const t ){ self.SELECT = t; },
      "Selection of the products passed to the elimination, when not all of them are (see ALLMAX): by maximum matching, without solver, or by mixed-integer program with MIPSLV -- its linear relaxation with MIPSLV.CONTRELAX has the same solution [Default: MATCH; Other: MIP]" )
    .def_readwrite( "PRUNE",     &OPT::PRUNE,     "Whether to remove the products that are combinations of other products through the identities f_i*f_j - f_j*f_i = 0 [Default: True]" )
-   .def_readwrite( "ALLMAX",    &OPT::ALLMAX,    "Largest number of products for which all of them are passed to the elimination (exhaustive search), after removing those with a new monomial found in no other product; a selection is made beyond, or always if 0 [Default: 2000]" )
+   .def_readwrite( "ALLMAX",    &OPT::ALLMAX,    "Largest number of products for which all of them are passed to the elimination (exhaustive search), after removing those with a new monomial found in no other product; a selection is made beyond, or always if 0 [Default: 500000]" )
+   .def_readwrite( "FILLMAX",   &OPT::FILLMAX,   "Largest growth of the number of coefficients in the elimination of all the products (see ALLMAX), as a multiple of their number at the start: beyond it the search stops being exhaustive, and the elimination is made on a selection of the products; 0 for no limit [Default: 3]" )
    .def_readwrite( "PRODMAX",   &OPT::PRODMAX,   "Largest number of products that are enumerated -- the number of constraints times the number of monomials of degree 1 up to the order in the participating variables. If ORDER gives more, the search is made at the highest order that does not, and is not made if order 1 gives more (see the property order); 0 for no limit [Default: 5000000]" )
-   .def_readwrite( "TIMELIMIT", &OPT::TIMELIMIT, "Time limit of a search, in seconds of wall-clock time: a search that takes longer is abandoned, without reduction constraint (see the property interrupted) [Default: 600]" )
+   .def_readwrite( "TIMELIMIT", &OPT::TIMELIMIT, "Time limit of a search, in seconds of wall-clock time: a search that takes longer is stopped, and returns the reduction constraints of the orders it has completed (see the properties interrupted and order) [Default: 600]" )
    .def_readwrite( "MIPSLV",    &OPT::MIPSLV,    "Options of the MIP solver for SELECT = MIP (MIPSLV.Options), including the solver MIPSLV.SOLVER among those in this build" )
    .def_readwrite( "DISPLEVEL", &OPT::DISPLEVEL, "Display level of the reduction procedure [Default: 0]" )
    .def_readwrite( "DISPLEN",   &OPT::DISPLEN,   "Number of digits displayed for the coefficients [Default: 5]" )
@@ -183,17 +184,17 @@ void bind_sred
    .def_property_readonly(
      "exhaustive",
      []( SR const& self ){ return self.exhaustive(); },
-     "whether the last search passed all the products that can take part in a reduction constraint to the elimination (see ALLMAX)"
+     "whether the last search passed all the products that can take part in a reduction constraint to the elimination, at its highest order (see ALLMAX, FILLMAX)"
    )
    .def_property_readonly(
      "interrupted",
      []( SR const& self ){ return self.interrupted(); },
-     "whether the last search was abandoned because it took longer than TIMELIMIT: it then returns no reduction constraint"
+     "whether the last search was stopped because it took longer than TIMELIMIT: it then returns the reduction constraints of the orders it has completed (see order)"
    )
    .def_property_readonly(
      "order",
      []( SR const& self ){ return self.order(); },
-     "order at which the last search was made: ORDER, or a lower one if the number of products exceeded PRODMAX -- 0 if it did at order 1, and no search was made"
+     "highest order completed by the last search: ORDER, or a lower one if the number of products exceeded PRODMAX or if the search was stopped at the time limit -- 0 if no order was completed"
    )
    .def(
      "release_mip",

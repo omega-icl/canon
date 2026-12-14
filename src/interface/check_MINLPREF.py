@@ -251,7 +251,7 @@ def main():
          and not o.ELIMGSBND and o.POLY.SQUAD.BASIS == o.POLY.SQUAD.MONOM and o.POLY.SQUAD.ORDER == o.POLY.SQUAD.INC
          and not o.POLY.SQUADOPTIM and o.POLY.DCCUTS == 0 and o.POLY.DCTOL == 1e-12 and o.POLY.DCMAXRATIO == 10. and o.POLY.PSDCUTS == 0
          and o.SRED.ORDER == 1 and o.SRED.LINPRIO == o.SRED.COUNT and o.SRED.SELECT == o.SRED.MATCH and o.SRED.PRUNE
-         and o.SRED.ALLMAX == 2000 and o.AEBND.BOUNDER == o.AEBND.ALGORITHM.GS
+         and o.SRED.ALLMAX == 500000 and o.SRED.FILLMAX == 3. and o.AEBND.BOUNDER == o.AEBND.ALGORITHM.GS
          and not o.SLIFT.LIFTDIV, "default options" )
   o.CPMAX = 7; o.NCOADIFF = o.ASA; o.ELIMVARKEEP = { "x", "y" }; o.POLY.SQUAD.ORDER = o.POLY.SQUAD.DEC
   o.POLY.SQUAD.REDUC = True; o.POLY.PSDCUTS = 2; o.POLY.SQUADOPTIM = True; o.SRED.NODIV = True; o.AEBND.MAXIT = 3; o.AEBND.PRECOND = o.AEBND.PRECONDITIONING.QRMD

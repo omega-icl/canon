@@ -35,7 +35,9 @@
 //  - an example where the selection after pruning misses a reduction constraint that the
 //    exhaustive search, and the selection without pruning, find
 //  - limits of a search: with more products than PRODMAX at the order asked, the search is made
-//    at the highest order that has no more, or not at all; a search past TIMELIMIT is abandoned
+//    at the highest order that has no more, or not at all; a search past TIMELIMIT is stopped
+//  - orders in turn: a search at order 2 returns the reduction constraints of order 1 first; the
+//    elimination of all the products is given up for a selection if it fills in beyond FILLMAX
 // And for reduction orders 1 to 3, with index variables:
 //  - the reduction constraints are linearly independent of each other and of the equality
 //    constraints, involve no monomial outside the monomial set, and their number does not
@@ -422,8 +424,9 @@ int main( int argc, char** argv )
     typedef mc::SRed<>::Options OPT;
     {
       mc::SRed<> SR;
-      CHECK( SR.options.SELECT == OPT::MATCH && SR.options.PRUNE && SR.options.ALLMAX == 2000 && !SR.options.MIPSLV.CONTRELAX,
-             "by default: selection by matching, pruning, all the products up to 2000" );
+      CHECK( SR.options.SELECT == OPT::MATCH && SR.options.PRUNE && SR.options.ALLMAX == 500000 && SR.options.FILLMAX == 3.
+             && !SR.options.MIPSLV.CONTRELAX,
+             "by default: selection by matching, pruning, all the products up to 500000 and a fill-in of 3" );
     }
     // settings: name, SELECT, PRUNE, ALLMAX, CONTRELAX
     struct Setting{ std::string name; int select; bool prune; unsigned allmax; bool lp, mip; };
@@ -575,6 +578,33 @@ int main( int argc, char** argv )
       std::vector<POL> both( all ); both.insert( both.end(), SR2.RedCtr().begin(), SR2.RedCtr().end() );
       CHECK( SR2.exhaustive() && SR2.RedCtr().size() == SR.RedCtr().size() && rank( coefficients( both ) ) == rk,
              "same model, default settings: exhaustive search, " << SR2.RedCtr().size() << " reduction constraints with the same span" );
+      // the elimination of all the products is given up if it fills in too much, for a selection of them
+      mc::SRed<> SR3; SR3.options.ORDER = 2; SR3.options.FILLMAX = 0.5;
+      SR3.set_monomials( F.size(), F.data(), &POL::mapmon );
+      SR3.search_reductions( k, F.data(), &POL::mapmon, false );
+      mc::SRed<> SR4; SR4.options.ORDER = 2; SR4.options.ALLMAX = 0;
+      SR4.set_monomials( F.size(), F.data(), &POL::mapmon );
+      SR4.search_reductions( k, F.data(), &POL::mapmon, false );
+      auto const samepol = []( POL const& a, POL const& b ){
+        POL d = a; d -= b;
+        for( auto const& [mon,coef] : d.mapmon() ) if( std::fabs( coef ) > 1e-12 ) return false;
+        return true;
+      };
+      bool same = ( SR3.RedCtr().size() == SR4.RedCtr().size() );
+      for( unsigned i=0; same && i<SR3.RedCtr().size(); ++i ) same = samepol( SR3.RedCtr()[i], SR4.RedCtr()[i] );
+      std::vector<POL> more( all ); more.insert( more.end(), SR3.RedCtr().begin(), SR3.RedCtr().end() );
+      CHECK( !SR3.exhaustive() && !SR4.exhaustive() && same && !SR3.interrupted() && rank( coefficients( more ) ) == rk,
+             "same model, FILLMAX at 0.5: the elimination of all the products is given up for the selection, with its "
+             << SR3.RedCtr().size() << " reduction constraints" );
+      // orders in turn: the search at order 2 returns the reduction constraints of order 1 first
+      mc::SRed<> SR1; SR1.options.ORDER = 1;
+      SR1.set_monomials( F.size(), F.data(), &POL::mapmon );
+      SR1.search_reductions( k, F.data(), &POL::mapmon, false );
+      bool first = ( SR1.RedCtr().size() <= SR2.RedCtr().size() && SR1.RedCtr().size() <= SR4.RedCtr().size() );
+      for( unsigned i=0; first && i<SR1.RedCtr().size(); ++i )
+        first = ( samepol( SR1.RedCtr()[i], SR2.RedCtr()[i] ) && samepol( SR1.RedCtr()[i], SR4.RedCtr()[i] ) );
+      CHECK( first && SR1.order() == 1 && SR2.order() == 2, "same model: the " << SR1.RedCtr().size() << " reduction constraints of order 1 come first "
+             "at order 2, with all the products and with the selection" );
     }
   }
 
@@ -604,8 +634,8 @@ int main( int argc, char** argv )
            "with the reduction constraints of that order" );
     SR.options.TIMELIMIT = -1.;
     unsigned const nlin = SR.search_reductions( F.size(), F.data(), &POL::mapmon );
-    CHECK( !nlin && SR.interrupted() && SR.RedCtr().empty() && SR.ElimMon().empty(),
-           "time limit passed: search abandoned, without reduction constraint" );
+    CHECK( !nlin && SR.interrupted() && !SR.order() && SR.RedCtr().empty() && SR.ElimMon().empty(),
+           "time limit passed: search stopped, no order completed, no reduction constraint" );
     SR.options.TIMELIMIT = 600.;
     SR.search_reductions( F.size(), F.data(), &POL::mapmon, false );
     CHECK( !SR.interrupted() && SR.RedCtr().size() == n1, "the same object with the time limit restored: search made" );

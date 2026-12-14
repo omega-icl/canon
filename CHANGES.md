@@ -134,12 +134,28 @@ gaps.
   - **Limits** (options `PRODMAX`, 5000000, and `TIMELIMIT`, 600 s; properties `order` and `interrupted`).  The
     number of products is the number of constraints times the number of monomials of degree 1 up to the order: if
     it exceeds `PRODMAX`, the search is made at the highest order at which it does not, and not at all if it does at
-    order 1.  A search past its time limit -- in `MINLPREF`, the time left -- is abandoned without reduction
-    constraint: there was no test of the time, and `kriging_peaks-full030` at order 2 ran past the limit of the
-    presolve.  `MINLPREF` displays both.
+    order 1.  A search past its time limit -- in `MINLPREF`, the time left -- is stopped, and returns the reduction
+    constraints of the orders it has completed: there was no test of the time, and `kriging_peaks-full030` at order
+    2 ran past the limit of the presolve.  `MINLPREF` displays both.
   - Order 1 on 52 models of MINLPLib (`REFORM = 1`, `REDCUTS = 1`): the same 199 reduction constraints on 10
     models, and the same relaxation bounds on all, to the last digit.  The reduction constraints of a large
     elimination may be other combinations of the same products, with the same span.
+  - **Orders in turn.**  A search at order k is made as the searches at orders 1 to k in turn, each with the
+    reduction constraints of the lower orders among the polynomials already known: it returns those of order k-1
+    and what the multipliers of degree k add.  A search at order 2 alone could return less than order 1: its
+    candidates are combinations of many more products, in which the new part can be too small to be told from
+    rounding errors.  On `kriging_peaks-red030`, order 2 returned 58 reduction constraints of which 57 were
+    independent (smallest singular value 4e-11), inside the span of the 58 of order 1, and a relaxation bound of
+    -83.74 for -82.45 at order 1; it now returns the 58 of order 1 and the bound of order 1.
+  - **Exhaustive search wherever the elimination stays sparse** (`ALLMAX` 500000, was 2000; new `FILLMAX`, 3).
+    The limit on the products passed to the elimination was that of the dense matrix.  All the products that can
+    take part in a reduction constraint are now eliminated up to 500000 of them, and the elimination is given up
+    for the selection (by matching, or by MIP) if its rows fill in beyond `FILLMAX` times their coefficients -- as
+    on `wastewater05m2` at order 2.  `wastepaper3` at order 2: 12 reduction constraints, as at order 1, where the
+    selection found 6.  Of 17 searches at order 2 or with divisions, 15 return the same number of reduction
+    constraints and the same bound as before; `wastepaper3` returns more and `kriging_peaks-red030` a tighter bound.
+    `primary` at order 2 takes 2.4 s for 1.5 s, `wastewater05m2` 4.8 s for 3.2 s.  Order 1 on 52 models: the same
+    reduction constraints and bounds.
 * **`mc::SQuad` is in MC++ again** (`squad.hpp` of MC++ 5.2): the decomposition of sparse polynomials into quadratic
   forms -- `process`, `tighten`, `check`, the parameters, the reduction constraints -- needs no solver and serves
   the relaxations of polynomials there (`mc::FFSPoly`).  CANON keeps the minimisation of the number of auxiliary
