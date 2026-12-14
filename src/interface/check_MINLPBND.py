@@ -398,6 +398,25 @@ def main():
          % ( d0[1], dml[1], dm[1], s0[1], sm[1] ) )
   os.rmdir( tmpdir )
 
+  # Remainder of the Chebyshev models in the monomial basis (SCPOLY.BASIS for SCDRL, SCPOLY.SQUAD.BASIS
+  # for SCQ): the polynomial converted to that basis keeps the remainder of the model. It was dropped,
+  # and the bound was -2.50732 for f* = -2.8125 on the first model, -3.37403 for f* = -3.38906 on the
+  # second -- in the scaled variables as in the model variables, with SCDRL as with SCQ
+  def model_rem( B, f, lo, up ):
+    DAG = pymc.FFGraph(); x = pymc.FFVar( DAG, "x" )
+    B.set_dag( DAG ); B.add_decision( [x], lo, up, 0 ); B.set_objective( B.MIN, f( x ) )
+  def monom_x( P ): P.BASIS = P.MONOM; P.SCALE = False
+  for name, f, lo, up, fs in ( ( "x^2 - x^4 on [-1,1.5]", lambda x: pymc.sqr( x ) - pymc.pow( x, 4 ), -1., 1.5, -2.8125 ),
+                               ( "2x - exp(x) on [0,2]", lambda x: 2.*x - pymc.exp( x ), 0., 2., 4. - math.exp( 2. ) ) ):
+    lbs = []
+    for meth, opt in ( ( O.SCDRL, none ), ( O.SCDRL, monom ), ( O.SCDRL, monom_x ), ( O.SCQ, none ), ( O.SCQ, qmonom ) ):
+      B = MINLPBND(); setopt( B ); model_rem( B, f, lo, up )
+      B.options.RELAXMETH = { meth }; B.options.SCMODPROP = 3; opt( B.options.SCPOLY ); B.setup()
+      lbs.append( bound( B, B.relax_model() ) )
+    check( all( fs - 1. <= lb <= fs + 1e-6 for lb in lbs ),
+           "%s at order 3, f* = %.6g: SCDRL %.6g in the Chebyshev basis, %.6g in the monomial basis, %.6g in the model variables; SCQ %.6g, %.6g with the forms in the monomial basis"
+           % ( ( name, fs ) + tuple( lbs ) ) )
+
   # Quadratic forms of the polynomial functions in the Chebyshev basis (POLY.SQUAD.BASIS, in the
   # model variables): DRLQ takes their monomials in the basis of the forms. It read them as powers,
   # and the bound of QLIN was -1.5625 for f* = -2

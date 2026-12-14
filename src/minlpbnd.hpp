@@ -2229,9 +2229,11 @@ MINLPBND<T>::_set_cuts_SCM
       switch( BASIS ){
        case t_quad::Options::MONOM:
        {
+        // The remainder of the Chebyshev model is kept with the converted polynomial: set() resets it
+        // unless it is given, and the bound of the terms that the conversion leaves out comes on top
         auto&& [coefmon,bndrem] = _SCMFvar[j].to_monomial( options.SCPOLY.SCALE, options.SCMODEL.MIG_ATOL, options.SCMODEL.MIG_RTOL, MAXORD );
-        _SCMFvar[j].set( coefmon );
-        _SCMFvar[j].R() += bndrem;
+        T const bndmod = _SCMFvar[j].R();
+        _SCMFvar[j].set( coefmon, bndmod + bndrem );
         break;
        }
        case t_quad::Options::CHEB:

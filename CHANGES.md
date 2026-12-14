@@ -453,6 +453,14 @@ gaps.
   (QLIN in `check_MINLPBND`).  The monomials are now taken in the basis that the forms were computed in, which the
   forms keep if the option changes afterwards.  The quadratisation inserted in the model and relaxed with DRL
   (`REFORM` 2 and 4 of `MINLGO`) was valid in either basis.
+* **SCDRL and SCQ in the monomial basis** (`SCPOLY.BASIS = MONOM` for SCDRL, `SCPOLY.SQUAD.BASIS = MONOM` for SCQ;
+  both are in the Chebyshev basis by default): the polynomial converted to the monomial basis lost the remainder of
+  the Chebyshev model and kept only the bound of the terms that the conversion leaves out, so that the cuts were not
+  valid wherever a model has a remainder -- -2.507 for the minimum -2.8125 of `x^2 - x^4` on [-1,1.5] at order 3,
+  and a relaxation that cut off the optimum of `lip` (MINLPLib).  The remainder is now kept (`check_MINLPBND`,
+  "Remainder of the Chebyshev models in the monomial basis"), and the bounds in the monomial basis come out at
+  those of the Chebyshev basis on these models.  A polynomial of degree no higher than the order of the models has
+  no remainder and was not affected.
 * **SCDRL relaxes the products of its monomials as chains** (`MINLPBND::Options::SCPOLY.PRODUCT`, `BILINEAR` by
   default): a monomial of the Chebyshev basis in three variables or more was one multilinear term, with its
   envelopes; it is a chain of bilinear terms whose partial products the monomials share.  Of the 446 relaxations
