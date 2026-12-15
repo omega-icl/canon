@@ -499,6 +499,15 @@ baseline = "RSBB"
 [config.RSBB-nolinpref.keys]
 "MINLPBND.ELIMLINPREF" = 0
 
+# Branching variable from the violation of the results of the reduced-space operation, shared among the variables
+# they depend on nonlinearly (BCHVAR = VIOL)
+[config.RSBB-viol]
+strategy = "RSBB"
+stage = 2
+baseline = "RSBB"
+[config.RSBB-viol.keys]
+"BCHVAR" = "VIOL"
+
 # Selection of the eliminations stopped after 5 s with the best one found: its MIP can take the whole time limit
 # to prove a selection optimal
 [config.RSBB-selim5s]

@@ -300,7 +300,19 @@ gaps.
   default stays `RGREL`, the widest variable relative to the root.  With strong branching, its candidates are the
   variables kept, and `STGBCHVMAX` (`SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`) takes those of best score first.
   The operations relaxed through the DAG are scored (relaxation method DRL; DRLQ for the functions without quadratic
-  form); not yet the monomials of DRLQ, SCDRL and SCQ, nor the external operations.
+  form); not yet the monomials of DRLQ, SCDRL and SCQ.
+  - **External operations are scored, result by result.**  They were left out, so that with RSBB, whose elimination
+    holds the nonlinear functions of the reduced model in one `mc::FFDAGEXT` operation, `VIOL` had no score and
+    branched as `RGREL` (`st_e35`: the same bound and nodes with both).  The operation is now evaluated at the values
+    of its operands in the relaxation, and the violation |w_j - F_j(y)| of each result is shared among the model
+    variables behind the operands that F_j depends on nonlinearly -- from one evaluation of the operation in
+    `mc::FFDep`; behind all those it depends on if none is, and all the operands if the operation has no such
+    evaluation.  This holds for any relaxation of the operation; what it holds inside is not scored, its auxiliary
+    variables with the relaxation AUX included.  RSBB with `VIOL` against `RGREL` (HiGHS, 40 s, 19 models of
+    MINLPLib): `kall_diffcircles_5b` solved in 28 s where neither rule did, bound of `kall_diffcircles_6` 1.56 ->
+    4.09 and of `launch` 1831 -> 1942; lower on `genpooling_lee1` (-11351 -> -11516) and `st_e35` (34945 -> 29574),
+    which have binary variables in no nonlinear operation; no difference in the others.  `RSBB-viol` in
+    `tools/bench/configs.toml`.
 * **Strong branching in `SBBSLV` and `SBPSLV`, and in `MINLGO`** (`MINLGO::Options::STGBCHDEPTH`, `STGBCHVMAX`,
   `STGBCHDRMAX`, `STGBCHRTOL`, `STGBCHATOL`, new; `MINLGO::probes`; `SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`,
   `STRONG_BRANCHING_RELTOL`, `STRONG_BRANCHING_ABSTOL`, `SBBSLV::Stats::node_probe`, new).  Strong branching was in

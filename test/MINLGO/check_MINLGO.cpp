@@ -386,6 +386,9 @@ int main( int argc, char** argv )
     solve( haverly3, OPT::RSBB );
     solve( haverly3, OPT::RSBB, []( GO& M ){ M.options.MINLPBND.ELIMGSBND = false; M.options.PRESOLVE = 0; },
            " without the invertibility check in the elimination, nor presolve" );
+    // Branching variables from the violation scores of the results of the reduced-space operation
+    solve( haverly2, OPT::RSBB, []( GO& M ){ M.options.BCHVAR = OPT::VIOL; }, " with BCHVAR = VIOL" );
+    solve( haverly3, OPT::RSBB, []( GO& M ){ M.options.BCHVAR = OPT::VIOL; M.options.SBBTHREADS = 2; }, " with BCHVAR = VIOL on 2 threads" );
     // Choice among eliminations of as many variables (MINLPBND.ELIMLINPREF): Py, which enters a bilinear
     // term, could go through the balance Px+Py = A+B, or A or B through p(Px+Py) = 3A+B, after which
     // the search does not converge within the time limit; A or B through the balance does. With Px

@@ -387,6 +387,11 @@ def main():
   if only in ( None, "RSBB" ):
     def nogsbnd( M ): M.options.MINLPBND.ELIMGSBND = False; M.options.PRESOLVE = 0
     solve( "HAVERLY3", "RSBB", nogsbnd, " without the invertibility check in the elimination, nor presolve" )
+    # Branching variables from the violation scores of the results of the reduced-space operation
+    def rsviol( M ): M.options.BCHVAR = OPT.VIOL
+    def rsviolthr( M ): M.options.BCHVAR = OPT.VIOL; M.options.SBBTHREADS = 2
+    solve( "HAVERLY2", "RSBB", rsviol, " with BCHVAR = VIOL" )
+    solve( "HAVERLY3", "RSBB", rsviolthr, " with BCHVAR = VIOL on 2 threads" )
   if only in ( None, "FSBB" ):
     # No variable wide enough to branch on at the root: left unresolved, its bound kept
     M = MINLGO(); build_hs071( M ); setopt( M, OPT.FSBB ); M.options.SBBMINDIAM = 1.; M.setup()

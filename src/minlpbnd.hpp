@@ -608,8 +608,13 @@ public:
   //!        Returns false where the last relaxation has no solution or no operation is violated beyond
   //!        Options::MIPSLV::FEASTOL (relative to |f(y)| if larger than 1). The operations relaxed
   //!        through the DAG are scored: those of the relaxation method DRL, and of DRLQ for the
-  //!        functions without quadratic form; not the monomials of DRLQ, SCDRL and SCQ, nor the
-  //!        external operations
+  //!        functions without quadratic form; not the monomials of DRLQ, SCDRL and SCQ. An external
+  //!        operation w = F(y) -- the mc::FFDAGEXT operation of the reduced model, a neural network
+  //!        -- is scored result by result, whatever its relaxation: the violation |w_j - F_j(y)| of
+  //!        result j is shared among the model variables behind the operands that F_j depends on
+  //!        nonlinearly, or behind all those it depends on if none is, or behind all the operands if
+  //!        the operation does not give its dependencies; what the operation holds inside is not
+  //!        scored
   bool violation_scores
     ( std::map<unsigned,double>& scores, T const* Xroot=nullptr, bool const width=true );
 
@@ -711,6 +716,14 @@ private:
   //!        false if it cannot be evaluated or is not finite
   bool _eval_operation
     ( FFOp const* pop, std::vector<double>& yval, double& fval )
+    const;
+  //! @brief Values <a>fval</a> of the results of an external operation of the DAG at the values
+  //!        <a>yval</a> of its operands, and for each result the positions <a>ydep</a> of the operands
+  //!        it depends on nonlinearly -- of those it depends on if none is, and of all the operands if
+  //!        the operation is not evaluated in mc::FFDep; false if it cannot be evaluated
+  bool _eval_external
+    ( FFOp const* pop, std::vector<double>& yval, std::vector<double>& fval,
+      std::vector<std::set<unsigned>>& ydep )
     const;
 
   //! @brief Set model McCormick-derived cuts
@@ -1959,29 +1972,69 @@ MINLPBND<T>::violation_scores
     return ( std::isfinite( d ) && std::isfinite( d0 ) && d0 > 0.? std::min( d / d0, 1. ): 1. );
   };
 
-  // Violation of every scored operation with cuts, at the values of the relaxation
-  double const FEASTOL = options.MIPSLV.FEASTOL;
-  std::vector<double> yval;
-  for( auto const& [id,pW] : _POLenv.Vars() ){
-    if( !pW->has_cuts() ) continue;
-    FFOp const* pop = pW->var().opdef().first;
-    if( !pop || !_scored_operation( pop ) ) continue;
+  // Shares of the model variables of a set in a violation
+  auto share = [&]( double const viol, std::set<unsigned> const& D ){
+    double wsum = 0.;
+    for( unsigned const i : D ) wsum += weight( i );
+    if( !( wsum > 0. ) ) return;
+    for( unsigned const i : D ){
+      double const wi = weight( i );
+      if( wi > 0. ) scores[i] += viol * wi / wsum;
+    }
+  };
 
-    // Values of the operands, clipped to their ranges in the image, and of the result
-    bool ok = true;
+  // Values of the operands of an operation in the relaxation, clipped to their ranges in the image
+  std::vector<double> yval;
+  auto operands = [&]( FFOp const* pop ){
     yval.resize( pop->varin.size() );
-    for( size_t k=0; ok && k<pop->varin.size(); k++ ){
+    for( size_t k=0; k<pop->varin.size(); k++ ){
       FFVar const* pY = pop->varin[k];
       if( pY->cst() ){ yval[k] = pY->num().val(); continue; }
       auto itY = _POLenv.Vars().find( pY->id() );
-      if( itY == _POLenv.Vars().end() ){ ok = false; break; }
+      if( itY == _POLenv.Vars().end() ) return false;
       try{ yval[k] = _MIPSLV->get_variable( *itY->second ); }
-      catch(...){ ok = false; break; }
+      catch(...){ return false; }
       T const& Y = itY->second->range();
       yval[k] = std::min( std::max( yval[k], Op<T>::l( Y ) ), Op<T>::u( Y ) );
     }
+    return true;
+  };
+
+  // Violation of every scored operation with cuts, at the values of the relaxation
+  double const FEASTOL = options.MIPSLV.FEASTOL;
+  std::set<FFOp const*> extdone;
+  std::vector<double> fext;
+  std::vector<std::set<unsigned>> ydep;
+  for( auto const& [id,pW] : _POLenv.Vars() ){
+    if( !pW->has_cuts() ) continue;
+    FFOp const* pop = pW->var().opdef().first;
+    if( !pop ) continue;
+
+    // An external operation, met at the first of its results in the image: every result with cuts is
+    // scored, its violation shared among the model variables behind the operands it depends on
+    if( pop->type >= FFOp::EXTERN ){
+      if( !extdone.insert( pop ).second || !operands( pop ) || !_eval_external( pop, yval, fext, ydep ) ) continue;
+      for( size_t j=0; j<pop->varout.size(); j++ ){
+        auto itW = _POLenv.Vars().find( pop->varout[j]->id() );
+        if( itW == _POLenv.Vars().end() || !itW->second->has_cuts() || !std::isfinite( fext[j] ) ) continue;
+        double wval = 0.;
+        try{ wval = _MIPSLV->get_variable( *itW->second ); }
+        catch(...){ continue; }
+        double const viol = std::fabs( wval - fext[j] );
+        if( !( viol > FEASTOL * std::max( 1., std::fabs( fext[j] ) ) ) ) continue;
+        std::set<unsigned> D;
+        for( unsigned const k : ydep[j] ){
+          std::set<unsigned> const& Dk = deps( *pop->varin[k] );
+          D.insert( Dk.begin(), Dk.end() );
+        }
+        share( viol, D );
+      }
+      continue;
+    }
+    if( !_scored_operation( pop ) || !operands( pop ) ) continue;
+
+    // Value of the result in the relaxation, and of the operation at the values of the operands
     double wval = 0., fval = 0.;
-    if( !ok ) continue;
     try{ wval = _MIPSLV->get_variable( *pW ); }
     catch(...){ continue; }
     if( !_eval_operation( pop, yval, fval ) ) continue;
@@ -1989,14 +2042,7 @@ MINLPBND<T>::violation_scores
     if( !( viol > FEASTOL * std::max( 1., std::fabs( fval ) ) ) ) continue;
 
     // Shares of the model variables that the operands depend on
-    std::set<unsigned> const& D = deps( pW->var() );
-    double wsum = 0.;
-    for( unsigned const i : D ) wsum += weight( i );
-    if( !( wsum > 0. ) ) continue;
-    for( unsigned const i : D ){
-      double const wi = weight( i );
-      if( wi > 0. ) scores[i] += viol * wi / wsum;
-    }
+    share( viol, deps( pW->var() ) );
   }
 
   // Scores relative to the largest one
@@ -2058,6 +2104,74 @@ const
     pop->varin[k]->mov() = mov0[k];
   }
   return ok && std::isfinite( fval );
+}
+
+template <typename T>
+inline bool
+MINLPBND<T>::_eval_external
+( FFOp const* pop, std::vector<double>& yval, std::vector<double>& fval,
+  std::vector<std::set<unsigned>>& ydep )
+const
+{
+  // The operands are pointed at the values given, as in _eval_operation, then at independent
+  // dependency variables numbered by their position; operands and results are restored after
+  size_t const n = pop->varin.size(), m = pop->varout.size();
+  if( n != yval.size() || !m ) return false;
+  std::vector<void*> val0( n ), res0( m );
+  std::vector<unsigned> mov0( n ), rmov0( m );
+  for( size_t k=0; k<n; k++ ){
+    val0[k] = pop->varin[k]->val();
+    mov0[k] = pop->varin[k]->mov();
+    pop->varin[k]->val() = &yval[k];
+    pop->varin[k]->mov() = 0;
+  }
+  for( size_t j=0; j<m; j++ ){
+    res0[j]  = pop->varout[j]->val();
+    rmov0[j] = pop->varout[j]->mov();
+  }
+
+  fval.assign( m, std::numeric_limits<double>::quiet_NaN() );
+  std::vector<double> wk( n );
+  std::vector<unsigned> wkmov( n );
+  bool ok = true;
+  try{ pop->evaluate_external( fval.data(), nullptr, wk.data(), wkmov.data() ); }
+  catch(...){ ok = false; }
+
+  std::vector<FFDep> depvar( n ), depres( m ), depwk( n );
+  bool okdep = ok;
+  if( ok ){
+    for( size_t k=0; k<n; k++ ){
+      depvar[k].indep( k );
+      pop->varin[k]->val() = &depvar[k];
+      pop->varin[k]->mov() = 0;
+    }
+    try{ pop->evaluate_external( depres.data(), nullptr, depwk.data(), wkmov.data() ); }
+    catch(...){ okdep = false; }
+  }
+
+  for( size_t j=m; j-- > 0; ){
+    pop->varout[j]->val() = res0[j];
+    pop->varout[j]->mov() = rmov0[j];
+  }
+  for( size_t k=n; k-- > 0; ){
+    pop->varin[k]->val() = val0[k];
+    pop->varin[k]->mov() = mov0[k];
+  }
+  if( !ok ) return false;
+
+  ydep.assign( m, std::set<unsigned>() );
+  for( size_t j=0; j<m; j++ ){
+    if( okdep ){
+      for( auto const& [k,typ] : depres[j].dep() )
+        if( k >= 0 && (size_t)k < n && typ != FFDep::L ) ydep[j].insert( k );
+      if( ydep[j].empty() )
+        for( auto const& [k,typ] : depres[j].dep() )
+          if( k >= 0 && (size_t)k < n ) ydep[j].insert( k );
+    }
+    else
+      for( size_t k=0; k<n; k++ ) ydep[j].insert( k );
+  }
+  return true;
 }
 
 template <typename T>

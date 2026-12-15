@@ -1225,7 +1225,10 @@ int main( int argc, char** argv )
   // between x and y; z is in no nonlinear operation. With x and y wider at the root than at the node,
   // their shares follow their relative widths. With x*y lifted, the violation of the lifted variable
   // goes to x and y through its expression. min 3*x + x*x on [-1,1] has no violation: the minimum of
-  // its relaxation is at the bound x = -1, where the square is exact
+  // its relaxation is at the bound x = -1, where the square is exact. With x*y + z and x + 2*z as the
+  // two results of an external operation (mc::FFDAGEXT, McCormick cuts at the mid-point), the first
+  // result is -2 in the relaxation, where x*y + z is -1, and the second, linear, is not violated: the
+  // violation goes to x and y, on which the first result depends nonlinearly, and not to z
   {
     std::cout << "\n=== Violation scores" << std::endl;
     auto build = []( TB& B, mc::FFGraph& DAG, std::vector<mc::FFVar>& X ){
@@ -1266,6 +1269,28 @@ int main( int argc, char** argv )
       std::map<unsigned,double> sc;
       CHECK( ( stat==0 || stat==1 ) && !B.violation_scores( sc ) && sc.empty(),
              "min 3x + x^2: no violation at the point of the relaxation, no score" );
+    }
+    {
+      mc::FFGraph DAG; TB B; setopt( B );
+      std::vector<mc::FFVar> X( 3 ); for( auto& x: X ) x.set( &DAG );
+      mc::DAGEXT<I> EXT( &DAG, X, { X[0]*X[1] + X[2], X[0] + 2.*X[2] } );
+      mc::FFDAGEXT<I> Op;
+      std::vector<mc::FFVar> F = Op( X, &EXT );
+      B.set_dag( &DAG ); B.set_var( 3, X.data(), -1, 1 );
+      B.set_obj( mc::BASE_OPT::MIN, F[0] ); B.add_ctr( mc::BASE_OPT::GE, F[1] + 4. );
+      B.setup();
+      int const stat = B.relax_model();
+      double const lb = ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): 1e30;
+      std::map<unsigned,double> sc;
+      bool const ok = B.violation_scores( sc );
+      CHECK( B.contains_dagext() && ( stat==0 || stat==1 ) && std::fabs( lb + 2. ) < 1e-6 && ok && sc.size() == 2 && sc.count( 0 ) && sc.count( 1 )
+          && std::fabs( sc[0] - 1. ) < 1e-9 && std::fabs( sc[1] - 1. ) < 1e-9,
+             "x*y + z and x + 2z as the results of an external operation: relaxation bound " << lb
+             << ", scores of x and y equal to 1, none for z (" << sc.size() << " scores)" );
+      I const Xroot[3] = { I(-2.,2.), I(-1.,1.), I(-1.,1.) };
+      bool const ok2 = B.violation_scores( sc, Xroot, true );
+      CHECK( ok2 && sc.size() == 2 && std::fabs( sc[0] - 0.5 ) < 1e-9 && std::fabs( sc[1] - 1. ) < 1e-9,
+             "external operation, x twice as wide at the root: score of x half that of y (" << sc[0] << ", " << sc[1] << ")" );
     }
   }
 
