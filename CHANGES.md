@@ -16,6 +16,10 @@ The bounds listed as invalid were wrong in 4.1, and are fixed; work that relied 
 others change because a default changed, or because a relaxation is now tighter or holds more; the option that
 restores the former behaviour is given where there is one.  The entries further down give the details.
 
+* **FSBB branches on the violation of the nonlinear operations** (`BCHVAR = VIOL`, `BCHVIOLINT = FIRST`), not on
+  the widest variable relative to its root range: other branching variables, node counts and times, and the same
+  bounds and optima within the tolerances.  `BCHVAR = RGREL` restores the previous search.  With strong or
+  reliability branching (`STGBCHDEPTH`, `BCHRELIAB`), the candidates are now those that the violation scores keep.
 * **Reduction constraints of order 1 are appended by default** by the presolve of `MINLGO` with `FSBB` and `PWREF`
   (`REDCUTS = 1`): on a model with polynomial equality constraints whose products by the variables combine without a
   new monomial, the relaxations hold these constraints too -- tighter bounds, other node counts, and the lines
@@ -373,7 +377,7 @@ restores the former behaviour is given where there is one.  The entries further 
     `FSBB-reform3-redcuts0`, `PWREF-redcuts0`) and with them for `NCVX` (`NCVX-redcuts`); the monomials they imply
     replaced by variables (`MINLPBND.REDELIM`), order 2 and divisions, against the default.  `FSBB-redcuts`,
     `FSBB-redcuts-reform0`, `FSBB-redcuts-reform3`, `FSBB-viol-redcuts` and `PWREF-redcuts` are gone: they are now
-    `FSBB-reform1`, `FSBB`, `FSBB-reform3`, `FSBB-viol-reform1` and `PWREF`.
+    `FSBB-reform1`, `FSBB`, `FSBB-reform3`, `FSBB-reform1` (with `BCHVAR = VIOL`, the default) and `PWREF`.
 * **Limit on the relaxations of `NCVX` and `PWREF`** (`MINLGO::Options::MAXITER`): 0 is no limit with `PWREF`, as it
   is for the nodes of `FSBB` and `RSBB`, and is taken as 1 with `NCVX`, whose search is its single relaxation.  With
   either, 0 ended the search before any relaxation was solved: no bound, and with `NCVX` the MIP solver was never
@@ -415,8 +419,9 @@ restores the former behaviour is given where there is one.  The entries further 
   relaxation at its point, as in BARON, Couenne and SCIP: the violation is shared among the model variables that the
   operands depend on (through the expressions of the lifted and eliminated variables), in proportion to their
   widths relative to the root (`WIDTH`, default) or in equal parts (`UNIFORM`); the variables whose score is within
-  `BCHVIOLRTOL` (0.1) of the best one are kept, and the widest of them relative to the root is branched on.  The
-  default stays `RGREL`, the widest variable relative to the root.  With strong branching, its candidates are the
+  `BCHVIOLRTOL` (0.1) of the best one are kept, and the widest of them relative to the root is branched on.  It is
+  the default of FSBB (see the last item); RSBB keeps `RGREL`, the widest variable relative to the root, until it is
+  measured.  With strong branching, its candidates are the
   variables kept, and `STGBCHVMAX` (`SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`) takes those of best score first.
   The operations relaxed through the DAG are scored (relaxation method DRL; DRLQ for the functions without quadratic
   form); not yet the monomials of DRLQ, SCDRL and SCQ.
@@ -437,7 +442,7 @@ restores the former behaviour is given where there is one.  The entries further 
     (`x <= 1620 b`) is in no violated operation: it scores 0 and is not branched on while an operation is violated,
     although fixing it narrows the variables that are -- `st_e35` took 6719 nodes with `VIOL` for 63 with `RGREL`.
     `BCHVIOLINT` selects what is done with the integer variables that can be branched on (`BCHINT`): `ZERO`, as
-    before (the default); `FIRST`, those in no nonlinear operation have no score and stay candidates, so that the
+    before; `FIRST` (the default), those in no nonlinear operation have no score and stay candidates, so that the
     widest variable relative to its root range is branched on among them and the variables of best score; `PROBE`,
     they are scored by probing: both halves of the range are propagated through the constraints (no relaxation is
     solved), and the score is the share of the violation scores that the narrowing of the other variables removes,
@@ -447,8 +452,19 @@ restores the former behaviour is given where there is one.  The entries further 
     -> 187, 301; `wastepaper3` solved with `PROBEALL` only; `st_e32` 45 with all but `PROBEALL` (77); bound of
     `multiplants_mtg1a` at 60 s 498 -> 899 with `FIRST`, 516 with `PROBE` (a maximisation: 93 binaries, which `FIRST`
     branches on first); `nvs19`, `eniplac`, `tln7`, `nous2`, `st_e40` the same.  With RSBB too: bound of `st_e35`
-    29574 -> 43426 and of `genpooling_lee1` -11516 -> -10550 with `PROBE` (40 s).  `FSBB-viol-first`,
+    29574 -> 43426 and of `genpooling_lee1` -11516 -> -10550 with `PROBE` (40 s).  `FSBB-viol-zero`,
     `FSBB-viol-probe` and `FSBB-viol-probeall` in `tools/bench/configs.toml`, on the models with integer variables.
+  - **`VIOL` with `FIRST` is the default of FSBB** (`MINLGO::Options::reset`).  On 52 models of MINLPLib (Gurobi,
+    300 s, campaign of 15 Dec), against `RGREL`: 44 solved by both, shifted geometric mean time 0.80, faster on 10
+    and slower on none beyond the noise; 370 s for 653 s on the 44.  `st_e35` 63 -> 27 nodes, `genpooling_lee1`
+    1367 -> 223, `nous1` 3409 -> 97, `kall_diffcircles_6` 1551 -> 45, `kriging_peaks-full010` 563 -> 103; gaps of
+    the models not solved: `multiplants_mtg1a` 1.21 -> 0.18, `eniplac` 0.0040 -> 0.0019; bound of `tln7` 8.1 -> 11.1
+    (optimum 15).  Looser: `wastewater05m2`, bound 147.5 -> 104.7 at 300 s (continuous; as with `VIOL` alone).
+    `VIOL` without `FIRST` was 0.92 and lost on `st_e35` (6719 nodes) and `wastepaper3`.  `PROBE` and `PROBEALL`
+    were 0.82 and 0.80.  RSBB keeps `RGREL`.  In `tools/bench/configs.toml`, `FSBB` is this default and
+    `FSBB-rgrel` the former one; `FSBB-viol`, `FSBB-viol-first`, `FSBB-viol-reform1`, `FSBB-viol-stgbch3-vmax4` and
+    `FSBB-viol-reliab` are gone, being `FSBB`, `FSBB-reform1`, `FSBB-stgbch3-vmax4` and `FSBB-reliab` now;
+    `FSBB-viol-reliab-dr0` is `FSBB-reliab-dr0`, and the other variants of `VIOL` compare with `FSBB`.
 * **Strong branching in `SBBSLV` and `SBPSLV`, and in `MINLGO`** (`MINLGO::Options::STGBCHDEPTH`, `STGBCHVMAX`,
   `STGBCHDRMAX`, `STGBCHRTOL`, `STGBCHATOL`, new; `MINLGO::probes`; `SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`,
   `STRONG_BRANCHING_RELTOL`, `STRONG_BRANCHING_ABSTOL`, `SBBSLV::Stats::node_probe`, new).  Strong branching was in

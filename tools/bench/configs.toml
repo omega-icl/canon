@@ -168,84 +168,62 @@ baseline = "FSBB"
 [config.FSBB-bchint-nlin.keys]
 "BCHINT" = "NLIN"
 
-# Branching variable from the violation of the nonlinear operations at the point of the relaxation (BCHVAR = VIOL):
-# shares by width (the default with VIOL), in equal parts; the variable of largest score only (tolerance 0); with
-# strong branching on the four best at depth 3
-[config.FSBB-viol]
+# Branching variable: FSBB selects it from the violation of the nonlinear operations at the point of the relaxation
+# (BCHVAR = VIOL), the integer variables in no nonlinear operation without score (BCHVIOLINT = FIRST); the widest
+# variable relative to its root range instead (rgrel, the default before 15 Dec)
+[config.FSBB-rgrel]
 strategy = "FSBB"
 stage = 2
 baseline = "FSBB"
-[config.FSBB-viol.keys]
-"BCHVAR" = "VIOL"
+[config.FSBB-rgrel.keys]
+"BCHVAR" = "RGREL"
 
-# The same on the flattened model (as FSBB-reform1 with the widest relative range)
-[config.FSBB-viol-reform1]
+# Integer variables in the selection by violation: scored 0 as any other variable (zero); scored by propagating both
+# halves of their range (probe); every integer variable scored so (probeall).  On the models with integer variables
+# only: the others are searched as with FSBB
+[config.FSBB-viol-zero]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-reform1"
-[config.FSBB-viol-reform1.keys]
-"BCHVAR" = "VIOL"
-"REFORM" = 1
-
-# Integer variables in the selection by violation: those in no nonlinear operation left without score, so that
-# they stay candidates (first); scored by propagating both halves of their range (probe); every integer variable
-# scored so (probeall).  The default scores an integer variable in no violated operation 0, as any other
-# variable.  On the models with integer variables only: the others are searched as with FSBB-viol
-[config.FSBB-viol-first]
-strategy = "FSBB"
-stage = 2
-baseline = "FSBB-viol"
+baseline = "FSBB"
 classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
-[config.FSBB-viol-first.keys]
-"BCHVAR" = "VIOL"
-"BCHVIOLINT" = "FIRST"
+[config.FSBB-viol-zero.keys]
+"BCHVIOLINT" = "ZERO"
 
 [config.FSBB-viol-probe]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-viol"
+baseline = "FSBB"
 classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
 [config.FSBB-viol-probe.keys]
-"BCHVAR" = "VIOL"
 "BCHVIOLINT" = "PROBE"
 
 [config.FSBB-viol-probeall]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-viol"
+baseline = "FSBB"
 classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
 [config.FSBB-viol-probeall.keys]
-"BCHVAR" = "VIOL"
 "BCHVIOLINT" = "PROBEALL"
 
+# The violation shared in equal parts (shares by width by default); the variable of largest score only (tolerance 0)
 [config.FSBB-viol-uniform]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-viol"
+baseline = "FSBB"
 [config.FSBB-viol-uniform.keys]
-"BCHVAR" = "VIOL"
 "BCHVIOLSPLIT" = "UNIFORM"
 
 [config.FSBB-viol-rtol0]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-viol"
+baseline = "FSBB"
 [config.FSBB-viol-rtol0.keys]
-"BCHVAR" = "VIOL"
 "BCHVIOLRTOL" = 0
-
-[config.FSBB-viol-stgbch3-vmax4]
-strategy = "FSBB"
-stage = 2
-baseline = "FSBB-viol"
-[config.FSBB-viol-stgbch3-vmax4.keys]
-"BCHVAR" = "VIOL"
-"STGBCHDEPTH" = 3
-"STGBCHVMAX" = 4
 
 # Reliability branching at every node: pseudocosts of the candidates (mean bound gains of their children per unit of
 # relative width removed), strong branching on the unreliable ones -- fewer than 4 observations in a direction (1, 8)
-# --, 8 at most, until 4 in a row do not improve the best score; product scores; with the violation scores
+# --, 8 at most, until 4 in a row do not improve the best score; product scores; the candidates are those that the
+# violation scores keep
 [config.FSBB-reliab]
 strategy = "FSBB"
 stage = 2
@@ -279,22 +257,12 @@ baseline = "FSBB-reliab"
 "STGBCHVMAX" = 8
 "BCHSCORE" = "PRODUCT"
 
-[config.FSBB-viol-reliab]
-strategy = "FSBB"
-stage = 2
-baseline = "FSBB-viol"
-[config.FSBB-viol-reliab.keys]
-"BCHVAR" = "VIOL"
-"BCHRELIAB" = 4
-"STGBCHVMAX" = 8
-
 # The same, with no bound tightening in the children bounded
-[config.FSBB-viol-reliab-dr0]
+[config.FSBB-reliab-dr0]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-viol-reliab"
-[config.FSBB-viol-reliab-dr0.keys]
-"BCHVAR" = "VIOL"
+baseline = "FSBB-reliab"
+[config.FSBB-reliab-dr0.keys]
 "BCHRELIAB" = 4
 "STGBCHVMAX" = 8
 "STGBCHDRMAX" = 0
@@ -322,8 +290,8 @@ baseline = "FSBB"
 [config.FSBB-stgbchall.keys]
 "STGBCHDEPTH" = 1000
 
-# The same with four or two candidate variables at most, those of widest relative range; with two and no bound
-# tightening in the children bounded
+# The same with four or two candidate variables at most, those of best violation score first, then of widest
+# relative range; with two and no bound tightening in the children bounded
 [config.FSBB-stgbch3-vmax4]
 strategy = "FSBB"
 stage = 2
@@ -531,7 +499,7 @@ baseline = "RSBB"
 "MINLPBND.ELIMLINPREF" = 0
 
 # Branching variable from the violation of the results of the reduced-space operation, shared among the variables
-# they depend on nonlinearly (BCHVAR = VIOL)
+# they depend on nonlinearly (BCHVAR = VIOL; RSBB keeps RGREL by default)
 [config.RSBB-viol]
 strategy = "RSBB"
 stage = 2

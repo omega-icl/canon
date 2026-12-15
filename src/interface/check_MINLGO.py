@@ -315,7 +315,9 @@ def main():
     def violuni( M ): M.options.BCHVAR = OPT.VIOL; M.options.BCHVIOLSPLIT = OPT.UNIFORM
     def violthr( M ): M.options.BCHVAR = OPT.VIOL; M.options.SBBTHREADS = 2
     def violstg( M ): M.options.BCHVAR = OPT.VIOL; M.options.STGBCHDEPTH = 3; M.options.STGBCHVMAX = 2
+    def rgrel( M ): M.options.BCHVAR = OPT.RGREL
     solve( "HS071", "FSBB", viol, " with BCHVAR = VIOL" )
+    solve( "HS071", "FSBB", rgrel, " with BCHVAR = RGREL" )
     solve( "HS071", "FSBB", violuni, " with BCHVAR = VIOL, BCHVIOLSPLIT = UNIFORM" )
     solve( "HAVERLY2", "FSBB", violthr, " with BCHVAR = VIOL on 2 threads" )
     solve( "HS071", "FSBB", violstg, " with BCHVAR = VIOL, strong branching on 2 variables" )
@@ -354,7 +356,7 @@ def main():
       for x in X[3:]: S8 = S8 + x
       M.add_constraint( M.EQ, S8 - 10. - 2.*X[0] )
       M.add_constraint( M.GE, X[2] + X[3] + X[1] - 1. )
-      setopt( M, OPT.FSBB ); M.options.PRESOLVE = 0; M.options.MINLPBND.OBBTMAX = 0; M.options.BCHINT = bi
+      setopt( M, OPT.FSBB ); M.options.PRESOLVE = 0; M.options.MINLPBND.OBBTMAX = 0; M.options.BCHINT = bi; M.options.BCHVAR = OPT.RGREL
       M.setup(); pre = M.presolve(); stat = M.optimize() if pre == MINLGO.SUCCESSFUL else pre
       res.append( ( stat, M.nodes, M.incumbent_value, M.best_bound ) )
     check( all( r[0] == MINLGO.SUCCESSFUL and abs( r[2] + 35.2 ) < 1e-4 and r[3] <= -35.2 + 1e-5 for r in res ),
@@ -521,8 +523,8 @@ def main():
          "defaults: reduction constraints of order 1 with FSBB and PWREF, none with NCVX and RSBB" )
   check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
          "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
-  check( O.BCHVAR == OPT.RGREL and O.BCHVIOLRTOL == 0.1 and O.BCHVIOLSPLIT == OPT.WIDTH and O.BCHINT == OPT.TIED and O.BCHVIOLINT == OPT.ZERO,
-         "defaults: branching on the widest variable relative to its root range, on the integer variables in a nonlinear operation or tied to one by a constraint; with violations, tolerance 0.1, shares by width" )
+  check( O.BCHVAR == OPT.VIOL and O.BCHVIOLRTOL == 0.1 and O.BCHVIOLSPLIT == OPT.WIDTH and O.BCHINT == OPT.TIED and O.BCHVIOLINT == OPT.FIRST,
+         "defaults: branching from the violation scores, tolerance 0.1, shares by width, the integer variables in no nonlinear operation without score; on the integer variables in a nonlinear operation or tied to one by a constraint" )
   check( O.STGBCHDEPTH == 0 and O.STGBCHVMAX == 0 and O.STGBCHDRMAX == 1 and O.STGBCHRTOL == 1e-6 and O.STGBCHATOL == 1e-9,
          "defaults: no strong branching; every variable, one round of bound tightening, tolerances 1e-6 and 1e-9 with it" )
   check( O.BCHRELIAB == 0 and O.BCHLOOKAHEAD == 4 and O.BCHSCORE == OPT.WEIGHTED,
@@ -534,8 +536,9 @@ def main():
   check( O.STRATEGY == OPT.PWREF and O.MAXITER == 10 and O.BKPTINC and O.MINLPBND.OBBTCONT and O.MINLPPRE.OBBTCONT,
          "reset( PWREF ): breakpoint at the incumbent, bound tightening on the continuous relaxation" )
   O.reset( OPT.RSBB )
-  check( O.STRATEGY == OPT.RSBB and O.MAXITER == 0 and O.REFORM == 0 and O.REDUCE == 2 and not O.MINLPBND.POLIMG.ALLOW_QUAD,
-         "reset( RSBB ): no iteration limit, elimination, linear relaxations" )
+  check( O.STRATEGY == OPT.RSBB and O.MAXITER == 0 and O.REFORM == 0 and O.REDUCE == 2 and not O.MINLPBND.POLIMG.ALLOW_QUAD
+         and O.BCHVAR == OPT.RGREL,
+         "reset( RSBB ): no iteration limit, elimination, linear relaxations, widest variable relative to its root range" )
   check( OPT( OPT.FSBB ).STRATEGY == OPT.FSBB and OPT( OPT.FSBB ).MAXITER == 0, "options constructed for a strategy" )
   O.CVRTOL = 0.0123; O.MINLPBND.OBBTMAX = 7; O.MINLPSLV.MSLOC = 3
   C = OPT( O )
@@ -567,7 +570,7 @@ def main():
     check( O.MINLPPRE.MIPSLV.GUROBI.PRESOLVE == 2, "solver key passed on to the GUROBI options" )
   if MIPSLV.available( MIPSLV.HIGHS ):
     check( O.MINLPPRE.MIPSLV.HIGHS.PRESOLVE == True, "solver key passed on to the HIGHS options" )
-  name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nBCHVAR = viol\nBCHVIOLSPLIT = uniform\nBCHVIOLRTOL = 0.2\nBCHVIOLINT = probe\nBCHINT = nlin\nBCHRELIAB = 6\nBCHLOOKAHEAD = 0\nBCHSCORE = product\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
+  name = optfile( "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nBCHVAR = rgabs\nBCHVIOLSPLIT = uniform\nBCHVIOLRTOL = 0.2\nBCHVIOLINT = probe\nBCHINT = nlin\nBCHRELIAB = 6\nBCHLOOKAHEAD = 0\nBCHSCORE = product\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nRELAXMETH = DRL, scdrl\n"
                   "POLYDCCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYPRODUCT = 1\nSCPOLYBASIS = 0\nBKPTDELTA = 8\nBKPTVARS = 2\n[MINLPSLV]\nNLPSOLVER = slsqp\nMIPSOLVER = gurobi\nNLPFEASREL = 1e-6\n" )
   O = OPT(); O.CVRTOL = 0.5; O.read( name ); os.remove( name )
   B = O.MINLPBND
@@ -576,7 +579,7 @@ def main():
          and B.MIPSLV.SAFEBND == MIPSLV.SAFEALL and B.RELAXMETH == { B.DRL, B.SCDRL } and B.POLY.DCCUTS == 1
          and B.SCPOLY.DCCUTS == 2 and B.SCPOLY.PRODUCT == B.SCPOLY.MULTILINEAR and B.SCPOLY.BASIS == B.SCPOLY.MONOM
          and B.BKPTDELTA == 8. and B.BKPTVARS == B.ORIGVARS and O.MINLPSLV.NLPSLV.FEASREL == 1e-6
-         and O.BCHVAR == OPT.VIOL and O.BCHVIOLSPLIT == OPT.UNIFORM and O.BCHVIOLRTOL == 0.2 and O.BCHINT == OPT.NLIN and O.BCHVIOLINT == OPT.PROBE
+         and O.BCHVAR == OPT.RGABS and O.BCHVIOLSPLIT == OPT.UNIFORM and O.BCHVIOLRTOL == 0.2 and O.BCHINT == OPT.NLIN and O.BCHVIOLINT == OPT.PROBE
          and O.BCHRELIAB == 6 and O.BCHLOOKAHEAD == 0 and O.BCHSCORE == OPT.PRODUCT,
          "option file with the new keys: strategy (which resets the options first), branching variable selection, solvers, safe bounds, relaxation methods, polynomial relaxations, refinement, relative feasibility tolerance" )
   # NLP solver in all places with the key NLPSOLVER, as MIPSOLVER for the MIP solvers; the key of the local search
