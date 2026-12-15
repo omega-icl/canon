@@ -1182,6 +1182,9 @@ SRed<KEY,COMP>::search_reductions
   _SetVar.clear();
   for( auto const& [var,ord] : _VarDeg.expr )
     _SetVar.insert( var );
+  // No variable in any polynomial -- constraints that the substitution of fixed variables has left
+  // as constants: nothing to multiply them by
+  if( _SetVar.empty() ) return 0;
 
   // Order of the search: the highest one, up to options.ORDER, whose products -- the constraints
   // times the monomials of degree 1 up to the order -- are no more than options.PRODMAX

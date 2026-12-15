@@ -156,6 +156,10 @@ gaps.
     constraints and the same bound as before; `wastepaper3` returns more and `kriging_peaks-red030` a tighter bound.
     `primary` at order 2 takes 2.4 s for 1.5 s, `wastewater05m2` 4.8 s for 3.2 s.  Order 1 on 52 models: the same
     reduction constraints and bounds.
+  - **Polynomials without a variable** -- constraints that the substitution of fixed variables has left as
+    constants -- stopped the search on an assertion in the table of its multipliers (`_get_binom`: no variable, no
+    monomial of degree 1), also before the changes above: `orth_d3m6` with `RSBB` and `REDCUTS = 1`, after the
+    elimination.  Such a search now returns no reduction constraint.
 * **`mc::SQuad` is in MC++ again** (`squad.hpp` of MC++ 5.2): the decomposition of sparse polynomials into quadratic
   forms -- `process`, `tighten`, `check`, the parameters, the reduction constraints -- needs no solver and serves
   the relaxations of polynomials there (`mc::FFSPoly`).  CANON keeps the minimisation of the number of auxiliary

@@ -47,7 +47,8 @@
 //    at points where a multiplier makes a reduction constraint lose a term
 //  - with the option LINPRIO at DEGREE, as many monomials are linearized, of degrees at least as
 //    high in total, and they are implied too; in the model PRIORITY the two priorities differ
-//  - a model without nonlinear monomial has no reduction constraint, and a search can be repeated
+//  - a model without nonlinear monomial has no reduction constraint, nor have constraints without a
+//    variable, and a search can be repeated
 //  - a large elimination (order 2, 8 linear constraints in 20 variables: about 1800 products and
 //    1600 new monomials) returns reduction constraints that vanish at feasible points
 // Usage: check_SRED [GUROBI|CPLEX|HIGHS]
@@ -826,6 +827,13 @@ int main( int argc, char** argv )
     SR.set_monomials( F.size(), F.data(), &POL::mapmon );
     unsigned nred = SR.search_reductions( 2, F.data(), &POL::mapmon );
     CHECK( !nred && SR.RedCtr().empty(), "linear model without nonlinear monomial: no reduction constraint (" << SR.RedCtr().size() << ")" );
+    // constraints without a variable, as the substitution of fixed variables leaves them: no multiplier
+    F = { X[0] - X[0], X[1] - X[1] + 1. };
+    mc::SRed<> SR0; SR0.options.MIPSLV.SOLVER = solver; SR0.options.MIPSLV.DISPLEVEL = 0;
+    SR0.set_monomials( F.size(), F.data(), &POL::mapmon );
+    nred = SR0.search_reductions( 2, F.data(), &POL::mapmon );
+    CHECK( !nred && SR0.RedCtr().empty() && !SR0.interrupted(),
+           "constraints without a variable: no reduction constraint, nothing to multiply them by" );
     // a monomial of a constraint that is not in the monomial set: its products are new monomials
     F = { X[0]*X[1] - X[2], X[0] + X[3] - 1., X[0]*X[3] + X[1]*X[3] };
     mc::SRed<> SR2; SR2.options.MIPSLV.SOLVER = solver; SR2.options.MIPSLV.DISPLEVEL = 0;

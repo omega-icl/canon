@@ -35,7 +35,8 @@
 #    to the equality constraints at feasible points, and none belongs to a constraint in UsedCtr
 #  - with the option LINPRIO at DEGREE, as many monomials are linearized, of degrees at least as
 #    high in total, and they are implied too; in the model PRIORITY the two priorities differ
-#  - a model without nonlinear monomial has no reduction constraint; a search can be repeated
+#  - a model without nonlinear monomial has no reduction constraint, nor have constraints without a
+#    variable; a search can be repeated
 #
 # Usage: python3 check_SRED.py [GUROBI|CPLEX|HIGHS]
 # The search needs no solver by default. The argument selects the MIP solver for the checks of
@@ -348,6 +349,10 @@ for RED, POLY in ( ( canon.SRed, pymc.SPoly ), ( canon.FFRed, pymc.FFPoly ) ):
     P = [ X[0] + X[1] - 1., X[1] - X[2] + 2. ]
     SR = environment( RED ); SR.set_monomials( P )
     check( SR.search_reductions( P ) == 0 and len( SR.RedCtr ) == 0, "linear model without nonlinear monomial: no reduction constraint (%d)" % len( SR.RedCtr ) )
+    P = [ X[0] - X[0], X[1] - X[1] + 1. ]
+    SR = environment( RED ); SR.set_monomials( P )
+    check( SR.search_reductions( P ) == 0 and len( SR.RedCtr ) == 0 and not SR.interrupted,
+           "constraints without a variable: no reduction constraint, nothing to multiply them by" )
     P = [ X[0]*X[1] - X[2], X[0] + X[3] - 1., X[0]*X[3] + X[1]*X[3] ]
     SR = environment( RED ); SR.set_monomials( { 1, 2 }, P ); SR.search_reductions( { 0, 1 }, P )
     check( all( mon.tord <= 1 or mon in P[2].coefmon for r in SR.RedCtr for mon in r.coefmon ),
