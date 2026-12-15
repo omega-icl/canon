@@ -73,6 +73,17 @@ baseline = "FSBB"
 [config.FSBB-reform1-noaux.set]
 "MINLPBND.SLIFT.NOAUXIL" = true
 
+# The model expanded: as above with the factors of the polynomial subexpressions expanded (level 3), still without
+# auxiliary variables
+[config.FSBB-reform3-noaux]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-reform3-noaux.keys]
+"REFORM" = 3
+[config.FSBB-reform3-noaux.set]
+"MINLPBND.SLIFT.NOAUXIL" = true
+
 [config.FSBB-reform2]
 strategy = "FSBB"
 stage = 2
