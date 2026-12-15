@@ -61,6 +61,18 @@ baseline = "FSBB"
 [config.FSBB-reform1.keys]
 "REFORM" = 1
 
+# The model as it is written, made consistent: the polynomial subexpressions are rewritten in their monomials and
+# the polynomial functions flattened, without auxiliary variables nor lifting constraints (MINLPBND.SLIFT.NOAUXIL),
+# so that a monomial written in several places is one node of the DAG
+[config.FSBB-reform1-noaux]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB"
+[config.FSBB-reform1-noaux.keys]
+"REFORM" = 1
+[config.FSBB-reform1-noaux.set]
+"MINLPBND.SLIFT.NOAUXIL" = true
+
 [config.FSBB-reform2]
 strategy = "FSBB"
 stage = 2
