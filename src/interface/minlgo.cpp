@@ -120,6 +120,14 @@ py::enum_<MINLGO::Options::BCHSPLIT_TYPE>( pyMINLGOOptions, "BCHSPLIT_TYPE" )
  .export_values()
 ;
 
+py::enum_<MINLGO::Options::BCHVIOLINT_TYPE>( pyMINLGOOptions, "BCHVIOLINT_TYPE" )
+ .value( "ZERO",     MINLGO::Options::ZERO,     "an integer variable in no violated operation scores 0, as the other variables" )
+ .value( "FIRST",    MINLGO::Options::FIRST,    "the integer variables in no nonlinear operation have no score and stay candidates beside the variables of best score" )
+ .value( "PROBE",    MINLGO::Options::PROBE,    "the integer variables in no nonlinear operation are scored by propagating both halves of their range" )
+ .value( "PROBEALL", MINLGO::Options::PROBEALL, "every integer variable is scored by propagating both halves of its range" )
+ .export_values()
+;
+
 py::enum_<MINLGO::Options::BCHSCORE_TYPE>( pyMINLGOOptions, "BCHSCORE_TYPE" )
  .value( "WEIGHTED", MINLGO::Options::WEIGHTED, "weighted sum of the bound gains of the children, 5/6 for the smaller and 1/6 for the larger" )
  .value( "PRODUCT",  MINLGO::Options::PRODUCT,  "product of the bound gains of the children, each at least 1e-6" )
@@ -194,6 +202,10 @@ pyMINLGOOptions
        []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHSPLIT_TYPE)self.BCHVIOLSPLIT; },
        []( MINLGO::Options& self, MINLGO::Options::BCHSPLIT_TYPE const v ){ self.BCHVIOLSPLIT = v; },
        "Split of the violation of an operation among its variables with BCHVAR = VIOL (BCHSPLIT_TYPE) [Default: WIDTH]" )
+ .def_property( "BCHVIOLINT",
+       []( MINLGO::Options const& self ){ return (MINLGO::Options::BCHVIOLINT_TYPE)self.BCHVIOLINT; },
+       []( MINLGO::Options& self, MINLGO::Options::BCHVIOLINT_TYPE const v ){ self.BCHVIOLINT = v; },
+       "Integer variables in the selection by violation, BCHVAR = VIOL (BCHVIOLINT_TYPE): scored as the others, left without score so that they stay candidates, or scored by probing -- those in no nonlinear operation, or all [Default: ZERO]" )
  .def_readwrite( "STGBCHATOL",   &MINLGO::Options::STGBCHATOL,   "Absolute tolerance on the scores of strong branching, see STGBCHRTOL [Default: 1e-9]" )
  .def_readwrite( "BCHRELIAB",    &MINLGO::Options::BCHRELIAB,    "Reliability branching: the branching variable is selected at every node from the pseudocosts of the candidates -- the mean bound gains of their children per unit of relative width removed --, the candidates with fewer than this number of observations in either direction being bounded by strong branching first, at most STGBCHVMAX of them; 0 for no reliability branching, STGBCHDEPTH then applying [Default: 0]" )
  .def_readwrite( "BCHLOOKAHEAD", &MINLGO::Options::BCHLOOKAHEAD, "Number of candidates in a row bounded by strong branching in reliability branching without improving the best score, after which strong branching stops at a node; 0 for no limit [Default: 4]" )

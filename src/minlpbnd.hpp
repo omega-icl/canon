@@ -618,6 +618,22 @@ public:
   bool violation_scores
     ( std::map<unsigned,double>& scores, T const* Xroot=nullptr, bool const width=true );
 
+  //! @brief Scores of integer variables by probing, with the violation scores <a>scores</a> of the
+  //!        model variables in the subdomain <a>X</a> (see violation_scores). An integer variable is
+  //!        in no violated operation where it only switches other variables through linear
+  //!        constraints, yet splitting it may narrow the variables that are: for each variable of
+  //!        <a>cand</a> that is integer and not fixed in <a>X</a>, the two halves of its range are
+  //!        propagated through the constraints in turn (constraint propagation only, with the
+  //!        incumbent value <a>Finc</a>), and its score is the share of the violation scores that
+  //!        the propagation removes, sum_k s_k (1 - w'_k/w_k) with w_k the width of variable k in
+  //!        <a>X</a> and w'_k after propagation, averaged over the two halves; a half found
+  //!        infeasible removes all of it. A variable that is not probed keeps half its violation
+  //!        score, for the bisection of its own range. The scores are divided by the largest one.
+  //!        Returns the number of propagations; the bounds held by the bounder are left as they were
+  unsigned probing_scores
+    ( std::map<unsigned,double>& scores, std::set<unsigned> const& cand, T const* X,
+      double const* Pval=nullptr, double const* Finc=nullptr );
+
   //! @brief Setup and solve model relaxation in the variable subdomain <a>Xbnd</a>, with optional model constants <a>Pval</a>, for the incumbent value <a>Finc</a> at point <a>Xinc</a>, and applying <a>nref</a> breakpoint refinements
   int relax_model
     ( T const* Xbnd=nullptr, double const* Pval=nullptr, double const* Finc=nullptr,
@@ -2051,6 +2067,55 @@ MINLPBND<T>::violation_scores
   if( !( smax > 0. ) || !std::isfinite( smax ) ){ scores.clear(); return false; }
   for( auto& [i,si] : scores ) si /= smax;
   return true;
+}
+
+template <typename T>
+inline unsigned
+MINLPBND<T>::probing_scores
+( std::map<unsigned,double>& scores, std::set<unsigned> const& cand, T const* X,
+  double const* Pval, double const* Finc )
+{
+  if( !_issetup || !X || scores.empty() || cand.empty() ) return 0;
+
+  // A variable keeps half its violation score, for the bisection of its own range, unless probed
+  std::map<unsigned,double> const viol = scores;
+  for( auto& [k,sk] : scores ) sk *= 0.5;
+
+  // The bounds of the bounder, which the propagations overwrite, are those of the node bounded last
+  std::vector<T> const Xbnd0 = _Xbnd, Fbnd0 = this->_Fbnd;
+  std::vector<T> P( _nX0 );
+  unsigned nprobe = 0;
+  for( unsigned const i : cand ){
+    if( i >= _nX0 || !_Xtyp[i] ) continue;
+    double const l = std::ceil( Op<T>::l( X[i] ) - 1e-9 ), u = std::floor( Op<T>::u( X[i] ) + 1e-9 );
+    if( !( u - l >= 1. ) || !std::isfinite( u - l ) ) continue;
+    double const m = std::floor( 0.5 * ( l + u ) );
+    double gain = 0.;
+    for( unsigned side=0; side<2; side++ ){
+      for( unsigned k=0; k<_nX0; k++ ) P[k] = X[k];
+      P[i] = ( side? T( m + 1., u ): T( l, m ) );
+      bool feas = true;
+      try{ feas = update_bounds( P.data(), Pval, Finc, true ) && _propagate_bounds() >= 0; }
+      catch(...){ ++nprobe; continue; }
+      ++nprobe;
+      for( auto const& [k,sk] : viol ){
+        double const w0 = Op<T>::diam( X[k] );
+        if( !( w0 > 0. ) || !std::isfinite( w0 ) ) continue;
+        double const w = ( feas? std::min( w0, Op<T>::diam( _Xbnd[k] ) ): 0. );
+        gain += 0.5 * sk * ( 1. - w / w0 );
+      }
+    }
+    if( gain > 0. ) scores[i] = gain;
+  }
+  _Xbnd = Xbnd0;
+  this->_Fbnd = Fbnd0;
+
+  // Scores relative to the largest one
+  double smax = 0.;
+  for( auto const& [k,sk] : scores ) smax = std::max( smax, sk );
+  if( smax > 0. && std::isfinite( smax ) )
+    for( auto& [k,sk] : scores ) sk /= smax;
+  return nprobe;
 }
 
 template <typename T>

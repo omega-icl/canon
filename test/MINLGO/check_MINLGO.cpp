@@ -841,6 +841,43 @@ int main( int argc, char** argv )
                     << "; optimum -35.2 with b = c = 1 and bound valid in each" );
     }
 
+    // Integer variables in the selection by violation: min -x*y + 10*b s.t. x <= 10*b, x + y <= 8 on
+    // x in [0,10], y in [0,4], b binary (the first variable), without presolve nor bound tightening;
+    // optimum -6 with b = 1, x = y = 4. b is in no nonlinear operation, hence in no violated one: it
+    // is not branched on with BCHVIOLINT = ZERO (the default) while x*y is violated; without score
+    // (FIRST) it stays a candidate and is branched on at the root, as the first of the widest
+    // variables; scored by probing (PROBE, PROBEALL), it is too -- b = 0 leaves x no width, which
+    // removes as much of the violation scores as bisecting x
+    if( only < 0 || only == OPT::FSBB ){
+      std::string what; bool ok = true;
+      for( unsigned k=0; k<4; k++ ){
+        mc::FFGraph DAG; GO M; std::ostringstream os;
+        std::vector<mc::FFVar> X( 3 ); for( auto& x : X ) x.set( &DAG );
+        M.set_dag( &DAG ); M.add_var( X[0], 0., 1., 1 ); M.add_var( X[1], 0., 10. ); M.add_var( X[2], 0., 4. );
+        M.set_obj( mc::BASE_OPT::MIN, -X[1]*X[2] + 10.*X[0] );
+        M.add_ctr( mc::BASE_OPT::LE, X[1] - 10.*X[0] );
+        M.add_ctr( mc::BASE_OPT::LE, X[1] + X[2] - 8. );
+        setopt( M, OPT::FSBB ); M.options.PRESOLVE = 0; M.options.MINLPBND.OBBTMAX = 0;
+        M.options.DISPLEVEL = 1; M.options.SBBDISPFREQ = 0.;
+        M.options.BCHVAR = OPT::VIOL;
+        M.options.BCHVIOLINT = ( k == 0? OPT::ZERO: k == 1? OPT::FIRST: k == 2? OPT::PROBE: OPT::PROBEALL );
+        M.setup(); M.presolve( nullptr, nullptr, nullptr, os );
+        int const stat = M.optimize( os );
+        std::string const out = os.str();
+        bool bchb = false;
+        for( size_t pos = out.find( "BRANCH0" ); !bchb && pos != std::string::npos; pos = out.find( "BRANCH0", pos+1 ) )
+          bchb = ( pos + 7 >= out.size() || !std::isdigit( out[pos+7] ) );
+        bool const okk = stat == GO::SUCCESSFUL && std::fabs( M.get_incumbent_value() + 6. ) < 1e-4 && M.get_best_bound() <= -6. + 1e-5
+                      && M.get_incumbent().x.size() == 3 && M.get_incumbent().x[0] == 1. && ( k? bchb: !bchb );
+        ok = ok && okk;
+        what += std::string( k == 0? "ZERO": k == 1? "; FIRST": k == 2? "; PROBE": "; PROBEALL" )
+              + ( bchb? ": b branched on": ": b not branched on" ) + ", " + std::to_string( M.nodes() ) + " nodes"
+              + ( okk? "": " (FAILED: status " + std::to_string( stat ) + ", incumbent " + std::to_string( M.get_incumbent_value() )
+                           + ", bound " + std::to_string( M.get_best_bound() ) + ")" );
+      }
+      MINLGO_CHECK( ok, "-x*y + 10*b with x <= 10*b, FSBB, BCHVAR = VIOL, BCHVIOLINT = " << what << "; optimum -6 with b = 1 and bound valid in each" );
+    }
+
     // Interruption by the iteration limit: an incumbent and a valid bound
     if( only < 0 || only == OPT::FSBB ){
       mc::FFGraph DAG; GO M; std::ostringstream os;
@@ -877,7 +914,7 @@ int main( int argc, char** argv )
            "defaults: minimum relative width 1e-8 of a branching variable, no invertibility check in the elimination" );
     MINLGO_CHECK( O.STGBCHDEPTH == 0 && O.STGBCHVMAX == 0 && O.STGBCHDRMAX == 1 && O.STGBCHRTOL == 1e-6 && O.STGBCHATOL == 1e-9,
            "defaults: no strong branching; every variable, one round of bound tightening, tolerances 1e-6 and 1e-9 with it" );
-    MINLGO_CHECK( O.BCHVAR == OPT::RGREL && O.BCHVIOLRTOL == 1e-1 && O.BCHVIOLSPLIT == OPT::WIDTH && O.BCHINT == OPT::TIED,
+    MINLGO_CHECK( O.BCHVAR == OPT::RGREL && O.BCHVIOLRTOL == 1e-1 && O.BCHVIOLSPLIT == OPT::WIDTH && O.BCHINT == OPT::TIED && O.BCHVIOLINT == OPT::ZERO,
            "defaults: branching on the widest variable relative to its root range, on the integer variables in a nonlinear operation or tied to one by a constraint; with violations, tolerance 0.1, shares by width" );
     MINLGO_CHECK( O.BCHRELIAB == 0 && O.BCHLOOKAHEAD == 4 && O.BCHSCORE == OPT::WEIGHTED,
            "defaults: no reliability branching; lookahead 4 with it; weighted scores" );
@@ -986,7 +1023,7 @@ int main( int argc, char** argv )
     O.CVRTOL = 0.5; O.MINLPBND.OBBTMAX = 17;
     bool const ok = O.read( optfile( "check_MINLGO_new.opt",
       "MAXITER = 44\nSTRATEGY = fsbb\nMIPSOLVER = HIGHS\nSBBTHREADS = 3\nSBBMINDIAM = 1e-6\n"
-      "STGBCHDEPTH = 4\nSTGBCHVMAX = 3\nSTGBCHDRMAX = 0\nSTGBCHRTOL = 1e-4\nSTGBCHATOL = 1e-7\nBCHVAR = viol\nBCHVIOLRTOL = 0.2\nBCHVIOLSPLIT = uniform\nBCHINT = nlin\nBCHRELIAB = 6\nBCHLOOKAHEAD = 0\nBCHSCORE = product\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nPREMIPSAFEBND = 0\n"
+      "STGBCHDEPTH = 4\nSTGBCHVMAX = 3\nSTGBCHDRMAX = 0\nSTGBCHRTOL = 1e-4\nSTGBCHATOL = 1e-7\nBCHVAR = viol\nBCHVIOLRTOL = 0.2\nBCHVIOLSPLIT = uniform\nBCHVIOLINT = probeall\nBCHINT = nlin\nBCHRELIAB = 6\nBCHLOOKAHEAD = 0\nBCHSCORE = product\n[MINLPBND]\nPREMIPSOLVER = cplex\nMIPSAFEBND = 2\nPREMIPSAFEBND = 0\n"
       "RELAXMETH = DRL, scdrl\nPOLYDCCUTS = 1\nPOLYDCTOL = 1e-9\nPOLYDCMAXRATIO = 20\nSCPOLYBASIS = 0\nSCPOLYSCALE = 0\nSCPOLYPRODUCT = 1\n"
       "SCPOLYQUADBASIS = 0\nSCPOLYORDER = 1\nSCPOLYREDUC = 1\nSCPOLYPSDCUTS = 1\nSCPOLYDCCUTS = 2\nSCPOLYDCTOL = 1e-8\nSCPOLYDCMAXRATIO = 5\n"
       "NCOCUTS = 1\nREDELIM = 1\nREDDIVCHK = 0\nMIPFEASTOL = 1e-8\n"
@@ -995,7 +1032,7 @@ int main( int argc, char** argv )
     auto const& B = O.MINLPBND;
     MINLGO_CHECK( ok && O.STRATEGY == OPT::FSBB && O.MAXITER == 44 && O.CVRTOL == 1e-3 && B.OBBTMAX == 2 && O.SBBTHREADS == 3
         && O.SBBMINDIAM == 1e-6 && O.STGBCHDEPTH == 4 && O.STGBCHVMAX == 3 && O.STGBCHDRMAX == 0 && O.STGBCHRTOL == 1e-4
-        && O.STGBCHATOL == 1e-7 && O.BCHVAR == OPT::VIOL && O.BCHVIOLRTOL == 0.2 && O.BCHVIOLSPLIT == OPT::UNIFORM && O.BCHINT == OPT::NLIN && O.BCHRELIAB == 6 && O.BCHLOOKAHEAD == 0 && O.BCHSCORE == OPT::PRODUCT && B.ELIMGSBND && !B.ELIMLINPREF && OPT().MINLPBND.ELIMLINPREF
+        && O.STGBCHATOL == 1e-7 && O.BCHVAR == OPT::VIOL && O.BCHVIOLRTOL == 0.2 && O.BCHVIOLSPLIT == OPT::UNIFORM && O.BCHVIOLINT == OPT::PROBEALL && O.BCHINT == OPT::NLIN && O.BCHRELIAB == 6 && O.BCHLOOKAHEAD == 0 && O.BCHSCORE == OPT::PRODUCT && B.ELIMGSBND && !B.ELIMLINPREF && OPT().MINLPBND.ELIMLINPREF
         && B.ELIMMAXDIAM == 1e6 && OPT().MINLPBND.ELIMMAXDIAM == 1e10,
            "new option file: STRATEGY = fsbb resets the options (CVRTOL, OBBTMAX back to defaults), then the other keys apply (MAXITER = 44)"
            << ( ok? "": " -- " + err.str() ) );
@@ -1068,7 +1105,7 @@ int main( int argc, char** argv )
       { "[MINLPBND]\nMIPSAFEBND = 5\n", "invalid safe bounds" },
       { "[MINLPBND]\nRELAXMETH = DRL,XYZ\n", "unknown relaxation method" }, { "MAXITER = abc\n", "invalid value" },
       { "[MINLPBND]\nBKPTVARS = 3\n", "invalid breakpoint variables" },
-      { "BCHVAR = XYZ\n", "unknown branching variable selection" }, { "BCHINT = XYZ\n", "unknown integer variable selection" }, { "BCHVIOLSPLIT = XYZ\n", "unknown split of the violation" }, { "BCHSCORE = XYZ\n", "unknown score" },
+      { "BCHVAR = XYZ\n", "unknown branching variable selection" }, { "BCHINT = XYZ\n", "unknown integer variable selection" }, { "BCHVIOLSPLIT = XYZ\n", "unknown split of the violation" }, { "BCHVIOLINT = XYZ\n", "unknown integer rule of the violation" }, { "BCHSCORE = XYZ\n", "unknown score" },
       { "[MINLPBND]\nMONORDER = 1\n", "former key MONORDER" }, { "[MINLPBND]\nDCQUADCUTS = 1\n", "former key DCQUADCUTS" } };
     bool allbad = true; std::string which;
     for( auto const& [text,what] : bad ){
@@ -1077,7 +1114,7 @@ int main( int argc, char** argv )
     }
     OPT E; std::ostringstream e;
     MINLGO_CHECK( allbad && !E.read( "/nonexistent/check_MINLGO.opt", e ) && e.str().find( "cannot open" ) != std::string::npos,
-           "option file errors reported: missing file, unknown key, strategy, solvers, safe bounds, relaxation method, value, breakpoint variables, branching variable selection, integer variable selection, split of the violation, former keys of the polynomial relaxations" << which );
+           "option file errors reported: missing file, unknown key, strategy, solvers, safe bounds, relaxation method, value, breakpoint variables, branching variable selection, integer variable selection, split of the violation, integer rule of the violation, former keys of the polynomial relaxations" << which );
 
     // Display
     std::ostringstream disp; O.display( disp );

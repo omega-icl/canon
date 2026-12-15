@@ -187,6 +187,37 @@ baseline = "FSBB-reform1"
 "BCHVAR" = "VIOL"
 "REFORM" = 1
 
+# Integer variables in the selection by violation: those in no nonlinear operation left without score, so that
+# they stay candidates (first); scored by propagating both halves of their range (probe); every integer variable
+# scored so (probeall).  The default scores an integer variable in no violated operation 0, as any other
+# variable.  On the models with integer variables only: the others are searched as with FSBB-viol
+[config.FSBB-viol-first]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol"
+classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
+[config.FSBB-viol-first.keys]
+"BCHVAR" = "VIOL"
+"BCHVIOLINT" = "FIRST"
+
+[config.FSBB-viol-probe]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol"
+classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
+[config.FSBB-viol-probe.keys]
+"BCHVAR" = "VIOL"
+"BCHVIOLINT" = "PROBE"
+
+[config.FSBB-viol-probeall]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-viol"
+classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
+[config.FSBB-viol-probeall.keys]
+"BCHVAR" = "VIOL"
+"BCHVIOLINT" = "PROBEALL"
+
 [config.FSBB-viol-uniform]
 strategy = "FSBB"
 stage = 2

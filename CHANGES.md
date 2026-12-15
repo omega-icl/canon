@@ -313,6 +313,23 @@ gaps.
     4.09 and of `launch` 1831 -> 1942; lower on `genpooling_lee1` (-11351 -> -11516) and `st_e35` (34945 -> 29574),
     which have binary variables in no nonlinear operation; no difference in the others.  `RSBB-viol` in
     `tools/bench/configs.toml`.
+  - **Integer variables in the selection by violation** (`MINLGO::Options::BCHVIOLINT`, key `BCHVIOLINT`, new;
+    `MINLPBND::probing_scores`, new).  A binary that only switches other variables through linear constraints
+    (`x <= 1620 b`) is in no violated operation: it scores 0 and is not branched on while an operation is violated,
+    although fixing it narrows the variables that are -- `st_e35` took 6719 nodes with `VIOL` for 63 with `RGREL`.
+    `BCHVIOLINT` selects what is done with the integer variables that can be branched on (`BCHINT`): `ZERO`, as
+    before (the default); `FIRST`, those in no nonlinear operation have no score and stay candidates, so that the
+    widest variable relative to its root range is branched on among them and the variables of best score; `PROBE`,
+    they are scored by probing: both halves of the range are propagated through the constraints (no relaxation is
+    solved), and the score is the share of the violation scores that the narrowing of the other variables removes,
+    averaged over the two halves, against half its own score for a variable that is not probed; `PROBEALL`, every
+    integer variable is scored so.  FSBB with `VIOL`, HiGHS, 60 s, on 11 models of MINLPLib with integer variables
+    (nodes): `st_e35` not solved -> 41 (`FIRST`), 73 (`PROBE`); `nous1` 221 -> 121, 85; `genpooling_lee1` not solved
+    -> 187, 301; `wastepaper3` solved with `PROBEALL` only; `st_e32` 45 with all but `PROBEALL` (77); bound of
+    `multiplants_mtg1a` at 60 s 498 -> 899 with `FIRST`, 516 with `PROBE` (a maximisation: 93 binaries, which `FIRST`
+    branches on first); `nvs19`, `eniplac`, `tln7`, `nous2`, `st_e40` the same.  With RSBB too: bound of `st_e35`
+    29574 -> 43426 and of `genpooling_lee1` -11516 -> -10550 with `PROBE` (40 s).  `FSBB-viol-first`,
+    `FSBB-viol-probe` and `FSBB-viol-probeall` in `tools/bench/configs.toml`, on the models with integer variables.
 * **Strong branching in `SBBSLV` and `SBPSLV`, and in `MINLGO`** (`MINLGO::Options::STGBCHDEPTH`, `STGBCHVMAX`,
   `STGBCHDRMAX`, `STGBCHRTOL`, `STGBCHATOL`, new; `MINLGO::probes`; `SBBSLV::Options::STRONG_BRANCHING_MAXSIZE`,
   `STRONG_BRANCHING_RELTOL`, `STRONG_BRANCHING_ABSTOL`, `SBBSLV::Stats::node_probe`, new).  Strong branching was in

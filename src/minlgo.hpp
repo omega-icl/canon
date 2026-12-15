@@ -158,7 +158,7 @@ Both run a spatial branch-and-bound with mc::SBBSLV after presolve, RSBB after t
 -# the local search runs from that point in the node box, with the integer variables fixed at their rounded values;
 -# a node whose bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL of the incumbent value is fathomed, also among the open nodes when the incumbent improves; otherwise it is split on its widest variable relative to the root range. A continuous variable narrower than mc::MINLGO::Options::SBBMINDIAM times its root range, or an integer variable with a single value left, is not split; a node with no variable left to split is left unresolved. The relaxation of a node is a MIP, which enforces the integrality of the integer variables: those in no nonlinear operation of the model -- on which every function depends at most linearly, after the reformulations and eliminations -- need not be split for the search to converge. Splitting them may still tighten the relaxation, through the constraints that tie them to variables in nonlinear operations -- e.g. a binary that switches a continuous variable on or off in a big-M constraint: fixing it propagates to the bounds of that variable, over which the nonlinear operations are relaxed --, and ease the MIP relaxations of the children. mc::MINLGO::Options::BCHINT selects the integer variables split: all of them (<tt>ALL</tt>); all but those in no nonlinear operation that no constraint ties to a variable in a nonlinear operation (<tt>TIED</tt>, the default); or only those in a nonlinear operation (<tt>NLIN</tt>). All are split all the same where the relaxations relax the integer variables (<tt>MINLPBND.MIPSLV.CONTRELAX</tt>, or the safe bounds <tt>MINLPBND.MIPSLV.SAFEBND = SAFEALL</tt>). The integer variables in a nonlinear operation are split as the continuous ones.
 
-With mc::MINLGO::Options::BCHVAR = VIOL, the variable a node is split on is selected from the violation of the nonlinear operations at the point of its relaxation (mc::MINLPBND::violation_scores): the violation |w - f(y)| of an operation w = f(y), at the values of w and of its operands in the relaxation, is shared among the model variables that the operands depend on, in proportion to their widths relative to the root range (mc::MINLGO::Options::BCHVIOLSPLIT = WIDTH) or in equal parts (UNIFORM); the variables whose score is within mc::MINLGO::Options::BCHVIOLRTOL of the best one, relative to it, are kept, and the widest of them relative to the root range is branched on. A node whose relaxation shows no violation, or that has no relaxation point, is split on its widest variable. The operations relaxed through the DAG are scored -- those of the relaxation method DRL (the default), and of DRLQ for the functions without quadratic form --, not the monomials of DRLQ, SCDRL and SCQ. An external operation is scored result by result, at the values of its operands -- the operation that holds the reduced model with RSBB, so that VIOL selects among the remaining variables there too --, the violation of a result being shared among the variables behind the operands it depends on nonlinearly; what the operation holds inside is not scored.
+With mc::MINLGO::Options::BCHVAR = VIOL, the variable a node is split on is selected from the violation of the nonlinear operations at the point of its relaxation (mc::MINLPBND::violation_scores): the violation |w - f(y)| of an operation w = f(y), at the values of w and of its operands in the relaxation, is shared among the model variables that the operands depend on, in proportion to their widths relative to the root range (mc::MINLGO::Options::BCHVIOLSPLIT = WIDTH) or in equal parts (UNIFORM); the variables whose score is within mc::MINLGO::Options::BCHVIOLRTOL of the best one, relative to it, are kept, and the widest of them relative to the root range is branched on. A node whose relaxation shows no violation, or that has no relaxation point, is split on its widest variable. An integer variable that only enters linear constraints -- a binary that switches a flow -- is in no violated operation, and is not branched on while an operation is violated, although splitting it may narrow the variables that are: mc::MINLGO::Options::BCHVIOLINT leaves such variables without score, so that they stay candidates (FIRST), or scores them by propagating both halves of their range through the constraints and measuring the share of the violation scores that the narrowing of the other variables removes (PROBE, and PROBEALL for every integer variable; see mc::MINLPBND::probing_scores). The operations relaxed through the DAG are scored -- those of the relaxation method DRL (the default), and of DRLQ for the functions without quadratic form --, not the monomials of DRLQ, SCDRL and SCQ. An external operation is scored result by result, at the values of its operands -- the operation that holds the reduced model with RSBB, so that VIOL selects among the remaining variables there too --, the violation of a result being shared among the variables behind the operands it depends on nonlinearly; what the operation holds inside is not scored.
 
 With mc::MINLGO::Options::STGBCHDEPTH > 0, the variable a node is split on is selected by strong branching at the depths below that value: the two children of each candidate variable are bounded, with mc::MINLGO::Options::STGBCHDRMAX rounds of bound tightening at most, and the variable with the best score is selected, where the score of a variable is the weighted sum of the bounds of its children (5/6 for the weaker bound, 1/6 for the stronger one). The variables whose scores are within mc::MINLGO::Options::STGBCHRTOL and mc::MINLGO::Options::STGBCHATOL of the best one are left to the range criterion. The candidates are the variables that can be split, or the mc::MINLGO::Options::STGBCHVMAX widest ones relative to the root range. The children of the variable selected inherit their bounds from strong branching, and are not created when found infeasible or dominated by the incumbent; a point of a child that improves the incumbent is kept. The children bounded are not counted as nodes (mc::MINLGO::probes). Strong branching costs two relaxations per candidate variable: it pays off where the choice of the variable matters more than that, typically in the first levels of the tree and on few candidates.
 
@@ -296,6 +296,14 @@ public:
       WIDTH	//!< In proportion to the widths relative to the root ranges
     };
 
+    //! @brief Integer variables in the selection by violation (BCHVAR = VIOL), among those branched on (BCHINT)
+    enum BCHVIOLINT_TYPE{
+      ZERO=0,	//!< As the other variables: an integer variable in no violated operation scores 0, and is not branched on while an operation is violated
+      FIRST,	//!< The integer variables in no nonlinear operation have no score: they stay candidates beside the variables of best score, and the widest of all relative to its root range is branched on -- an integer variable that is not fixed, as a rule
+      PROBE,	//!< The integer variables in no nonlinear operation are scored by probing: both halves of the range are propagated through the constraints, and the score is the share of the violation scores that the narrowing of the other variables removes
+      PROBEALL	//!< Every integer variable is scored by probing
+    };
+
     //! @brief Score of a branching variable in strong and reliability branching, from the bound gains of its two children
     enum BCHSCORE_TYPE{
       WEIGHTED=0,	//!< Weighted sum of the gains, 5/6 for the smaller and 1/6 for the larger
@@ -384,6 +392,8 @@ public:
     double      BCHVIOLRTOL;
     //! @brief Split of the violation of an operation among its variables (BCHSPLIT_TYPE)
     int         BCHVIOLSPLIT;
+    //! @brief Integer variables in the selection by violation (BCHVIOLINT_TYPE): scored as the others, left without score, or scored by probing (mc::MINLPBND::probing_scores) -- two constraint propagations per integer variable probed at every node. Default: ZERO
+    int         BCHVIOLINT;
 
     //! @brief MINLP local solver options, incl. the NLP solver in MINLPSLV.NLPSLV.SOLVER and the MIP solver of its master problems in MINLPSLV.MIPSLV.SOLVER
     typename MINLPSLV<T>::Options  MINLPSLV;
@@ -469,6 +479,7 @@ public:
     std::string _BCHINT;
     std::string _BCHVAR;
     std::string _BCHVIOLSPLIT;
+    std::string _BCHVIOLINT;
     std::string _BCHSCORE;
     unsigned    _MINLPBND_ALLOW_NLIN = 0;
     bool        _MINLPBND_ALLOW_DISJ = false;
@@ -1635,11 +1646,29 @@ MINLGO<T>::subproblems
           for( unsigned i=0; i<_var.size(); i++ )
             p[i] = minlpbnd.relax_solver()->get_variable( _var[i] );
           // Violation scores of the variables, for their selection by SBBSLV -- not for a child
-          // bounded for strong branching -- the variables in no violated operation scoring 0
+          // bounded for strong branching -- the variables in no violated operation scoring 0. An
+          // integer variable that only switches others through linear constraints is in none: with
+          // BCHVIOLINT, those that can be branched on are scored by probing (PROBE: those in no
+          // nonlinear operation; PROBEALL: all), or left without score (FIRST), in which case SBBSLV
+          // keeps them beside the variables of best score
           node->scores().clear();
           if( options.BCHVAR == Options::VIOL && !node->strongbranch()
-           && minlpbnd.violation_scores( node->scores(), SBBSLV<T>::_P_root.data(), options.BCHVIOLSPLIT == Options::WIDTH ) )
-            for( unsigned i=0; i<_var.size(); i++ ) node->scores().emplace( i, 0. );
+           && minlpbnd.violation_scores( node->scores(), SBBSLV<T>::_P_root.data(), options.BCHVIOLSPLIT == Options::WIDTH ) ){
+            std::set<unsigned> intsel;
+            if( options.BCHVIOLINT != Options::ZERO ){
+              std::set<unsigned> const& Xlin = minlpbnd.linear_variables();
+              for( unsigned i=0; i<_var.size(); i++ )
+                if( _vartyp[i] && !_varsel.count( i ) && ( options.BCHVIOLINT == Options::PROBEALL || Xlin.count( i ) ) )
+                  intsel.insert( i );
+            }
+            if( options.BCHVIOLINT == Options::PROBE || options.BCHVIOLINT == Options::PROBEALL ){
+              auto tCP = stats.start();
+              minlpbnd.probing_scores( node->scores(), intsel, node->P().data(), _Pval.data(), &INC );
+              _add_walltime_slvrel( stats.walltime( tCP ) );
+            }
+            for( unsigned i=0; i<_var.size(); i++ )
+              if( options.BCHVIOLINT != Options::FIRST || !intsel.count( i ) ) node->scores().emplace( i, 0. );
+          }
 #ifdef CANON__MINLGO_DEBUG_SBB
           std::cout << "Relaxed bound: " << f << std::endl;
 #endif
@@ -2338,6 +2367,7 @@ MINLGO<T>::Options::reset
   BCHVAR         = RGREL;
   BCHVIOLRTOL    = 1e-1;
   BCHVIOLSPLIT   = WIDTH;
+  BCHVIOLINT     = ZERO;
 
   switch( STRATEGY ){
     default:
@@ -2501,6 +2531,7 @@ MINLGO<T>::Options::_add_keys
     ( "BCHVAR",           opt::value<std::string>(&_BCHVAR),      "selection of the branching variable in SBBSLV (RGREL, RGABS, VIOL)" )
     ( "BCHVIOLRTOL",      opt::value<double>(&BCHVIOLRTOL),       "relative tolerance of the selection of the branching variable by violation" )
     ( "BCHVIOLSPLIT",     opt::value<std::string>(&_BCHVIOLSPLIT), "split of the violation of an operation among its variables (UNIFORM, WIDTH)" )
+    ( "BCHVIOLINT",       opt::value<std::string>(&_BCHVIOLINT),  "integer variables in the selection by violation (ZERO, FIRST, PROBE, PROBEALL)" )
     ( "LOGFILE",          opt::value<std::string>(&_LOGFILENAME), "log file" )
 //
     ( "MINLPBND.PREOBBTLIN",       opt::value<unsigned>(&MINLPPRE.OBBTLIN),              "optimization-based bounds tighteneting approach during presolve" )
@@ -2612,6 +2643,7 @@ MINLGO<T>::Options::operator=
   BCHVAR           = other.BCHVAR;
   BCHVIOLRTOL      = other.BCHVIOLRTOL;
   BCHVIOLSPLIT     = other.BCHVIOLSPLIT;
+  BCHVIOLINT       = other.BCHVIOLINT;
   MINLPSLV         = other.MINLPSLV;
   MINLPBND         = other.MINLPBND;
   MINLPPRE         = other.MINLPPRE;
@@ -2858,6 +2890,18 @@ MINLGO<T>::Options::_set_keys
     }
   }
 
+  if( map.count( "BCHVIOLINT" ) ){
+    std::string const val = _upper( _BCHVIOLINT );
+    if(      val == "ZERO"     ) BCHVIOLINT = ZERO;
+    else if( val == "FIRST"    ) BCHVIOLINT = FIRST;
+    else if( val == "PROBE"    ) BCHVIOLINT = PROBE;
+    else if( val == "PROBEALL" ) BCHVIOLINT = PROBEALL;
+    else{
+      os << "# Error: unknown rule " << _BCHVIOLINT << " for key BCHVIOLINT" << std::endl;
+      return false;
+    }
+  }
+
   if( map.count( "BCHSCORE" ) ){
     std::string const val = _upper( _BCHSCORE );
     if(      val == "WEIGHTED" ) BCHSCORE = WEIGHTED;
@@ -2998,7 +3042,10 @@ MINLGO<T>::Options::display
                 os << std::setw(60) << "  SBBSLV RELATIVE TOLERANCE OF THE SELECTION BY VIOLATION"
                    << std::scientific << std::setprecision(1) << BCHVIOLRTOL << std::endl;
                 os << std::setw(60) << "  SBBSLV SPLIT OF THE VIOLATION OF AN OPERATION"
-                   << ( BCHVIOLSPLIT == UNIFORM? "UNIFORM": "WIDTH" ) << std::endl; break;
+                   << ( BCHVIOLSPLIT == UNIFORM? "UNIFORM": "WIDTH" ) << std::endl;
+                os << std::setw(60) << "  SBBSLV INTEGER VARIABLES IN THE SELECTION BY VIOLATION"
+                   << ( BCHVIOLINT == FIRST? "FIRST": BCHVIOLINT == PROBE? "PROBE": BCHVIOLINT == PROBEALL? "PROBEALL": "ZERO" )
+                   << std::endl; break;
     case RGREL: default: os << "RGREL" << std::endl; break;
   }
   os << std::setw(60) << "  SBBSLV RELIABILITY OF THE PSEUDOCOSTS";
