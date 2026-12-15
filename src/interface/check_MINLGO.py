@@ -297,10 +297,12 @@ def main():
            "and its counters: relaxations solved %s, nodes %s" % ( ( M.iterations, M.nodes ) if M is not None else ( "-", "-" ) ) )
   if only in ( None, "FSBB" ):
     # Strong branching in the first levels of the tree: on every variable; at every depth on two variables at most,
-    # with no bound tightening in the children bounded; on 2 threads. The children bounded are counted apart
-    def strong( M ): M.options.STGBCHDEPTH = 3
-    def strong2( M ): M.options.STGBCHDEPTH = 100; M.options.STGBCHVMAX = 2; M.options.STGBCHDRMAX = 0
-    def strongthr( M ): M.options.STGBCHDEPTH = 3; M.options.SBBTHREADS = 2
+    # with no bound tightening in the children bounded; on 2 threads. The children bounded are counted apart. Among
+    # all the variables (BCHVAR = RGREL): with the violation scores, a node may keep a single candidate, which strong
+    # branching does not bound -- with GUROBI, HS071 then has no child bounded
+    def strong( M ): M.options.STGBCHDEPTH = 3; M.options.BCHVAR = OPT.RGREL
+    def strong2( M ): M.options.STGBCHDEPTH = 100; M.options.STGBCHVMAX = 2; M.options.STGBCHDRMAX = 0; M.options.BCHVAR = OPT.RGREL
+    def strongthr( M ): M.options.STGBCHDEPTH = 3; M.options.SBBTHREADS = 2; M.options.BCHVAR = OPT.RGREL
     M0 = solve( "HS071", "FSBB" )
     M = solve( "HS071", "FSBB", strong, " with strong branching" )
     check( M is not None and M0 is not None and M0.probes == 0 and M.probes > 0 and M.probes % 2 == 0 and M.nodes > 1,
