@@ -493,6 +493,8 @@ def main():
   check( N.STRATEGY == OPT.NCVX and N.MAXITER == 1 and N.REFORM == 2 and N.MINLPBND.POLIMG.ALLOW_QUAD and not N.MINLPPRE.POLIMG.ALLOW_QUAD
          and N.MINLPBND.MIPSLV.SAFEBND == MIPSLV.SAFELP,
          "NCVX: one iteration, quadratization, quadratic terms retained in the relaxations but not in presolve, safe bounds" )
+  check( O.REDCUTS == 1 and OPT( OPT.PWREF ).REDCUTS == 1 and OPT( OPT.RSBB ).REDCUTS == 0 and N.REDCUTS == 0,
+         "defaults: reduction constraints of order 1 with FSBB and PWREF, none with NCVX and RSBB" )
   check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
          "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
   check( O.BCHVAR == OPT.RGREL and O.BCHVIOLRTOL == 0.1 and O.BCHVIOLSPLIT == OPT.WIDTH and O.BCHINT == OPT.TIED,

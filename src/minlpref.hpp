@@ -2611,9 +2611,12 @@ MINLPREF<T>::append_reduction_constraints
   Fall.insert( _Flin.cbegin(), _Flin.cend() );
   if( !_flatten_functions( Fall, false, &Ftpol ) ) return false;
 
+  // no search without equality constraints: the reduction environment then holds an earlier search, if any
+  bool const searched = !_Fctreq.empty();
   unsigned nred = _search_reduction_constraints( Ftpol, os );
   if( options.DISPLEVEL ){
-    if( _SRenv.interrupted() ){
+    if( !searched ){}
+    else if( _SRenv.interrupted() ){
       os << "# SEARCH STOPPED AT THE TIME LIMIT";
       if( _SRenv.order() ) os << ": ORDER " << _SRenv.order() << " COMPLETED";
       os << std::endl;

@@ -114,6 +114,8 @@ The strategy is selected with mc::MINLGO::Options::STRATEGY. The default values 
 <TR><TD><tt>RSBB</tt> <TD>Spatial branch-and-bound after elimination of variables through invertible equality constraints, branching on the remaining variables only
 </TABLE>
 
+With PWREF and FSBB, the presolve also searches for the reduction constraints of order 1 -- the linear combinations of the products of the polynomial equality constraints by the variables that add no new monomial to the model, see mc::SRed -- and appends them to the model (mc::MINLGO::Options::REDCUTS, 1 by default with these two strategies and 0 with NCVX and RSBB). The search follows the reformulation (mc::MINLGO::Options::REFORM).
+
 \section sec_MINLGO_solver Which solvers are used?
 
 The local NLP solver and the MIP solvers are selected at run time, among those compiled in (see mc::NLPSLV and mc::MIPSLV), by default the first ones compiled in:
@@ -326,7 +328,7 @@ public:
     int         REFORM;
     //! @brief Level of search-space reduction. 0: none; 1 or 2: bound propagation followed by the elimination of variables through invertible equality constraints. The reduced model is held in an mc::FFDAGEXT operation, whose relaxation branching narrows (FSBB, RSBB) but NCVX and PWREF do not refine: with these, the bound may stall and the gap not close (see \ref sec_MINLGO_extern)
     int         REDUCE;
-    //! @brief Reduction constraints. 0: none; k > 0: search and append the reduction constraints of order k (products of the polynomial equality constraints by monomials of degree up to k, see mc::SRed); k < 0: of order |k|, with divisions by monomials too. Sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search, also when set in the code
+    //! @brief Reduction constraints. 0: none; k > 0: search and append the reduction constraints of order k (products of the polynomial equality constraints by monomials of degree up to k, see mc::SRed); k < 0: of order |k|, with divisions by monomials too. The search follows the reformulation of level REFORM: it is on the lifted model where REFORM > 0, and on the polynomial functions of the model as it is written where REFORM = 0. It is limited in size and time by mc::SRed::Options::PRODMAX and mc::SRed::Options::TIMELIMIT in MINLPBND.SRED. Sets MINLPBND.SRED.ORDER and MINLPBND.SRED.NODIV for the search, also when set in the code. Default: 1 for PWREF and FSBB; 0 for NCVX and for RSBB, where the search follows the elimination of variables and finds none in the reduced model as a rule
     int         REDCUTS;
     //! @brief Correct the incumbent for feasibility using multipliers
     bool        CORRINC;
@@ -2310,7 +2312,6 @@ MINLGO<T>::Options::reset
   STRATEGY       = STRATEGY_;
   GAMSEXPORT     = "";
   PRESOLVE       = 1;
-  REDCUTS        = 0;
   CORRINC        = 1;
   INIINC         = 1;
   CUTINC         = 0;
@@ -2343,22 +2344,26 @@ MINLGO<T>::Options::reset
     case NCVX:
       REDUCE         = 0;
       REFORM         = 2;
+      REDCUTS        = 0;
       MAXITER        = 1;
       break;
     case PWREF:
       REDUCE         = 0;
       REFORM         = 2;
+      REDCUTS        = 1;
       MAXITER        = 10;
       BKPTINC        = 1;
       break;
     case FSBB:
       REDUCE         = 0;
       REFORM         = 0;
+      REDCUTS        = 1;
       MAXITER        = 0;
       break;
     case RSBB:
       REDUCE         = 2;
       REFORM         = 0;
+      REDCUTS        = 0;
       MAXITER        = 0;
       break;
   }

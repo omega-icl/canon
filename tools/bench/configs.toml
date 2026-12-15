@@ -75,65 +75,63 @@ baseline = "FSBB"
 [config.FSBB-reform3.keys]
 "REFORM" = 3
 
-# Reduction constraints of order 1, appended to the model.  On the flattened model, their monomials are those of the
-# model; on the model as it is written (reform0), a monomial that the model holds in another form -- 0.5*x*y, or x*y
-# within x*y*z -- is another node of the DAG, with its own auxiliary variable in the relaxation
-[config.FSBB-redcuts]
-strategy = "FSBB"
-stage = 2
-baseline = "FSBB-reform1"
-[config.FSBB-redcuts.keys]
-"REFORM" = 1
-"REDCUTS" = 1
-
-[config.FSBB-redcuts-reform0]
+# Reduction constraints of order 1, appended to the model by default with FSBB and PWREF (REDCUTS = 1): the search
+# without them.  On the flattened model, their monomials are those of the model; on the model as it is written, a
+# monomial that the model holds in another form -- 0.5*x*y, or x*y within x*y*z -- is another node of the DAG, with
+# its own auxiliary variable in the relaxation
+[config.FSBB-redcuts0]
 strategy = "FSBB"
 stage = 2
 baseline = "FSBB"
-[config.FSBB-redcuts-reform0.keys]
-"REDCUTS" = 1
+[config.FSBB-redcuts0.keys]
+"REDCUTS" = 0
 
-[config.FSBB-redcuts-reform3]
+[config.FSBB-reform1-redcuts0]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reform1"
+[config.FSBB-reform1-redcuts0.keys]
+"REFORM" = 1
+"REDCUTS" = 0
+
+[config.FSBB-reform3-redcuts0]
 strategy = "FSBB"
 stage = 2
 baseline = "FSBB-reform3"
-[config.FSBB-redcuts-reform3.keys]
+[config.FSBB-reform3-redcuts0.keys]
 "REFORM" = 3
-"REDCUTS" = 1
+"REDCUTS" = 0
 
 # With the monomials that the reduction constraints imply replaced by variables: the functions of the model are then
 # written again from their monomials, also on the model as it is written (reform0)
 [config.FSBB-redcuts-elim]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-redcuts"
+baseline = "FSBB-reform1"
 [config.FSBB-redcuts-elim.keys]
 "REFORM" = 1
-"REDCUTS" = 1
 "MINLPBND.REDELIM" = 1
 
 [config.FSBB-redcuts-elim-reform0]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-redcuts-reform0"
+baseline = "FSBB"
 [config.FSBB-redcuts-elim-reform0.keys]
-"REDCUTS" = 1
 "MINLPBND.REDELIM" = 1
 
 [config.FSBB-redcuts-elim-reform3]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-redcuts-reform3"
+baseline = "FSBB-reform3"
 [config.FSBB-redcuts-elim-reform3.keys]
 "REFORM" = 3
-"REDCUTS" = 1
 "MINLPBND.REDELIM" = 1
 
 # Order 2; order 1 with divisions by the variables whose range excludes zero
 [config.FSBB-redcuts2]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-redcuts"
+baseline = "FSBB-reform1"
 [config.FSBB-redcuts2.keys]
 "REFORM" = 1
 "REDCUTS" = 2
@@ -141,7 +139,7 @@ baseline = "FSBB-redcuts"
 [config.FSBB-redcuts-div]
 strategy = "FSBB"
 stage = 2
-baseline = "FSBB-redcuts"
+baseline = "FSBB-reform1"
 [config.FSBB-redcuts-div.keys]
 "REFORM" = 1
 "REDCUTS" = -1
@@ -180,8 +178,7 @@ baseline = "FSBB"
 [config.FSBB-viol.keys]
 "BCHVAR" = "VIOL"
 
-# The same on the flattened model, and with the reduction constraints of order 1 appended to it (as FSBB-reform1 and
-# FSBB-redcuts with the widest relative range)
+# The same on the flattened model (as FSBB-reform1 with the widest relative range)
 [config.FSBB-viol-reform1]
 strategy = "FSBB"
 stage = 2
@@ -189,15 +186,6 @@ baseline = "FSBB-reform1"
 [config.FSBB-viol-reform1.keys]
 "BCHVAR" = "VIOL"
 "REFORM" = 1
-
-[config.FSBB-viol-redcuts]
-strategy = "FSBB"
-stage = 2
-baseline = "FSBB-redcuts"
-[config.FSBB-viol-redcuts.keys]
-"BCHVAR" = "VIOL"
-"REFORM" = 1
-"REDCUTS" = 1
 
 [config.FSBB-viol-uniform]
 strategy = "FSBB"
@@ -569,7 +557,7 @@ baseline = "PWREF"
 "MAXITER" = 1000
 "BKPTINC" = 0
 
-# Lifting without quadratisation; reduction constraints
+# Lifting without quadratisation; no reduction constraints; the monomials they imply replaced by variables
 [config.PWREF-reform1]
 strategy = "PWREF"
 stage = 2
@@ -578,21 +566,20 @@ baseline = "PWREF"
 "MAXITER" = 1000
 "REFORM" = 1
 
-[config.PWREF-redcuts]
+[config.PWREF-redcuts0]
 strategy = "PWREF"
 stage = 2
 baseline = "PWREF"
-[config.PWREF-redcuts.keys]
+[config.PWREF-redcuts0.keys]
 "MAXITER" = 1000
-"REDCUTS" = 1
+"REDCUTS" = 0
 
 [config.PWREF-redcuts-elim]
 strategy = "PWREF"
 stage = 2
-baseline = "PWREF-redcuts"
+baseline = "PWREF"
 [config.PWREF-redcuts-elim.keys]
 "MAXITER" = 1000
-"REDCUTS" = 1
 "MINLPBND.REDELIM" = 1
 
 # Chebyshev-derived cuts on the model without reformulation, refined with breakpoints: chains and multilinear terms
@@ -632,6 +619,7 @@ baseline = "PWREF"
 # Stage 2: nonconvex relaxation solved by the MIP solver
 # --------------------------------------------------------------------------------------------------------------
 
+# Reduction constraints of order 1, which are not appended by default with NCVX (nor with RSBB)
 [config.NCVX-redcuts]
 strategy = "NCVX"
 stage = 2

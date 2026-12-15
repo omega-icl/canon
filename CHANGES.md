@@ -235,9 +235,22 @@ gaps.
   `REDCUTS = k` searches and appends the reduction constraints of order `|k|`, with divisions if `k < 0`, and sets
   `MINLPBND.SRED.ORDER` and `MINLPBND.SRED.NODIV` for it.  The order was only set when the key was read from an option
   file -- `REDCUTS = 2` set in the code ran order 1 --, and a negative value searched nothing.  The display says what
-  the search found (`# 3 REDUCTION CONSTRAINTS, 2 MONOMIALS LINEARIZED`, or `# NONE DETECTED`).  In
-  `tools/bench/configs.toml`: the reduction constraints on the model as it is written and on the flattened one, with
-  the monomials they imply replaced by variables (`MINLPBND.REDELIM`), at order 2 and with divisions.
+  the search found (`# 3 REDUCTION CONSTRAINTS, 2 MONOMIALS LINEARIZED`, or `# NONE DETECTED`).
+  - **Order 1 by default with `FSBB` and `PWREF`** (`REDCUTS = 1`).  On 52 models of MINLPLib (300 s, GUROBI), `FSBB`
+    solves 44 instead of 42 -- `nous1` and `wastepaper3`, and `nous2` at the root --, with the same node counts on
+    every other model solved and 1.5 s more presolve in total; `PWREF` (HiGHS, 60 s, 8 models) solves `nous2` in 3 s
+    instead of 8 s and raises the bound of `nous1` from 0.74 to 1.34 and that of `wastepaper3` from 0.003 to 0.017,
+    the others being the same.  The default stays 0 with `NCVX`, where they were not measured, with `RSBB`, where
+    the search follows the elimination of variables and finds none in the reduced model, and in `MINLCP`.
+  - The search follows the reformulation: on the lifted model where `REFORM > 0`, and on the polynomial functions of
+    the model as it is written where `REFORM = 0`, without lifting anything.
+  - A model without equality constraints displays `# NONE DETECTED` alone: it also displayed
+    `# NO SEARCH: MORE PRODUCTS AT ORDER 1 THAN SRED.PRODMAX`, for a search that had nothing to multiply.
+  - In `tools/bench/configs.toml`: the search without them (`FSBB-redcuts0`, `FSBB-reform1-redcuts0`,
+    `FSBB-reform3-redcuts0`, `PWREF-redcuts0`) and with them for `NCVX` (`NCVX-redcuts`); the monomials they imply
+    replaced by variables (`MINLPBND.REDELIM`), order 2 and divisions, against the default.  `FSBB-redcuts`,
+    `FSBB-redcuts-reform0`, `FSBB-redcuts-reform3`, `FSBB-viol-redcuts` and `PWREF-redcuts` are gone: they are now
+    `FSBB-reform1`, `FSBB`, `FSBB-reform3`, `FSBB-viol-reform1` and `PWREF`.
 * **Limit on the relaxations of `NCVX` and `PWREF`** (`MINLGO::Options::MAXITER`): 0 is no limit with `PWREF`, as it
   is for the nodes of `FSBB` and `RSBB`, and is taken as 1 with `NCVX`, whose search is its single relaxation.  With
   either, 0 ended the search before any relaxation was solved: no bound, and with `NCVX` the MIP solver was never
@@ -494,6 +507,11 @@ gaps.
 
 ### Results that change
 
+* **Reduction constraints of order 1 are appended by default** by the presolve of `MINLGO` with `FSBB` and `PWREF`
+  (`REDCUTS = 1`): on a model with polynomial equality constraints whose products by the variables combine without a
+  new monomial, the relaxations hold these constraints too -- tighter bounds, other node counts, and the lines
+  `# SEARCHING REDUCTION CONSTRAINTS` and `# k REDUCTION CONSTRAINTS` in the display.  `REDCUTS = 0` restores the
+  previous model.
 * **Bounds of `MINLPBND`** are safe by default (`SAFELP`): an LP bound may come out slightly lower than the LP
   optimum, and an LP not proven infeasible is undecided (`INFORUNBND`) instead of infeasible; `MINLGO` and `MINLCP`
   inherit this.  `MIPSLV.SAFEBND = NOSAFE` restores the previous behaviour.

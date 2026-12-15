@@ -863,6 +863,8 @@ int main( int argc, char** argv )
     MINLGO_CHECK( N.STRATEGY == OPT::NCVX && N.MAXITER == 1 && N.REFORM == 2 && N.MINLPBND.POLIMG.ALLOW_QUAD
         && !N.MINLPBND.POLIMG.ALLOW_NLIN.empty() && !N.MINLPPRE.POLIMG.ALLOW_QUAD,
            "NCVX: one iteration, quadratization, quadratic and nonlinear terms retained in the relaxations but not in presolve" );
+    MINLGO_CHECK( O.REDCUTS == 1 && OPT( OPT::PWREF ).REDCUTS == 1 && OPT( OPT::RSBB ).REDCUTS == 0 && N.REDCUTS == 0,
+           "defaults: reduction constraints of order 1 with FSBB and PWREF, none with NCVX and RSBB" );
     MINLGO_CHECK( O.MINLPBND.MIPSLV.SAFEBND == MIP::SAFELP && O.MINLPPRE.MIPSLV.SAFEBND == MIP::SAFELP && O.MINLPSLV.MIPSLV.SAFEBND == MIP::NOSAFE,
            "defaults: safe bounds SAFELP in the bounders, none in the local solver" );
     MINLGO_CHECK( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 && O.MINLPBND.BKPTDELTA == 0. && O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS
