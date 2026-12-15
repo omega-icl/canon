@@ -671,7 +671,7 @@ public:
   bool reduce_model
     ( int const level, T* Xbnd=nullptr, double const* Pval=nullptr, std::ostream& os=std::cout );
 
-  //! @brief Reformulate the model by <a>level</a> -- 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening of the linear, quadratic and polynomial functions; 2: as 1, with quadratization of the polynomial functions; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization -- then, unless <a>redcuts</a> is 0, search and append reduction constraints of order |<a>redcuts</a>|, with divisions if <a>redcuts</a> < 0: this sets options.SRED.ORDER and options.SRED.NODIV. options.TIMELIMIT is the time allowed for the whole, and holds the time left on return
+  //! @brief Reformulate the model by <a>level</a> -- 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening of the linear, quadratic and polynomial functions; 2: as 1, with quadratization of the polynomial functions; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization. With options.SLIFT.NOAUXIL, the lifting introduces no auxiliary variable nor constraint: the polynomial subexpressions are written back in their monomials, so that a monomial written in several places is one node of the DAG, with the factors kept (levels 1, 2) or expanded (3, 4), and the quadratic and polynomial functions are not flattened after it. Then, unless <a>redcuts</a> is 0, search and append reduction constraints of order |<a>redcuts</a>|, with divisions if <a>redcuts</a> < 0: this sets options.SRED.ORDER and options.SRED.NODIV. options.TIMELIMIT is the time allowed for the whole, and holds the time left on return
   void reformulate_model
     ( int const level, int const redcuts=0, std::ostream& os=std::cout );
 
@@ -1059,7 +1059,11 @@ MINLPBND<T>::reformulate_model
     flatten_linear_functions( true );
     if( level == 2 || level == 4 )
       quadratize_polynomial_functions( true, os );
-    else{
+    // Without auxiliary variables (SLIFT.NOAUXIL), the lifting has written the polynomial
+    // subexpressions back in their monomials, with their factors kept at levels 1 and 2 and
+    // expanded at levels 3 and 4: flattening the functions would expand the factors kept, which no
+    // auxiliary variable stands for
+    else if( !options.SLIFT.NOAUXIL ){
       flatten_quadratic_functions( true );
       flatten_polynomial_functions( true );
     }

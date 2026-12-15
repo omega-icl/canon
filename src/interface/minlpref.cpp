@@ -408,7 +408,7 @@ pyMINLPREF
    "flatten_linear_functions",
    []( MINLPREF& self, bool const add2dag ){ return self.flatten_linear_functions( add2dag ); },
    py::arg("add2dag"),
-   "expand the linear functions into sums of terms, in the reformulated model if add2dag. In the flattening methods, parameters are treated like coefficients; a function that is not polynomial in the parameters is left as it is, and False is returned if no function was flattened"
+   "expand the linear functions into sums of terms, in the reformulated model if add2dag. In the flattening methods, parameters are treated like coefficients; a function that is not polynomial in the parameters is left as it is, and False is returned if no function was flattened; with add2dag, the flattened functions are those that the bound propagation and the relaxations then use"
  )
  .def(
    "flatten_quadratic_functions",

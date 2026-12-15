@@ -332,7 +332,7 @@ public:
     std::string GAMSEXPORT;
     //! @brief Level of preprocessing
     int         PRESOLVE;
-    //! @brief Level of reformulation
+    //! @brief Level of reformulation. 0: none; 1: lifting of the polynomial subexpressions into auxiliary variables, preserving the factorization, then flattening of the polynomial functions into monomials; 2: as 1, with quadratization; 3: as 1, without preserving the factorization and with lifting of the divisions; 4: as 3, with quadratization. With MINLPBND.SLIFT.NOAUXIL, the lifting adds no auxiliary variable: the subexpressions are written back in their monomials, with the factors kept (1, 2) or expanded (3, 4), and the functions are not flattened (see mc::MINLPBND::reformulate_model). Default: 2 for NCVX and PWREF, 0 for FSBB and RSBB
     int         REFORM;
     //! @brief Level of search-space reduction. 0: none; 1 or 2: bound propagation followed by the elimination of variables through invertible equality constraints. The reduced model is held in an mc::FFDAGEXT operation, whose relaxation branching narrows (FSBB, RSBB) but NCVX and PWREF do not refine: with these, the bound may stall and the gap not close (see \ref sec_MINLGO_extern)
     int         REDUCE;

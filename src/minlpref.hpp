@@ -712,7 +712,7 @@ public:
   bool lift_polynomial_subexpressions
     ( bool const add2dag, std::ostream& os=std::cout );
 
-  //! @brief Flatten linear cost and constraint functions. In this and the next two methods, parameters are treated like coefficients: a function is expanded in the variables, with coefficients that are polynomials in the parameters. A function that is not polynomial in the parameters is left as it is. Returns false if no function was flattened
+  //! @brief Flatten linear cost and constraint functions. In this and the next two methods, parameters are treated like coefficients: a function is expanded in the variables, with coefficients that are polynomials in the parameters. A function that is not polynomial in the parameters is left as it is. With <a>add2dag</a>, the flattened functions replace those of the model, in the bound propagation and the relaxations too. Returns false if no function was flattened
   bool flatten_linear_functions
     ( bool const add2dag );
 
@@ -1494,7 +1494,13 @@ MINLPREF<T>::_flatten_functions
     _dag->output( _dag->subgraph( 1, &_Fvar[i] ), ostr.str() );
 #endif
   }
-  
+
+  // The expression trees of the functions are generated anew at the next update of the bounds, and
+  // the classes of the functions are those of the flattened ones: without this, the propagation
+  // and the relaxations went on with the trees of the functions as they were before
+  _sgupdt = true;
+  _update_model();
+
   return true;
 }
 

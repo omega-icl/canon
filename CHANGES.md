@@ -338,6 +338,31 @@ restores the former behaviour is given where there is one.  The entries further 
   SCQ (one option, `SCQUAD.BASIS`, set both); `SCPOLY.PRODUCT`, chains of bilinear terms or multilinear terms for the
   products of SCDRL.  In Python: `MINLPREF.OptionsPOLY`, `MINLPBND.OptionsSCPOLY`, both `MINLPREF.OptionsPOLYREL`.
   With the options mapped one to one, the cuts of the 446 relaxations above are the same to the last character.
+* **The flattened functions are the ones relaxed** (`flatten_linear_functions`, `flatten_quadratic_functions` and
+  `flatten_polynomial_functions` of `MINLPREF` with `add2dag`; levels 1 and 3 of `MINLPBND::reformulate_model`, that
+  is, `REFORM = 1` and `3` in `MINLGO` and `MINLCP`): the flattening replaced the functions of the model by their
+  expansion in monomials, and left the expression trees of the functions -- which the bound propagation and the
+  relaxations go through -- as they were at the last update of the bounds, and the classes of the functions and of
+  the variables as they were before.  After a lifting, which updates the bounds, the model relaxed was therefore the
+  lifted one without the flattening, unless a later step generated the trees anew: the quadratisation (levels 2 and
+  4, which do not change), the elimination of variables, or reduction constraints appended (the 10 models of the
+  bench where `REDCUTS = 1` finds some at level 1).  On [0,1]^2, `sqr(x-y)` flattened after an update of the bounds
+  kept the bound 0 of the square, where its expansion has -0.5, and `(x+y)*(x-y) - sqr(x) + sqr(y) + x`, which is
+  `x`, kept the bound -0.75 and its quadratic class.  The trees and the classes now follow the flattening.
+  **Results at `REFORM = 1` and `3` change**, those of the flattening of linear functions included; no strategy has
+  these levels by default.  FSBB with HiGHS, nodes before and after: `mhw4d` 19 and 21, `chenery` 37 and 35,
+  `kall_diffcircles_5b` 323 and 391, `ex6_1_1` 2845 and 3469 at level 1; `chenery` 101 and 125 at level 3; the same
+  counts on `alkyl`, `nous1`, `nvs19`, `st_e32`, `st_e35`, `tuncphd_29` at both levels.
+* **Reformulation without auxiliary variables** (`MINLPBND.SLIFT.NOAUXIL` with `REFORM` 1 to 4; `mc::SLiftEnv` of
+  MC++ then writes the polynomial subexpressions back in their monomials, without auxiliary variable nor lifting
+  constraint, so that a monomial written in several places of the model is one node of the DAG): the quadratic and
+  polynomial functions are no longer flattened after it.  The factors that the lifting keeps at levels 1 and 2
+  (`KEEPFACT`) would be expanded by the flattening, which stops at auxiliary variables and finds none here -- with
+  the entry above, `sqr(x-y)` would get the bound -0.5 at level 1.  Level 1 with `NOAUXIL` is then the model as it
+  is written in a single form, and level 3 the model expanded: `(x+y)*(x-y) - sqr(x) + sqr(y) + x` on [0,1]^2 has
+  the bound -0.75 at level 1 and 0 at level 3, with two variables in both.  On `tuncphd_29`, where a reduction
+  constraint is appended and the flattening was relaxed before, level 1 with `NOAUXIL` goes from 7 nodes, the
+  expanded model, to 159, about the 155 of the model as read; level 3 with `NOAUXIL` has the 7 nodes.
 * **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
   equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
 

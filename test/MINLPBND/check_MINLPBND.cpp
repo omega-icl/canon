@@ -557,6 +557,63 @@ int main( int argc, char** argv )
     catch( ... ){ ++nfail; std::cout << "  FAIL exception" << std::endl; }
   }
 
+  // The flattened functions are those of the model from then on, in the relaxation too, also when the
+  // bounds were updated before the flattening -- the expression trees of the functions date from that
+  // update. On [0,1]^2: sqr(x-y) has the bound 0 as written and -0.5 once expanded;
+  // (x+y)*(x-y) - sqr(x) + sqr(y) + x has the bound -0.75 as written, and is x once flattened, a
+  // linear function with the bound 0; and x + y subject to sqr(x-y) >= 0.25, of minimum 0.5, has the
+  // bound 0 as written and 0.25 with the constraint expanded. Then the reformulation without
+  // auxiliary variables (SLIFT.NOAUXIL): the factors are kept at level 1, where the functions are not
+  // flattened, and expanded at level 3
+  {
+    std::cout << "\n=== FLATTENING AND THE RELAXATION" << std::endl;
+    struct FLAT { double lb; unsigned nX; mc::FFDep::TYPE cls; };
+    // how -- 0: as written; 1: flattened after an update of the bounds; 2: after a propagation;
+    // 11, 13: reformulation at levels 1 and 3; 21, 23: the same without auxiliary variables
+    auto flat = [&]( int const model, int const how ){
+      mc::FFGraph DAG; TB B; setopt( B );
+      mc::FFVar x( &DAG ), y( &DAG );
+      B.set_dag( &DAG ); B.add_var( x, 0, 1 ); B.add_var( y, 0, 1 );
+      switch( model ){
+        case 1:  B.set_obj( mc::BASE_OPT::MIN, sqr( x - y ) ); break;
+        case 2:  B.set_obj( mc::BASE_OPT::MIN, (x + y)*(x - y) - sqr( x ) + sqr( y ) + x ); break;
+        default: B.set_obj( mc::BASE_OPT::MIN, x + y );
+                 B.add_ctr( mc::BASE_OPT::GE, sqr( x - y ) - 0.25 ); break;
+      }
+      B.options.SLIFT.NOAUXIL = ( how > 20 );
+      B.setup();
+      if( how == 1 ) B.update_bounds();
+      if( how == 2 ) B.propagate_bounds();
+      if( how == 1 || how == 2 ){
+        B.flatten_linear_functions( true ); B.flatten_quadratic_functions( true ); B.flatten_polynomial_functions( true );
+      }
+      if( how > 10 ) B.reformulate_model( how % 10, 0 );
+      int const stat = B.relax_model();
+      return FLAT{ ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30, (unsigned)B.nX(), B.problem_class() };
+    };
+    auto near = []( double const a, double const b ){ return std::fabs( a - b ) < 1e-6; };
+    try{
+      FLAT const s0 = flat( 1, 0 ), s1 = flat( 1, 1 ), s2 = flat( 1, 2 );
+      CHECK( near( s0.lb, 0 ) && near( s1.lb, -0.5 ) && near( s2.lb, -0.5 ),
+             "sqr(x-y): bound " << s0.lb << " as written, " << s1.lb << " and " << s2.lb << " flattened after the bounds were updated, propagated" );
+      FLAT const c0 = flat( 2, 0 ), c1 = flat( 2, 1 ), c2 = flat( 2, 2 );
+      CHECK( near( c0.lb, -0.75 ) && c0.cls == mc::FFDep::Q && near( c1.lb, 0 ) && c1.cls == mc::FFDep::L && near( c2.lb, 0 ),
+             "terms that cancel: bound " << c0.lb << " as written, a quadratic model; " << c1.lb << " flattened, a linear one" );
+      FLAT const k0 = flat( 3, 0 ), k1 = flat( 3, 1 );
+      CHECK( near( k0.lb, 0 ) && near( k1.lb, 0.25 ),
+             "sqr(x-y) >= 0.25 in a constraint: bound " << k0.lb << " as written, " << k1.lb << " flattened" );
+      FLAT const a1 = flat( 1, 11 ), a3 = flat( 1, 13 ), n1 = flat( 1, 21 ), n3 = flat( 1, 23 );
+      CHECK( a1.nX > 2 && near( a1.lb, 0 ) && n1.nX == 2 && near( n1.lb, 0 ),
+             "sqr(x-y) at level 1: factor kept with " << a1.nX - 2 << " auxiliary variables, and without any (NOAUXIL), bounds " << a1.lb << ", " << n1.lb );
+      CHECK( near( a3.lb, -0.5 ) && n3.nX == 2 && near( n3.lb, -0.5 ),
+             "sqr(x-y) at level 3: expanded, bounds " << a3.lb << ", " << n3.lb << " (NOAUXIL)" );
+      FLAT const m1 = flat( 2, 21 ), m3 = flat( 2, 23 );
+      CHECK( m1.nX == 2 && near( m1.lb, -0.75 ) && m3.nX == 2 && near( m3.lb, 0 ),
+             "terms that cancel, NOAUXIL: bound " << m1.lb << " at level 1, factors kept; " << m3.lb << " at level 3" );
+    }
+    catch( ... ){ ++nfail; std::cout << "  FAIL exception" << std::endl; }
+  }
+
   // Parameters: min (x-p)^2 + y + exp(p*x)/10 s.t. x*y >= 1, x in [0.5,2], y in [0.5,4], with the
   // optimum for each value of the parameter p located on a grid of the curve x*y = 1
   {

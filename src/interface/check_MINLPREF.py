@@ -473,6 +473,20 @@ def main():
   M = MINLPREF(); MODELS["GSUNIQ"][0]( M ); M.options.ELIMVARKEEP = { "z" }; refs["ELIM"]( M )
   check( 2 not in M.eliminated_variables, "GSUNIQ: variable named in ELIMVARKEEP not eliminated" )
 
+  # The classes of the functions and of the model are those of the flattened functions:
+  # (x+y)*(x-y) - sqr(x) + sqr(y) + x is x once flattened, also after an update of the bounds
+  def flattened( update ):
+    M = MINLPREF(); M.options.DISPLEVEL = 0; DAG = pymc.FFGraph()
+    x, y = X = [ pymc.FFVar( DAG, n ) for n in ( "x", "y" ) ]
+    M.set_dag( DAG ); M.set_decision( X, 0., 1., 0 )
+    M.set_objective( M.MIN, (x + y)*(x - y) - pymc.sqr( x ) + pymc.sqr( y ) + x ); M.setup()
+    if update: M.update_bounds()
+    c0 = M.problem_class
+    return c0, M.flatten_quadratic_functions( True ), M.problem_class, M.propagate_bounds()
+  Q, L = pymc.FFDep.TYPE.Q, pymc.FFDep.TYPE.L
+  check( flattened( False ) == ( Q, True, L, True ) and flattened( True ) == ( Q, True, L, True ),
+         "terms that cancel: a quadratic model, linear once flattened, before and after an update of the bounds" )
+
   # Cuts from the necessary conditions of optimality: multipliers are added at setup
   M = MINLPREF(); MODELS["HS071"][0]( M ); M.options.DISPLEVEL = 0; M.options.NCOCUTS = True; M.setup()
   check( len( M.variables ) > 4 and len( M.functions ) > 3 and M.propagate_bounds(),

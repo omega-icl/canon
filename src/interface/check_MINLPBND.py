@@ -468,6 +468,48 @@ def main():
     check( red( 2, 1 ) == ( 0, 1, True ) and red( 2, -1 ) == ( 1, 1, False ),
            "model 2: none with redcuts 1, one reduction constraint with divisions (-1)" )
 
+  # The flattened functions are those of the model from then on, in the relaxation too, also when the
+  # bounds were updated before the flattening -- the expression trees of the functions date from that
+  # update. On [0,1]^2: sqr(x-y) has the bound 0 as written and -0.5 once expanded;
+  # (x+y)*(x-y) - sqr(x) + sqr(y) + x has the bound -0.75 as written, and is x once flattened, a
+  # linear function with the bound 0; and x + y subject to sqr(x-y) >= 0.25, of minimum 0.5, has the
+  # bound 0 as written and 0.25 with the constraint expanded. Then the reformulation without
+  # auxiliary variables (SLIFT.NOAUXIL): the factors are kept at level 1, where the functions are not
+  # flattened, and expanded at level 3
+  if only is None:
+    print( "\n=== FLATTENING AND THE RELAXATION" )
+    def flat( model, how=None, level=0, noaux=False ):
+      B = MINLPBND(); setopt( B ); DAG = pymc.FFGraph()
+      x, y = X = [ pymc.FFVar( DAG, n ) for n in ( "x", "y" ) ]
+      B.set_dag( DAG ); B.set_decision( X, 0., 1., 0 )
+      if model == 1:   B.set_objective( B.MIN, pymc.sqr( x - y ) )
+      elif model == 2: B.set_objective( B.MIN, (x + y)*(x - y) - pymc.sqr( x ) + pymc.sqr( y ) + x )
+      else:            B.set_objective( B.MIN, x + y ); B.add_constraint( B.GE, pymc.sqr( x - y ) - 0.25 )
+      B.options.SLIFT.NOAUXIL = noaux
+      B.setup()
+      if how is not None:
+        how( B ); B.flatten_linear_functions( True ); B.flatten_quadratic_functions( True ); B.flatten_polynomial_functions( True )
+      if level: B.reformulate_model( level, 0 )
+      return ( bound( B, B.relax_model() ), len( B.variables ), B.problem_class )
+    updated, propagated = ( lambda B: B.update_bounds() ), ( lambda B: B.propagate_bounds() )
+    s0, s1, s2 = flat( 1 ), flat( 1, updated ), flat( 1, propagated )
+    check( near( s0[0], 0. ) and near( s1[0], -0.5 ) and near( s2[0], -0.5 ),
+           "sqr(x-y): bound %g as written, %g and %g flattened after the bounds were updated, propagated" % ( s0[0], s1[0], s2[0] ) )
+    c0, c1, c2 = flat( 2 ), flat( 2, updated ), flat( 2, propagated )
+    check( near( c0[0], -0.75 ) and c0[2] == pymc.FFDep.TYPE.Q and near( c1[0], 0. ) and c1[2] == pymc.FFDep.TYPE.L and near( c2[0], 0. ),
+           "terms that cancel: bound %g as written, a quadratic model; %g flattened, a linear one" % ( c0[0], c1[0] ) )
+    k0, k1 = flat( 3 ), flat( 3, updated )
+    check( near( k0[0], 0. ) and near( k1[0], 0.25 ),
+           "sqr(x-y) >= 0.25 in a constraint: bound %g as written, %g flattened" % ( k0[0], k1[0] ) )
+    a1, a3, n1, n3 = flat( 1, level=1 ), flat( 1, level=3 ), flat( 1, level=1, noaux=True ), flat( 1, level=3, noaux=True )
+    check( a1[1] > 2 and near( a1[0], 0. ) and n1[1] == 2 and near( n1[0], 0. ),
+           "sqr(x-y) at level 1: factor kept with %d auxiliary variables, and without any (NOAUXIL), bounds %g, %g" % ( a1[1] - 2, a1[0], n1[0] ) )
+    check( near( a3[0], -0.5 ) and n3[1] == 2 and near( n3[0], -0.5 ),
+           "sqr(x-y) at level 3: expanded, bounds %g, %g (NOAUXIL)" % ( a3[0], n3[0] ) )
+    m1, m3 = flat( 2, level=1, noaux=True ), flat( 2, level=3, noaux=True )
+    check( m1[1] == 2 and near( m1[0], -0.75 ) and m3[1] == 2 and near( m3[0], 0. ),
+           "terms that cancel, NOAUXIL: bound %g at level 1, factors kept; %g at level 3" % ( m1[0], m3[0] ) )
+
   # Refinement of the relaxation with breakpoints (refine_polrelax): number of breakpoints added,
   # bisection when the point of the relaxation is already a breakpoint, more breakpoints around the
   # point with BKPTDELTA, fewer with the original variables only (BKPTVARS), and the refined
