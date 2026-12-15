@@ -405,6 +405,18 @@ baseline = "FSBB-scdrl3"
 [config.FSBB-scdrl3-monom.set]
 "MINLPBND.SCMODPROP" = 3
 
+# Order 3 on the flattened model: the Chebyshev models are then those of the lifted functions, in the lifted
+# variables, where on the model as it is written they follow each function down to the model variables
+[config.FSBB-scdrl3-reform1]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-reform1"
+[config.FSBB-scdrl3-reform1.keys]
+"REFORM" = 1
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+[config.FSBB-scdrl3-reform1.set]
+"MINLPBND.SCMODPROP" = 3
+
 [config.FSBB-scdrl5]
 strategy = "FSBB"
 stage = 2
