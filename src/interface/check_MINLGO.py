@@ -384,14 +384,16 @@ def main():
     check( M is not None and M.nodes >= 1 and M.iterations == 0,
            "and its counters: nodes explored %s, relaxations of a refinement %s" % ( ( M.nodes, M.iterations ) if M is not None else ( "-", "-" ) ) )
     # One object for several solves: the statistics are those of one solve, from which the time limit is counted.
-    # setup starts them anew, and presolve starts from the time of the setup
+    # setup starts them anew, and presolve starts from the time of the setup.  The elapsed time is read on
+    # time.perf_counter, a monotonic clock of fine resolution on every system, as the clock of the statistics is:
+    # time.time on MS-Windows advances by steps of 15.6 ms before Python 3.13, more than the 1 ms tolerance
     M = MINLGO(); build_hs071( M ); setopt( M, OPT.FSBB )
     M.setup(); M.presolve(); M.optimize()
     tprev = M.stats.walltime_all
-    t0 = time.time(); M.setup(); S = M.stats
+    t0 = time.perf_counter(); M.setup(); S = M.stats
     anew = abs( S.walltime_all - S.walltime_setup ) <= 1e-4 and S.walltime_preproc == 0. and S.walltime_slvloc == 0. and S.walltime_slvrel == 0.
     tsetup = S.walltime_setup
-    M.presolve(); stat = M.optimize(); tall, tel = M.stats.walltime_all, time.time() - t0
+    M.presolve(); stat = M.optimize(); tall, tel = M.stats.walltime_all, time.perf_counter() - t0
     check( stat == MINLGO.SUCCESSFUL and tprev > 0. and anew and 0. < tall <= tel + 1e-3,
            "HS071, second solve on one object: statistics started anew by setup, total %.3f s for %.3f s elapsed (%.3f s for the first solve)"
            % ( tall, tel, tprev ) )

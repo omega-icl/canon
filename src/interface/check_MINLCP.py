@@ -181,10 +181,10 @@ check( M.solve( resume=True ) == MINLCP.SUCCESSFUL and ( len( M.inner_boxes ), l
 # One object for several solves: the statistics are those of one solve, from which the time limit is counted. setup
 # starts them anew, and presolve starts from the time of the setup
 tprev = M.stats.walltime_all
-t0 = time.time(); M.setup(); S = M.stats
+t0 = time.perf_counter(); M.setup(); S = M.stats   # monotonic, fine resolution (time.time: 15.6 ms on MS-Windows before Python 3.13)
 anew = abs( S.walltime_all - S.walltime_setup ) <= 1e-4 and S.walltime_preproc == 0. and S.walltime_incl == 0. and S.inner_incl == 0
 tsetup = S.walltime_setup
-M.presolve(); stat = M.solve(); tall, tel = M.stats.walltime_all, time.time() - t0
+M.presolve(); stat = M.solve(); tall, tel = M.stats.walltime_all, time.perf_counter() - t0
 check( stat == MINLCP.SUCCESSFUL and tprev > 0. and anew and 0. < tall <= tel + 1e-3 and M.nodes_processed == n_nodes,
        "second solve on one object: statistics started anew by setup, total %.4f s for %.4f s elapsed (%.4f s before)" % ( tall, tel, tprev ) )
 M.presolve(); S = M.stats
