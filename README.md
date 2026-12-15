@@ -68,6 +68,16 @@ The command-line solver reads the same options from an option file or as `--KEY 
 remain -- where to find the AMPL and GAMS executables and the HSL library at run time -- and none is needed to solve
 a model built in code; they are listed in [docs/doxygen/ENVIRONMENT.md](docs/doxygen/ENVIRONMENT.md).
 
+## Installing from PyPI
+
+```
+pip install canon-mcpp                     # imports as `canon`; pymcpp is installed with it
+```
+
+The wheels carry HiGHS, Ipopt with MUMPS, SLSQP and the optimizers of PyTorch; Gurobi and CPLEX are loaded at run
+time from the user's own installation or from their Python packages -- see
+[INSTALL.md](INSTALL.md#installing-from-pypi-python).
+
 ## Setting up CANON
 
 CANON depends on MC++ (v5) and the header `ffblock.hpp` of CRONOS, Boost, BLAS/LAPACK, Armadillo, Eigen and

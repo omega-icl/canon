@@ -2,10 +2,128 @@
 
 ## 5.0.0 (unreleased)
 
-CANON 5 follows 4.1 (2025) and is built against MC++ 5 (`pymcpp`) and the header `ffblock.hpp` of CRONOS.  Its
-version line is its own from 5.0.0, not in step with MC++ and CRONOS.  Most classes were rewritten or added; the
-summary below goes by component, then lists the results that change for code written against 4.1, and the known
-gaps.
+The first release of CANON 5, after 4.1 (2025): built on MC++ 5 (`pymcpp`) and the header `ffblock.hpp` of CRONOS,
+with a version line of its own, not in step with theirs.  MIP and NLP solvers selected at run time -- Gurobi and
+CPLEX loaded at run time, HiGHS, Ipopt, SNOPT, SLSQP and the optimizers of PyTorch --; global optimisation in the full
+or reduced space, with reliability, strong and violation branching; complete search of feasible sets (`MINLCP`);
+readers of AMPL and GAMS files; the Python module on PyPI (`canon-mcpp`) for Linux, macOS and Windows; a CMake build;
+the documentation of the Python module and of the C++ library on one site, and a logo.  Most classes were rewritten
+or added: code written against 4.1 should read the results that change first.
+
+### Results that change from 4.1
+
+The bounds listed as invalid were wrong in 4.1, and are fixed; work that relied on them should be run again.  The
+others change because a default changed, or because a relaxation is now tighter or holds more; the option that
+restores the former behaviour is given where there is one.  The entries further down give the details.
+
+* **Reduction constraints of order 1 are appended by default** by the presolve of `MINLGO` with `FSBB` and `PWREF`
+  (`REDCUTS = 1`): on a model with polynomial equality constraints whose products by the variables combine without a
+  new monomial, the relaxations hold these constraints too -- tighter bounds, other node counts, and the lines
+  `# SEARCHING REDUCTION CONSTRAINTS` and `# k REDUCTION CONSTRAINTS` in the display.  `REDCUTS = 0` restores the
+  previous model.
+* **Bounds of `MINLPBND`** are safe by default (`SAFELP`): an LP bound may come out slightly lower than the LP
+  optimum, and an LP not proven infeasible is undecided (`INFORUNBND`) instead of infeasible; `MINLGO` and `MINLCP`
+  inherit this.  `MIPSLV.SAFEBND = NOSAFE` restores the previous behaviour.
+* **Bounds that were invalid in 4.1**, now fixed: the elimination read the uniqueness flag of the wrong block (a
+  non-unique inverse could be eliminated); lifted variables were evaluated on a subgraph that missed the earlier
+  lifts; the lift could drop a constraint; an empty integer domain was not detected in constraint propagation; SCQ
+  used the basis of SQUAD; DRLQ could attach the quadratic forms to the wrong functions; the refined cuts never
+  reached the MIP (`nref > 0`).
+* **The refinement with breakpoints reaches DRLQ and SCQ** (`MINLPBND::refine_polrelax`, strategy `PWREF` of
+  `MINLGO`): it took the variables whose cuts come from an operation of the DAG, and the cuts of the quadratic forms
+  are appended without one, so that these two methods got no breakpoint and their bound did not move.  The monomials
+  of the polynomial relaxations and the variables they are in are now selected with `BKPTVARS = ALLVARS` (default).
+  On `x^2*y^2 - x^2 - y^2 + (x^4+y^4)/2` over [-1.5,2]x[-2,1.5], of minimum -1/2, five refinements took DRLQ from
+  -1 to -0.54 and SCQ from -6.19 to -0.86, where both stayed; SCDRL goes from -5.53 to -4.14 as before.  With the
+  other settings of `BKPTVARS`, DRLQ gets breakpoints on the model variables that its monomials are in; SCDRL and
+  SCQ get none, their monomials being in the scaled variables of the Chebyshev models.  The default route of `PWREF`
+  (quadratisation in the DAG, DRL) is unchanged.
+* **The refined relaxations have more cuts, and only tighten** (MC++ 5.2, `PolImg::Options::SANDWICH_ADDBKPT`, on
+  by default; key `MINLPBND.SANDWICHBKPT` of the option file of `MINLGO`): the outer approximation of the convex
+  side of a univariate term had at most `SANDWICH_MAXCUT` cuts, among which those at the breakpoints took the
+  place of others; the relaxation was valid but a refinement could lower its bound.  DRLQ on
+  `x^2*y^2 - x^2 - y^2 + (x^4+y^4)/2` went from -0.9375 to -1.0078 at its second refinement.  The cuts at the
+  breakpoints are now added, and the relaxation only tightens over a given box, for a few more cuts (252 for 240
+  after six refinements there).  This changes the bounds of every refinement -- `refine_polrelax`, `nref`, the
+  strategy `PWREF` of `MINLGO`; set the option off for the former cuts.
+* **The relaxation at a point fixes the point with DRLQ, SCDRL and SCQ** (`MINLPBND::relax_eval`): it fixed the
+  model variables whose cuts come from an operation of the DAG, and left free those that only take part in the
+  cuts of the polynomial relaxations -- with these methods on their own it returned the bound of the relaxation over
+  the box.  On HS071 (`check_MINLPBND`, minimum 17.014) the value at the minimiser was 4 with SCDRL and SCQ, the
+  bound over the box, and is now 9.92 and 10.92.  The checks of the relaxation at a known minimiser passed with the
+  value over the box, which is lower; they still pass with the point fixed.
+* **Multilinear terms of the Chebyshev models in four or more variables** (SCDRL and SCQ in the Chebyshev basis,
+  at a model order of four or more): their envelopes are those of the product operation of MC++'s polyhedral image,
+  whose cuts were not valid for an even number of factors from four on, and incomplete from five on (fixed in MC++
+  5.2).  The minimum of `-x0*x1*x2*x3` on [-1,1]^4 with `x0+x1+x2+x3 >= 3.6` is -1, and SCDRL at order 4 returned
+  -0.896 (`check_MINLPBND`, "Multilinear terms of the Chebyshev models").
+* **DRLQ with the quadratic forms in the Chebyshev basis** (`POLY.SQUAD.BASIS = CHEB`; the default is the monomial
+  basis): `MINLPBND` read the monomials of the forms as powers of the model variables whatever their basis, giving
+  the variable of `T_k(x)` the range of `x^k`; its bounds were not valid -- -1.5625 on a model whose minimum is -2
+  (QLIN in `check_MINLPBND`).  The monomials are now taken in the basis that the forms were computed in, which the
+  forms keep if the option changes afterwards.  The quadratisation inserted in the model and relaxed with DRL
+  (`REFORM` 2 and 4 of `MINLGO`) was valid in either basis.
+* **SCDRL and SCQ in the monomial basis** (`SCPOLY.BASIS = MONOM` for SCDRL, `SCPOLY.SQUAD.BASIS = MONOM` for SCQ;
+  both are in the Chebyshev basis by default): the polynomial converted to the monomial basis lost the remainder of
+  the Chebyshev model and kept only the bound of the terms that the conversion leaves out, so that the cuts were not
+  valid wherever a model has a remainder -- -2.507 for the minimum -2.8125 of `x^2 - x^4` on [-1,1.5] at order 3,
+  and a relaxation that cut off the optimum of `lip` (MINLPLib).  The remainder is now kept (`check_MINLPBND`,
+  "Remainder of the Chebyshev models in the monomial basis"), and the bounds in the monomial basis come out at
+  those of the Chebyshev basis on these models.  A polynomial of degree no higher than the order of the models has
+  no remainder and was not affected.
+* **Models read from a `.nl` file** are built in another form (`mc::AMPLIO::options.FORM = QUAD`, see "Model
+  readers"): the same functions, whose relaxations and bounds differ from those of 4.1, which built the expressions
+  as the file has them (`FORM = ASIS`).  So are the functions of a GAMS model that are not quadratic and hold
+  constant factors in their products, whichever the route.
+* **SCDRL relaxes the products of its monomials as chains** (`MINLPBND::Options::SCPOLY.PRODUCT`, `BILINEAR` by
+  default): a monomial of the Chebyshev basis in three variables or more was one multilinear term, with its envelopes;
+  it is a chain of bilinear terms whose partial products the monomials share.  Of the 446 relaxations compared (8
+  problems, 6 combinations of methods, 14 settings), 20 change: the bound is the same in 17 and higher in 3 (HS071
+  with DRL and SCDRL at order 4: 12.58 to 12.77), with fewer cuts in all of them (2209 for 3017).  The partial products
+  take breakpoints in a refinement, which a multilinear term does not: SCDRL at order 4 on HS071 reaches 16.72 after
+  four refinements, against 13.60 (f* = 17.01).  `SCPOLY.PRODUCT = MULTILINEAR`, or `SCPOLYPRODUCT = 1` in the option
+  file, gives the former cuts.
+* **Default strategy of `MINLGO`: `FSBB`** (it was `NCVX`, which needs Gurobi): a solver constructed without a
+  strategy, `Options()`, `options.reset()` without an argument in Python, and an option file without the key
+  `STRATEGY` -- one of 4.1 included, read by the command-line solver -- now run a spatial branch-and-bound.
+  `options.reset(NCVX)`, or `STRATEGY = NCVX` in the file, restores the former behaviour.
+* **`MINLGO::optimize` with FSBB** returns a `MINLGO::STATUS` (it returned the status of `SBBSLV`) and recovers the
+  incumbent and the bound of the search; a presolve that proves the incumbent optimal reports `SUCCESSFUL` (it
+  reported `INFEASIBLE`).
+* **`NLPSLV` warm start**: with `warm`, a solve restarts from the previous solution, which now takes precedence over
+  the initial point stored with the model (a model read from file never restarted from it); Ipopt is given that point
+  too.
+* **`NLPSLV_IPOPT`, a solve stopped before Ipopt has evaluated the model** (a time limit reached at the starting
+  point): the objective and constraint values left with the point are those of the model there; they were the zeros
+  that Ipopt passes -- seen with Ipopt 3.11 -- so that a feasible starting point came with the value 0.  `MINLGO`,
+  which gives each local search of a node the time that remains, could take that value for an incumbent's and end
+  `SUCCESSFUL` on it.  The values of a run that does not end at a solution are now evaluated at the point returned.
+* **`MINLPSLV`**: a variable absent from the master MIP (in no cut with a nonzero coefficient) takes the value 0
+  projected on its bounds, rounded if integer; it was set to 0, possibly outside its bounds.
+* **MIPs of `SQuad`, `SElim`, `SRed`**: their cuts are in another order, so a degenerate MIP may return another of its
+  optimal solutions (same objective).
+* **Option names**: `INVBNDGS`, `INVKEEPLIN` and `SElimEnv::Options::MIPDISPLEVEL` no longer exist (`ELIMGSBND`,
+  `ELIMLINPREF`, `MIPSLV.DISPLEVEL`); `MINLGO::Options::METHOD` is `STRATEGY_TYPE`; the Gurobi options of
+  `MINLPBND`, `MINLGO`, `SQuad`, `SElim`, `SRed` are under `MIPSLV.GUROBI`.
+* **Options of the polynomial relaxations**, without aliases for the former names:
+
+  | former name | now |
+  |---|---|
+  | `SQUAD` | `POLY.SQUAD` |
+  | `QUADOPTIM` | `POLY.SQUADOPTIM` |
+  | `DCQUADCUTS` (`bool`) | `POLY.DCCUTS` (0, 1, 2) for DRLQ; `SCPOLY.DCCUTS` for SCQ |
+  | `DCQUADTOL`, `DCQUADMAXRATIO` | `POLY.DCTOL`, `POLY.DCMAXRATIO` for DRLQ; `SCPOLY.DCTOL`, `SCPOLY.DCMAXRATIO` for SCQ |
+  | `PSDQUADCUTS` | `POLY.PSDCUTS` for the quadratisation and DRLQ; `SCPOLY.PSDCUTS` for SCQ |
+  | `SCQUAD` | `SCPOLY.SQUAD`; its `BASIS` is that of SCQ, `SCPOLY.BASIS` that of SCDRL |
+  | `MONSCALE` | `SCPOLY.SCALE` |
+
+  Keys of the option file of `MINLGO`, section `[MINLPBND]`: `MONORDER`, `MONOPTIM`, `REDQUADCUTS`, `PSDQUADCUTS` are
+  `POLYORDER`, `POLYOPTIM`, `POLYREDUC`, `POLYPSDCUTS`; `DCQUADCUTS`, `DCQUADTOL`, `DCQUADMAXRATIO` are `POLYDCCUTS`,
+  `POLYDCTOL`, `POLYDCMAXRATIO`; new: `SCPOLYBASIS`, `SCPOLYSCALE`, `SCPOLYPRODUCT`, `SCPOLYQUADBASIS`, `SCPOLYORDER`,
+  `SCPOLYREDUC`, `SCPOLYPSDCUTS`, `SCPOLYDCCUTS`, `SCPOLYDCTOL`, `SCPOLYDCMAXRATIO`.  A file with a former key is
+  refused with an error that names it (`test/MINLGO/canon.opt` has the new ones).  `POLYORDER` and `POLYOPTIM` set
+  the bounder of the search alone: `MONORDER` and `MONOPTIM` were also copied to the bounder of the presolve, which
+  does not quadratise.
 
 ### Solvers selected at run time: MIPSLV, NLPSLV
 
@@ -56,10 +174,11 @@ gaps.
   inequalities.  The rows whose coefficients are all small are scaled by a power of two as before.
 * **`mc::NLPSLV`** (`nlpslv.hpp`, new): one interface to Ipopt (`NLPSLV_IPOPT`), SNOPT (`NLPSLV_SNOPT`), SLSQP
   (`NLPSLV_SLSQP`, new, from `extern/slsqp`) and the optimizers of PyTorch (`NLPSLV_TORCH`, new, bound constraints
-  only), selected at run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over interval bounds; an
-  initial point stored with the model (`set_varini`).  Ipopt's linear solver is chosen at run time among MA57, MA27
-  and MUMPS (`LINMETH = AUTO`), the HSL library loaded from `options.IPOPT.HSLLIB` or `CANON_HSLLIB`.  SNOPT's
-  "Scale option" is set with `options.SNOPT.SCALING` (0, 1 or 2; negative for SNOPT's default).
+  only), selected at run time in the same way; a single solve, a multistart on Sobol' sequences, or a solve over
+  interval bounds; an initial point stored with the model (`set_varini`).  Ipopt's linear solver is chosen at run time
+  among MA57, MA27 and MUMPS (`LINMETH = AUTO`), the HSL library loaded from `options.IPOPT.HSLLIB` or
+  `CANON_HSLLIB`.  SNOPT's "Scale option" is set with `options.SNOPT.SCALING` (0, 1 or 2; negative for SNOPT's
+  default).
 * **`NLPSLV_TORCH` without LibTorch** (`extern/torch/torch_optim.hpp`): the six optimizers it uses (SGD, Adam, AdamW,
   Adagrad, RMSprop, L-BFGS with or without the strong-Wolfe line search) are ported from the C++ frontend of PyTorch
   2.15.0 (BSD-3-Clause), on one vector of doubles, so that `NLPSLV_TORCH` is always compiled in, the wheels
@@ -394,61 +513,38 @@ gaps.
   The two routes now build the same relaxations of a quadratic function.  `QUADSQ` keeps the square of a sum in a
   quadratic function, a convex term whose expansion holds products of two variables (tighter on some models, looser
   on others); `ASIS` builds the expressions as the file has them, as until now.
-* The route `API` of the reader of GAMS files follows the same option for the functions that are not quadratic,
-  which it builds from the instructions of GAMS: their constant factors are gathered too, so that
-  `3*x*y*z + x*(5*y)*w` holds the one product `x*y` -- it held two, `x*3` times `y` and `y*5` times `x`.  On 52
-  models of MINLPLib the root bound is tighter on 5 and the same on 47: `alkyl` 0.098 to 0.084 from the optimum,
-  relative to it, `st_e32` 3.58 to 3.48, and a finite root bound within 30 s where there was none on
-  `ann_peaks_exp`, `autocorr_bern35-04` (solved at the root) and `ex7_3_4`.  With `FORM = ASIS` these functions are
-  built as GAMS has them, as until now.
-* A `.nl` file that declares special ordered sets (suffix `sosno`) is refused: the sets were left out without a
-  word, and the model read was another model.
-* Route `API` of the reader of GAMS files, four corrections.  The function `errorf` is read as the distribution
+* **Route `API`: the same form for the functions that are not quadratic**, which it builds from the instructions
+  of GAMS: their constant factors are gathered too, so that `3*x*y*z + x*(5*y)*w` holds the one product `x*y` -- it
+  held two, `x*3` times `y` and `y*5` times `x`.  On 52 models of MINLPLib the root bound is tighter on 5 and the
+  same on 47: `alkyl` 0.098 to 0.084 from the optimum, relative to it, `st_e32` 3.58 to 3.48, and a finite root
+  bound within 30 s where there was none on `ann_peaks_exp`, `autocorr_bern35-04` (solved at the root) and
+  `ex7_3_4`.  With `FORM = ASIS` these functions are built as GAMS has them, as until now.
+* **Special ordered sets refused:** a `.nl` file that declares them (suffix `sosno`) is refused: the sets were left
+  out without a word, and the model read was another model.
+* **Route `API` of the reader of GAMS files, four corrections.**  The function `errorf` is read as the distribution
   function of the standard normal variable, as GAMS defines it: it was read as the error function `erf`.  The value
   of `poly` was left out of an equation that is not quadratic: `log10(x) + poly(x,1,2,3)` failed with `Operation
   between variables linked to different DAGs`, and a polynomial of degree 3 or more on its own stopped the program.
   A model without objective (`CNS`) is read without one: it was given the constant objective 0, to maximize.  A
   model with complementarity conditions (`MCP`, `MPEC`) is refused, as by the route `NL`: it was read as its
   equations alone.
-* The reader of GAMS files no longer leaves `gams.gms` and `dict.txt` where it runs: recent GAMS releases read the
-  options of CONVERT from `convert.opt` (not `convertd.opt`), and the files go to the scratch directory.
-* A variable of a GAMS model keeps its name where an equation is that variable alone (`e2.. x3 =E= 0;`): it was
-  given the name of the equation.
+* **No files left where GAMS runs:** the reader of GAMS files no longer leaves `gams.gms` and `dict.txt` there: recent
+  GAMS releases read the options of CONVERT from `convert.opt` (not `convertd.opt`), and the files go to the scratch
+  directory.
+* **Names of GAMS variables kept:** a variable keeps its name where an equation is that variable alone
+  (`e2.. x3 =E= 0;`): it was given the name of the equation.
 
-### Python: the module canon
+### Python and notebooks
 
-* Binders for every class above (14 binders): `canon.MIPSLV`, `NLPSLV`, `FFNLPSLV`, `MINLPSLV`, `SQuadOpt`, `SElim`,
+* **Binders for every class above** (14 binders): `canon.MIPSLV`, `NLPSLV`, `FFNLPSLV`, `MINLPSLV`, `SQuadOpt`, `SElim`,
   `SRed`, `MINLPREF`, `MINLPBND`, `MINLGO`, `MINLCP`, `ModelReader`, with their options and documentation, and a
   `canon.pyi` type stub.  `canon.__version__`; `canon.build_info()` reports the solvers and readers compiled in, the
   interval library, and the MC++ and CRONOS releases compiled against.
-* `import canon` imports `pymcpp` (or `pymc`, its former name) and refuses one of another major.minor than the MC++
-  headers it was compiled against.
-* Notebooks in `notebook/`: seven tutorials and six applications (dynamic optimisation with CRONOS, neural networks,
-  systems of equations), replacing the version-4 notebooks of `src/interface`.
-
-### Build, checks and documents
-
-* **CMake build** (`CMakeLists.txt`, `cmake/`, `BUILD_CMAKE.md`), after those of MC++ and CRONOS: the interface target
-  `canon::headers`, the module and its stub, the executable; each solver and reader an option `CANON_WITH_<NAME>`
-  (`AUTO`, `ON`, `OFF`) found from the variables of the Make setup, with a summary table; install components
-  `headers`, `python_modules`, `executables`, `notebooks`.  The Make setup still works.
-* **`make check`**: CANON's version agrees across files (`tools/ci/check_version.py`); every source file carries the
-  licence header (`tools/update_licence_header.py`); the Doxygen pages have no warning; every environment variable
-  read by the code is documented (`tools/gen_environment.py`, `docs/doxygen/ENVIRONMENT.md`); the type stub is generated
-  without an error and parses as Python; then
-  the twelve Python check scripts, those that take a MIP solver once per MIP solver compiled in.
-* **CTest** (`ENABLE_EXAMPLES`): the C++ check drivers of `test/`, per MIP solver where they take one, the reader
-  tests of `test/Reader` and `test/AMPLIO`; labels by directory and solver, `slow` for the two longest.
-* **Benchmark of `MINLGO`** (`tools/bench`, with its `README.md`): the strategies and their options --
-  reformulations, relaxation methods, cuts, bound tightening -- compared on a set of models with the Python module.
-  `select_models.py` draws instances of MINLPLib by class and size, with their best known bounds; `configs.toml`
-  holds the configurations (the four strategies, then variants that change one option against a baseline);
-  `bench.py` runs each model and configuration in its own process with a time limit, into `results.csv`;
-  `report.py` checks the bounds and incumbents against the reference values and against one another before it
-  compares times, gaps and bounds.  Not part of the build or of the checks.
-* **Licence**: EPL-2.0 with GPL-2.0-or-later as a Secondary License (`LICENSE`, `LICENSES/`), stated with an SPDX line
-  in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `docs/doxygen/CANON.dox`
-  documents every header.
+* **The release of `pymcpp` checked at import:** `import canon` imports `pymcpp` (or `pymc`, its former name) and
+  refuses one of another major.minor than the MC++ headers it was compiled against.
+* **Notebooks** in `notebook/`: eight tutorials, one per class, and seven applications (dynamic optimisation with
+  CRONOS, neural networks, systems of equations, bifurcations of dynamic systems), replacing the version-4
+  notebooks of `src/interface`.
 * **Documentation on Read the Docs** (`docs/`, `.readthedocs.yaml`,
   [canon-mcpp.readthedocs.io](https://canon-mcpp.readthedocs.io/en/latest/)), as for MC++ and CRONOS: one site for
   the Python module -- a quickstart, the notebooks of `notebook/` with their stored outputs, the API reference
@@ -462,10 +558,34 @@ gaps.
   system-wide guide to the Make setup is gone (the makefiles stay, as in CRONOS).
 * **Logo** (`docs/images/canon-logo.svg`, and `-dark.svg`, `-55.svg` whose colours follow the colour scheme,
   `-256.png`): in the README, on the PyPI page, in the header of the Doxygen pages and on Read the Docs.
+
+### Build, tests and tools
+
+* **CMake build** (`CMakeLists.txt`, `cmake/`, `BUILD_CMAKE.md`), after those of MC++ and CRONOS: the interface target
+  `canon::headers`, the module and its stub, the executable; each solver and reader an option `CANON_WITH_<NAME>`
+  (`AUTO`, `ON`, `OFF`) found from the variables of the Make setup, with a summary table; install components
+  `headers`, `python_modules`, `executables`, `notebooks`.  The Make setup still works.
+* **`make check`**: CANON's version agrees across files (`tools/ci/check_version.py`); every source file carries the
+  licence header (`tools/update_licence_header.py`); the Doxygen pages have no warning; every environment variable
+  read by the code is documented (`tools/gen_environment.py`, `docs/doxygen/ENVIRONMENT.md`); the type stub is
+  generated without an error and parses as Python; then the twelve Python check scripts, those that take a MIP solver
+  once per MIP solver compiled in.
+* **CTest** (`ENABLE_EXAMPLES`): the C++ check drivers of `test/`, per MIP solver where they take one, the reader
+  tests of `test/Reader` and `test/AMPLIO`; labels by directory and solver, `slow` for the two longest.
+* **Benchmark of `MINLGO`** (`tools/bench`, with its `README.md`): the strategies and their options --
+  reformulations, relaxation methods, cuts, bound tightening -- compared on a set of models with the Python module.
+  `select_models.py` draws instances of MINLPLib by class and size, with their best known bounds; `configs.toml`
+  holds the configurations (the four strategies, then variants that change one option against a baseline);
+  `bench.py` runs each model and configuration in its own process with a time limit, into `results.csv`;
+  `report.py` checks the bounds and incumbents against the reference values and against one another before it
+  compares times, gaps and bounds.  Not part of the build or of the checks.
+* **Licence**: EPL-2.0 with GPL-2.0-or-later as a Secondary License (`LICENSE`, `LICENSES/`), stated with an SPDX line
+  in every source file.  `README.md`, `INSTALL.md` and the Doxygen main page rewritten; `docs/doxygen/CANON.dox`
+  documents every header.
 * **Python wheels** (`pyproject.toml`, `tools/ci/build_deps.sh`, `.github/workflows/wheels.yml`, `README_PYPI.md`,
   `THIRD_PARTY_NOTICES.txt`): the distribution `canon-mcpp` (module `canon`), with HiGHS, Ipopt with MUMPS, SLSQP,
-  the optimizers of PyTorch (`extern/torch`) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the readers of GAMS and AMPL
-  files.  Each wheel is checked by the Python check scripts against the installed module
+  the optimizers of PyTorch (`extern/torch`) and the AMPL MP library; Gurobi and CPLEX loaded at run time; the
+  readers of GAMS and AMPL files.  Each wheel is checked by the Python check scripts against the installed module
   (`tools/ci/run_checks.py`), with the Community Edition of CPLEX and the GAMS system of GAMSPy, and its bundled
   libraries against the notices (`tools/ci/check_notices.py`).  `INSTALL.md` describes the installation from PyPI,
   Gurobi on Google Colab, and the packages that bring Gurobi, CPLEX, GAMS and AMPL.  The binders are compiled two
@@ -484,6 +604,11 @@ gaps.
   scratch directory reached it through `cmd.exe`: every read of a `.gms` file failed on Windows (GAMS return code 6,
   `Option keyword expected`).  The paths are now passed as `key="value"` on every system (`extcall::keyvalue`).
   `check_READER.py` writes its stand-in for the AMPL executable as a batch file on Windows.
+* **Route `API` of the reader of GAMS files on Windows**: the GAMS libraries do not load the control file that GAMS
+  wrote (`Failed to load control file`), for a reason not yet known; the route `NL`, the default in the wheels, reads
+  the same files.  The message now tells whether GAMS left the control file in its scratch directory and what else
+  is there, and names the other route; `check_READER.py` reports the route `API` as not tested on Windows in that
+  case, instead of failed (see Known gaps).
 * **Ipopt, MUMPS and OpenBLAS of the Windows wheels are conda-forge's builds** (`tools/ci/build_deps.sh`,
   `tools/ci/unpack_conda.py`, `.github/workflows/wheels.yml`, `THIRD_PARTY_NOTICES.txt`, `tools/ci/check_notices.py`):
   the build of the Windows wheels has no Fortran compiler for MUMPS, and the release binaries of the Ipopt project,
@@ -510,11 +635,6 @@ gaps.
   installed (`check_slsqp_dll.c`: problem 71 of Hock and Schittkowski, then 200 solves on each of 8 threads), and the
   wheel checks expect SLSQP on every system.  Notices: the run-time libraries of GCC and of MinGW-w64 that
   `slsqp.dll` holds.
-* **Route `API` of the reader of GAMS files on Windows**: the GAMS libraries do not load the control file that GAMS
-  wrote (`Failed to load control file`), for a reason not yet known; the route `NL`, the default in the wheels, reads
-  the same files.  The message now tells whether GAMS left the control file in its scratch directory and what else
-  is there, and names the other route; `check_READER.py` reports the route `API` as not tested on Windows in that
-  case, instead of failed (see Known gaps).
 * **Windows builds**: the run-time loaders of Gurobi and CPLEX (`grbapi.hpp`, `cpxapi.hpp`) include `windows.h`
   with `NOMINMAX`, which CMake also defines for every target on Windows -- the `min` and `max` macros of `windows.h`
   broke `std::numeric_limits<T>::max()` in `mipslv.hpp` and the headers of HiGHS included after them; with MSVC and
@@ -535,128 +655,20 @@ gaps.
   the header is that of 5.3.0, the release that brought it), both on PyPI: the elimination with `ELIMGSBND` above
   relies on the Boost intervals of MC++ 5.2.1, which refuse a range outside the domain of a function where those of
   5.2.0 took the part of the range within it.
-* Removed: the version-4 drivers that used CRONOS 4 or MC++ 4 (`test/DOSEQSLV`, `test/CAMbD`), the exports of the
+* **Removed:** the version-4 drivers that used CRONOS 4 or MC++ 4 (`test/DOSEQSLV`, `test/CAMbD`), the exports of the
   version-4 notebooks, the ASL headers of the former `.nl` reader.
-
-### Results that change
-
-* **Reduction constraints of order 1 are appended by default** by the presolve of `MINLGO` with `FSBB` and `PWREF`
-  (`REDCUTS = 1`): on a model with polynomial equality constraints whose products by the variables combine without a
-  new monomial, the relaxations hold these constraints too -- tighter bounds, other node counts, and the lines
-  `# SEARCHING REDUCTION CONSTRAINTS` and `# k REDUCTION CONSTRAINTS` in the display.  `REDCUTS = 0` restores the
-  previous model.
-* **Bounds of `MINLPBND`** are safe by default (`SAFELP`): an LP bound may come out slightly lower than the LP
-  optimum, and an LP not proven infeasible is undecided (`INFORUNBND`) instead of infeasible; `MINLGO` and `MINLCP`
-  inherit this.  `MIPSLV.SAFEBND = NOSAFE` restores the previous behaviour.
-* **Bounds that were invalid in 4.1**, now fixed: the elimination read the uniqueness flag of the wrong block (a
-  non-unique inverse could be eliminated); lifted variables were evaluated on a subgraph that missed the earlier
-  lifts; the lift could drop a constraint; an empty integer domain was not detected in constraint propagation; SCQ
-  used the basis of SQUAD; DRLQ could attach the quadratic forms to the wrong functions; the refined cuts never
-  reached the MIP (`nref > 0`).
-* **The refinement with breakpoints reaches DRLQ and SCQ** (`MINLPBND::refine_polrelax`, strategy `PWREF` of
-  `MINLGO`): it took the variables whose cuts come from an operation of the DAG, and the cuts of the quadratic forms
-  are appended without one, so that these two methods got no breakpoint and their bound did not move.  The monomials
-  of the polynomial relaxations and the variables they are in are now selected with `BKPTVARS = ALLVARS` (default).
-  On `x^2*y^2 - x^2 - y^2 + (x^4+y^4)/2` over [-1.5,2]x[-2,1.5], of minimum -1/2, five refinements took DRLQ from
-  -1 to -0.54 and SCQ from -6.19 to -0.86, where both stayed; SCDRL goes from -5.53 to -4.14 as before.  With the
-  other settings of `BKPTVARS`, DRLQ gets breakpoints on the model variables that its monomials are in; SCDRL and
-  SCQ get none, their monomials being in the scaled variables of the Chebyshev models.  The default route of `PWREF`
-  (quadratisation in the DAG, DRL) is unchanged.
-* **The refined relaxations have more cuts, and only tighten** (MC++ 5.2, `PolImg::Options::SANDWICH_ADDBKPT`, on
-  by default; key `MINLPBND.SANDWICHBKPT` of the option file of `MINLGO`): the outer approximation of the convex
-  side of a univariate term had at most `SANDWICH_MAXCUT` cuts, among which those at the breakpoints took the
-  place of others; the relaxation was valid but a refinement could lower its bound.  DRLQ on
-  `x^2*y^2 - x^2 - y^2 + (x^4+y^4)/2` went from -0.9375 to -1.0078 at its second refinement.  The cuts at the
-  breakpoints are now added, and the relaxation only tightens over a given box, for a few more cuts (252 for 240
-  after six refinements there).  This changes the bounds of every refinement -- `refine_polrelax`, `nref`, the
-  strategy `PWREF` of `MINLGO`; set the option off for the former cuts.
-* **The relaxation at a point fixes the point with DRLQ, SCDRL and SCQ** (`MINLPBND::relax_eval`): it fixed the
-  model variables whose cuts come from an operation of the DAG, and left free those that only take part in the
-  cuts of the polynomial relaxations -- with these methods on their own it returned the bound of the relaxation over
-  the box.  On HS071 (`check_MINLPBND`, minimum 17.014) the value at the minimiser was 4 with SCDRL and SCQ, the
-  bound over the box, and is now 9.92 and 10.92.  The checks of the relaxation at a known minimiser passed with the
-  value over the box, which is lower; they still pass with the point fixed.
-* **Multilinear terms of the Chebyshev models in four or more variables** (SCDRL and SCQ in the Chebyshev basis,
-  at a model order of four or more): their envelopes are those of the product operation of MC++'s polyhedral image,
-  whose cuts were not valid for an even number of factors from four on, and incomplete from five on (fixed in MC++
-  5.2).  The minimum of `-x0*x1*x2*x3` on [-1,1]^4 with `x0+x1+x2+x3 >= 3.6` is -1, and SCDRL at order 4 returned
-  -0.896 (`check_MINLPBND`, "Multilinear terms of the Chebyshev models").
-* **DRLQ with the quadratic forms in the Chebyshev basis** (`POLY.SQUAD.BASIS = CHEB`; the default is the monomial
-  basis): `MINLPBND` read the monomials of the forms as powers of the model variables whatever their basis, giving
-  the variable of `T_k(x)` the range of `x^k`; its bounds were not valid -- -1.5625 on a model whose minimum is -2
-  (QLIN in `check_MINLPBND`).  The monomials are now taken in the basis that the forms were computed in, which the
-  forms keep if the option changes afterwards.  The quadratisation inserted in the model and relaxed with DRL
-  (`REFORM` 2 and 4 of `MINLGO`) was valid in either basis.
-* **SCDRL and SCQ in the monomial basis** (`SCPOLY.BASIS = MONOM` for SCDRL, `SCPOLY.SQUAD.BASIS = MONOM` for SCQ;
-  both are in the Chebyshev basis by default): the polynomial converted to the monomial basis lost the remainder of
-  the Chebyshev model and kept only the bound of the terms that the conversion leaves out, so that the cuts were not
-  valid wherever a model has a remainder -- -2.507 for the minimum -2.8125 of `x^2 - x^4` on [-1,1.5] at order 3,
-  and a relaxation that cut off the optimum of `lip` (MINLPLib).  The remainder is now kept (`check_MINLPBND`,
-  "Remainder of the Chebyshev models in the monomial basis"), and the bounds in the monomial basis come out at
-  those of the Chebyshev basis on these models.  A polynomial of degree no higher than the order of the models has
-  no remainder and was not affected.
-* **Models read from a `.nl` file** are built in another form (`mc::AMPLIO::options.FORM = QUAD`, see "Model
-  readers"): the same functions, whose relaxations and bounds differ from those of 4.1, which built the expressions
-  as the file has them (`FORM = ASIS`).  So are the functions of a GAMS model that are not quadratic and hold
-  constant factors in their products, whichever the route.
-* **SCDRL relaxes the products of its monomials as chains** (`MINLPBND::Options::SCPOLY.PRODUCT`, `BILINEAR` by
-  default): a monomial of the Chebyshev basis in three variables or more was one multilinear term, with its
-  envelopes; it is a chain of bilinear terms whose partial products the monomials share.  Of the 446 relaxations
-  compared (8 problems, 6 combinations of methods, 14 settings), 20 change: the bound is the same in 17 and higher
-  in 3 (HS071 with DRL and SCDRL at order 4: 12.58 to 12.77), with fewer cuts in all of them (2209 for 3017).  The partial products take breakpoints in a refinement,
-  which a multilinear term does not: SCDRL at order 4 on HS071 reaches 16.72 after four refinements, against 13.60
-  (f* = 17.01).  `SCPOLY.PRODUCT = MULTILINEAR`, or `SCPOLYPRODUCT = 1` in the option file, gives the former cuts.
-* **Default strategy of `MINLGO`: `FSBB`** (it was `NCVX`, which needs Gurobi): a solver constructed without a
-  strategy, `Options()`, `options.reset()` without an argument in Python, and an option file without the key
-  `STRATEGY` -- one of 4.1 included, read by the command-line solver -- now run a spatial branch-and-bound.
-  `options.reset(NCVX)`, or `STRATEGY = NCVX` in the file, restores the former behaviour.
-* **`MINLGO::optimize` with FSBB** returns a `MINLGO::STATUS` (it returned the status of `SBBSLV`) and recovers the
-  incumbent and the bound of the search; a presolve that proves the incumbent optimal reports `SUCCESSFUL` (it
-  reported `INFEASIBLE`).
-* **`NLPSLV` warm start**: with `warm`, a solve restarts from the previous solution, which now takes precedence over
-  the initial point stored with the model (a model read from file never restarted from it); Ipopt is given that point
-  too.
-* **`NLPSLV_IPOPT`, a solve stopped before Ipopt has evaluated the model** (a time limit reached at the starting
-  point): the objective and constraint values left with the point are those of the model there; they were the zeros
-  that Ipopt passes -- seen with Ipopt 3.11 -- so that a feasible starting point came with the value 0.  `MINLGO`,
-  which gives each local search of a node the time that remains, could take that value for an incumbent's and end
-  `SUCCESSFUL` on it.  The values of a run that does not end at a solution are now evaluated at the point returned.
-* **`MINLPSLV`**: a variable absent from the master MIP (in no cut with a nonzero coefficient) takes the value 0
-  projected on its bounds, rounded if integer; it was set to 0, possibly outside its bounds.
-* **MIPs of `SQuad`, `SElim`, `SRed`**: their cuts are in another order, so a degenerate MIP may return another of its
-  optimal solutions (same objective).
-* **Option names**: `INVBNDGS`, `INVKEEPLIN` and `SElimEnv::Options::MIPDISPLEVEL` no longer exist (`ELIMGSBND`,
-  `ELIMLINPREF`, `MIPSLV.DISPLEVEL`); `MINLGO::Options::METHOD` is `STRATEGY_TYPE`; the Gurobi options of
-  `MINLPBND`, `MINLGO`, `SQuad`, `SElim`, `SRed` are under `MIPSLV.GUROBI`.
-* **Options of the polynomial relaxations**, without aliases for the former names:
-
-  | former name | now |
-  |---|---|
-  | `SQUAD` | `POLY.SQUAD` |
-  | `QUADOPTIM` | `POLY.SQUADOPTIM` |
-  | `DCQUADCUTS` (`bool`), `DCQUADTOL`, `DCQUADMAXRATIO` | `POLY.DCCUTS` (0, 1, 2), `POLY.DCTOL`, `POLY.DCMAXRATIO` for DRLQ; `SCPOLY.DCCUTS`, `SCPOLY.DCTOL`, `SCPOLY.DCMAXRATIO` for SCQ |
-  | `PSDQUADCUTS` | `POLY.PSDCUTS` for the quadratisation and DRLQ; `SCPOLY.PSDCUTS` for SCQ |
-  | `SCQUAD` | `SCPOLY.SQUAD`; its `BASIS` is that of SCQ, `SCPOLY.BASIS` that of SCDRL |
-  | `MONSCALE` | `SCPOLY.SCALE` |
-
-  Keys of the option file of `MINLGO`, section `[MINLPBND]`: `MONORDER`, `MONOPTIM`, `REDQUADCUTS`, `PSDQUADCUTS` are
-  `POLYORDER`, `POLYOPTIM`, `POLYREDUC`, `POLYPSDCUTS`; `DCQUADCUTS`, `DCQUADTOL`, `DCQUADMAXRATIO` are `POLYDCCUTS`,
-  `POLYDCTOL`, `POLYDCMAXRATIO`; new: `SCPOLYBASIS`, `SCPOLYSCALE`, `SCPOLYPRODUCT`, `SCPOLYQUADBASIS`, `SCPOLYORDER`,
-  `SCPOLYREDUC`, `SCPOLYPSDCUTS`, `SCPOLYDCCUTS`, `SCPOLYDCTOL`, `SCPOLYDCMAXRATIO`.  A file with a former key is
-  refused with an error that names it (`test/MINLGO/canon.opt` has the new ones).  `POLYORDER` and `POLYOPTIM` set
-  the bounder of the search alone: `MONORDER` and `MONOPTIM` were also copied to the bounder of the presolve, which
-  does not quadratise.
 
 ### Known gaps
 
-* Strategy `NCVX` of `MINLGO`, and `SQuadOpt::optimize`, need Gurobi; with HiGHS or CPLEX alone, use `PWREF`, `FSBB` or `RSBB`.
-* Gurobi 12 is supported but not tested at run time (only its expression tree for `tanh`); 13 and 14 are, also
-  through the library of gurobipy with a licence of the user's own.  CPLEX is tested with the Community Edition of
-  CPLEX 22.2 (package cplex) only, on models within its limits.  The loading of Gurobi and CPLEX is tested under Linux
-  only.
-* `NLPSLV_TORCH` handles bound constraints only.
-* The interval libraries PROFIL and FILIB++ and `CANON_WITH_HSL` are not tested; the build is tested under Linux with
-  GCC only.
+* **Gurobi needed:** the strategy `NCVX` of `MINLGO`, and `SQuadOpt::optimize`; with HiGHS or CPLEX alone, use
+  `PWREF`, `FSBB` or `RSBB`.
+* **Releases of Gurobi and CPLEX tested:** Gurobi 12 is supported but not tested at run time (only its expression tree
+  for `tanh`); 13 and 14 are, also through the library of gurobipy with a licence of the user's own, under Linux
+  only.  CPLEX is tested with CPLEX Optimization Studio 22.1.2 under Linux, and with the Community Edition of CPLEX
+  22.2 (package cplex) in the checks of the wheels on the three systems, on models within its limits.
+* **`NLPSLV_TORCH`** handles bound constraints only.
+* **Builds not tested:** the interval libraries PROFIL and FILIB++, and `CANON_WITH_HSL`.  The CMake build from source
+  is tested under Linux with GCC; the wheels are built with GCC (Linux), Apple Clang (macOS) and ClangCL (Windows).
 * **The Chebyshev models in the monomial basis without scaling are refused**: `SCPOLY.BASIS = MONOM` with the method
   SCDRL, or `SCPOLY.SQUAD.BASIS = MONOM` with SCQ, and `SCPOLY.SCALE` off (`MINLPBND::refused_options`).  MC++ 5.2.1
   returns a wrong polynomial when it converts a model in several variables to the model variables (from the order 2
@@ -667,10 +679,11 @@ gaps.
   `SCPOLY.SCALE` is off by default in `MINLGO`: with the monomial basis, set it (`MINLPBND.SCPOLYSCALE = 1` in an
   option file).  Lost with it until CANON is built against MC++ 5.2.2: the monomials of SCDRL in the model variables,
   shared with the factors that DRL relaxes.
-* `SPoly<>::options.BASIS` is static in MC++: environments of `SQuad`, `SElim` or `MINLPREF` working in different bases
-  on several threads are not safe.
-* `test/AMPLIO/check_amplio.sh`, which compares the reader with the AMPL solver library, is run by hand (it needs ASL).
-* The route `NL` of the reader of GAMS files depends on what the solver CONVERT of GAMS writes: it is tested with GAMS
+* **`SPoly<>::options.BASIS` is static in MC++:** environments of `SQuad`, `SElim` or `MINLPREF` working in different
+  bases on several threads are not safe.
+* **`test/AMPLIO/check_amplio.sh`**, which compares the reader with the AMPL solver library, is run by hand (it
+  needs ASL).
+* **Reader of GAMS files:** the route `NL` depends on what the solver CONVERT of GAMS writes: it is tested with GAMS
   54.7 and 55.1 (package gamspy_base) under Linux, not with a GAMS that reads the options of CONVERT from
-  `convertd.opt`.  The route `API` does not translate `centropy` and `edist`, and does not work on MS-Windows, where
+  `convertd.opt`.  The route `API` does not translate `centropy` and `edist`, and does not work on Windows, where
   the GAMS libraries do not load the control file of the model (GAMS 55.1 of gamspy_base, in the wheel checks).
