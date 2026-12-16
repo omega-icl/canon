@@ -720,8 +720,12 @@ restores the former behaviour is given where there is one.  The entries further 
   `SCPOLY.SCALE` is off by default in `MINLGO`: with the monomial basis, set it (`MINLPBND.SCPOLYSCALE = 1` in an
   option file).  Lost with it until CANON is built against MC++ 5.2.2: the monomials of SCDRL in the model variables,
   shared with the factors that DRL relaxes.
-* **`SPoly<>::options.BASIS` is static in MC++:** environments of `SQuad`, `SElim` or `MINLPREF` working in different
-  bases on several threads are not safe.
+* **`mc::SPoly<>::options` is static in MC++** (the default basis `BASIS`, `REMZERO` and the display options): one
+  copy for the whole program, shared by every thread -- on Linux, by the Python modules `pymcpp` and `canon` too
+  (`FFPoly.options`, `SPoly.options`).  CANON does not write it, and its results do not depend on the default basis,
+  its polynomials carrying their own (*The basis of the sparse polynomials*, above): its environments in different
+  bases are safe on several threads.  A program that changes these options while CANON runs on another thread is
+  not, and `REMZERO` applies to every environment.
 * **`test/AMPLIO/check_amplio.sh`**, which compares the reader with the AMPL solver library, is run by hand (it
   needs ASL).
 * **Reader of GAMS files:** the route `NL` depends on what the solver CONVERT of GAMS writes: it is tested with GAMS
