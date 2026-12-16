@@ -146,6 +146,13 @@ restores the former behaviour is given where there is one.  The entries further 
   12).  `MIPSLV::available(GUROBI)` is true when the library is found and starts an environment, i.e. finds a
   licence; the licence that comes with gurobipy from pip is refused outside gurobipy itself.  Errors of the library
   are `mc::GRBException` (message and error code, as the C++ API's `GRBException`).
+* **The bound of Gurobi on a continuous model that it solves by branch and bound** (`MIPSLV_GUROBI`, non-convex
+  quadratic constraints or objective): Gurobi 14 no longer counts such a model as a MIP (attribute `IsMIP`, which
+  Gurobi 13 sets), and the bound returned was then the objective value of its best point -- not a bound short of
+  optimality.  `NCVX` on `orth_d3m6` reported 0.7071051 after 300 s, the value of Gurobi's point less the back-off of
+  `SAFELP`, where Gurobi's bound was 0.157 (gap 78 %).  The bound is now `ObjBound` whenever Gurobi gives one, and the
+  objective value otherwise.  With Gurobi 14, the bounds of `NCVX` on continuous models were overstated by up to the
+  gap of the relaxation: its MIP gap (`MIPRELGAP`, `MIPABSGAP`) when solved, its whole gap at a time limit.
 * **CPLEX loaded at run time** (`mipslv_cplex.hpp`, `cpxapi.hpp`): `MIPSLV_CPLEX` is written on the C callable library
   of CPLEX (it was on Concert Technology, linked at build time), whose library -- CPLEX 20.1 or later -- is loaded
   when the first model is built: from `CANON_CPLEX_LIBRARY`, `CPLEX_HOME` or `CPLEX_STUDIO_DIR<release>`, the Python
@@ -445,6 +452,10 @@ restores the former behaviour is given where there is one.  The entries further 
   presolve of `MINLCP` already did; they held the end values left in the box, so that, with `MINLCP::Options::
   OUTERBOXES`, an outer box could hold feasible points (a binary contracted to 1 left an outer slab with b in
   [0,1]).  Inner, open and unresolved boxes were not affected.
+* **`NCVX` and `PWREF` at the time limit** (`MINLGO`): the point of the relaxation that the MIP solver stopped with is
+  taken as incumbent when it is feasible and better, as after a relaxation solved; the search ended at once and
+  lost it.  `PWREF` with HiGHS in 30 s now ends with the optima of `autocorr_bern20-15` (-5960) and
+  `autocorr_bern25-06` (-960), which the MIP solver had found, where the local searches gave -5872 and -928.
 * **Branching variable from the violation of the nonlinear operations in `MINLGO`** (`MINLGO::Options::BCHVAR`,
   `BCHVIOLRTOL`, `BCHVIOLSPLIT`, new; `MINLPBND::violation_scores`, new).  With `BCHVAR = VIOL` (FSBB, RSBB), the
   variable a node is split on is selected from the violation |w - f(y)| of each nonlinear operation w = f(y) of the

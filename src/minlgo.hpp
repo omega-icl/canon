@@ -1734,6 +1734,7 @@ MINLGO<T>::_optimize_pwr
   _Xbndi.resize( _var.size() ); // storing bounds for local NLP solver
   bool locfeas = false, updinc = false;
   unsigned nrelfail = 0; // consecutive relaxations reported infeasible despite the incumbent
+  bool timeout = false;  // the relaxation stopped at the time limit
   for( ++_iter; ; ++_iter ){
 
     // Set-up and solve MIP relaxation; the best bound is kept, every relaxation bounding the
@@ -1801,8 +1802,11 @@ MINLGO<T>::_optimize_pwr
       case MIP::UNBOUNDED:
         return _finalize( STATUS::UNBOUNDED, os );
       case MIP::TIMELIMIT:
+        // the bound of the MIP solver at the time limit, and its best point, tested below as a
+        // candidate incumbent
         keep_best();
-        return _finalize( STATUS::INTERRUPTED, os );
+        timeout = true;
+        break;
       default:
         _Zrel = Zprev;
         return _finalize( STATUS::FAILED, os );
@@ -1836,6 +1840,12 @@ MINLGO<T>::_optimize_pwr
         _incumbent.p    = _Pval;
       }
     }
+
+    // At the time limit, no time is left for the local search: the search ends with the point of
+    // the relaxation as incumbent if it is better -- which the MIP solver may have found where the
+    // local searches did not -- and with the bound of the relaxation
+    if( timeout )
+      return _finalize( _converged()? STATUS::SUCCESSFUL: STATUS::INTERRUPTED, os );
 
     // Solve local NLP model (integer variable bounds fixed to relaxed solution if MIP)
     for( unsigned i=0; i<_var.size(); i++ ){

@@ -411,12 +411,18 @@ public:
       return _get_dbl( "ObjVal" );
     }
 
-  //! @brief Optimal cost bound after last MIP call
+  //! @brief Optimal cost bound after last MIP call: the bound of the branch and bound of a MIP, and
+  //!        of a continuous model that Gurobi solves by branch and bound -- with non-convex quadratic
+  //!        or nonlinear constraints --, which Gurobi 14 does not count as a MIP (IsMIP); the objective
+  //!        value of a model for which Gurobi gives no ObjBound
   double get_objective_bound
     ()
     const
     {
-      return _get_int( "IsMIP" )? _get_dbl( "ObjBound" ): _get_dbl( "ObjVal" );
+      if( _get_int( "IsMIP" ) ) return _get_dbl( "ObjBound" );
+      double bound = 0.;
+      if( !_GRBlib->getdblattr( _GRBmodel, "ObjBound", &bound ) ) return bound;
+      return _get_dbl( "ObjVal" );
     }
 
   //! @brief Whether the model has integer variables, SOS or general constraints
