@@ -633,6 +633,18 @@ baseline = "PWREF"
 "MAXITER" = 1000
 "REFORM" = 1
 
+# The model rewritten without auxiliary variables (REFORM 1, MINLPBND.SLIFT.NOAUXIL), as FSBB-reform1-noaux: no
+# quadratisation, the breakpoints refine the operations of the model as it is written
+[config.PWREF-reform1-noaux]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-reform1-noaux.keys]
+"MAXITER" = 1000
+"REFORM" = 1
+[config.PWREF-reform1-noaux.set]
+"MINLPBND.SLIFT.NOAUXIL" = true
+
 [config.PWREF-redcuts0]
 strategy = "PWREF"
 stage = 2
