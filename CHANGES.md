@@ -571,6 +571,13 @@ restores the former behaviour is given where there is one.  The entries further 
   all (key `MINLPBND.MIPPOOLSIZE`; 1 by default, the point of the relaxation only), each with its integer variables
   fixed at their rounded values; and, with the new option `PWRMSLOC`, from random starting points as well
   (`MINLPSLV.MSLOC` in all, as in the presolve; off by default).
+* **`PWREF`, relaxations that the MIP solver gets wrong**: a relaxation reported infeasible before any incumbent is
+  found is solved again with `MIPSLV.SAFEBND = SAFEALL` (integer variables relaxed, bound or infeasibility proven)
+  before the model is declared infeasible; and a relaxation bound beyond the incumbent value by more than `CVATOL`
+  and `CVRTOL` -- refuted by the incumbent, which the relaxations hold -- is checked likewise before the incumbent is
+  declared optimal.  HiGHS 1.16 reported both on badly scaled relaxations (coefficients and bounds from 1e-7 to
+  6e5): `wastewater05m2` ended INFEASIBLE, and `ex6_1_1` SUCCESSFUL with a bound of -0.000484, above the optimum
+  -0.0201983.
 
 ### Model readers
 

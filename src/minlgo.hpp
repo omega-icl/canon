@@ -128,9 +128,11 @@ The relaxations are solved with the safe bounds of mc::MINLPBND by default (<tt>
 
 During presolve, a subproblem that holds the incumbent value -- as a cut, or through the variable bounds tightened with it -- and is found infeasible proves that no point improves on the incumbent: presolve then terminates with status SUCCESSFUL and the best bound equal to the incumbent value, and mc::MINLGO::optimize returns at once. This is checked first: if the relaxation of the model in its declared box, without the incumbent value, is infeasible too, the relaxation is invalid and the status is FAILED.
 
-In the iterations of PWREF, a relaxation holds the incumbent in exact arithmetic, the box and the cut on the objective being derived from its value, so that a relaxation found infeasible is checked before the incumbent is declared optimal:
-- with the cut (mc::MINLGO::Options::CUTINC), it is solved again without it, and its bound applies;
-- still infeasible, it is solved again with <tt>MIPSLV.SAFEBND = SAFEALL</tt>, i.e. with its integer variables relaxed and its infeasibility proven. Proven infeasible, no point improves on the incumbent (up to its feasibility tolerance): status SUCCESSFUL, unless the relaxation of the model in its declared box is infeasible too, in which case it is invalid (status FAILED). Feasible, its proven bound applies. Undecided, the MIP solver has failed on this relaxation: the previous bound is kept, the relaxation is refined by bisection, the iteration is flagged <tt>f</tt> in the display, and the search ends with status FAILED after more than three such iterations in a row.
+In the iterations of PWREF, a relaxation holds the incumbent in exact arithmetic, the box and the cut on the objective being derived from its value, so that a relaxation found infeasible, or with a bound beyond the incumbent value by more than the convergence tolerances (mc::MINLGO::Options::CVATOL and mc::MINLGO::Options::CVRTOL), is checked before the incumbent is declared optimal:
+- found infeasible with the cut (mc::MINLGO::Options::CUTINC), it is solved again without it, and its bound applies;
+- still infeasible, or with a bound beyond the incumbent value, it is solved again with <tt>MIPSLV.SAFEBND = SAFEALL</tt>, i.e. with its integer variables relaxed, and its bound or infeasibility proven. Proven infeasible, no point improves on the incumbent (up to its feasibility tolerance): status SUCCESSFUL, unless the relaxation of the model in its declared box is infeasible too, in which case it is invalid (status FAILED). Feasible, its proven bound applies. Undecided, the MIP solver has failed on this relaxation: the previous bound is kept, the relaxation is refined by bisection, the iteration is flagged <tt>f</tt> in the display, and the search ends with status FAILED after more than three such iterations in a row.
+
+Without an incumbent, a relaxation found infeasible is likewise solved again with <tt>MIPSLV.SAFEBND = SAFEALL</tt>: proven infeasible, the model is infeasible (status INFEASIBLE); feasible, its proven bound applies and the search goes on; undecided, the relaxation is refined by bisection as above. Some MIP solvers (HiGHS especially) report relaxations with coefficients and bounds over many orders of magnitude infeasible, or with a bound too high, where they are not.
 
 \section sec_MINLGO_pwref How does PWREF proceed?
 
@@ -1754,16 +1756,25 @@ MINLGO<T>::_optimize_pwr
     if( flag == MIP::INFEASIBLE && cutinc )
       flag = _solve_relax( _Xbnd.data(), _Pval.data(), nullptr,
                            options.INIINC? _incumbent.x.data(): nullptr, false, nullptr, os );
-    // Still infeasible: verified with the safe bounds SAFEALL, under which the relaxation is
-    // solved with its integer variables relaxed and its infeasibility proven; it otherwise gives
-    // a proven bound and a point, or is undecided (INFORUNBND) if the MIP solver failed
+    // Still infeasible, with or without an incumbent: verified with the safe bounds SAFEALL, under
+    // which the relaxation is solved with its integer variables relaxed and its infeasibility
+    // proven; it otherwise gives a proven bound and a point, or is undecided (INFORUNBND) if the
+    // MIP solver failed. A bound beyond the incumbent value by more than the convergence
+    // tolerances is refuted by the incumbent, which the relaxation holds: it is verified likewise
+    auto beyond_incumbent = [&](){
+      return !_incumbent.x.empty() && _objscal*_Zrel > _objscal*_Zinc
+          && std::fabs( _Zinc - _Zrel ) > options.CVATOL
+          && std::fabs( _Zinc - _Zrel ) > 0.5 * options.CVRTOL * std::fabs( _Zinc + _Zrel );
+    };
     bool verified = false;
-    if( flag == MIP::INFEASIBLE && !_incumbent.x.empty()
+    if( ( flag == MIP::INFEASIBLE
+       || ( ( flag == MIP::OPTIMAL || flag == MIP::SUBOPTIMAL ) && beyond_incumbent() ) )
      && _MINLPBND.options.MIPSLV.SAFEBND != MIP::SAFEALL ){
       auto const SAFEBND = _MINLPBND.options.MIPSLV.SAFEBND;
       _MINLPBND.options.MIPSLV.SAFEBND = MIP::SAFEALL;
       flag = _solve_relax( _Xbnd.data(), _Pval.data(), nullptr,
-                           options.INIINC? _incumbent.x.data(): nullptr, false, nullptr, os );
+                           options.INIINC && !_incumbent.x.empty()? _incumbent.x.data(): nullptr,
+                           false, nullptr, os );
       _MINLPBND.options.MIPSLV.SAFEBND = SAFEBND;
       verified = true;
     }
@@ -1774,7 +1785,7 @@ MINLGO<T>::_optimize_pwr
         keep_best();
         break;
       case MIP::INFEASIBLE:
-        // Without an incumbent the model is infeasible
+        // Without an incumbent the model is infeasible (proven)
         if( _incumbent.x.empty() ){
           _Zrel = _objscal * BASE_OPT::INF;
           return _finalize( STATUS::INFEASIBLE, os );
@@ -1787,8 +1798,9 @@ MINLGO<T>::_optimize_pwr
         _Zrel = _Zinc;
         return _finalize( STATUS::SUCCESSFUL, os );
       case MIP::INFORUNBND:
-        // The MIP solver reported the relaxation infeasible, which is not proven: the previous
-        // bound is kept and the relaxation refined by bisection, up to three times in a row
+        // The MIP solver reported the relaxation infeasible, or a bound beyond the incumbent, and
+        // the solve of its LP relaxation does not settle it: the previous bound is kept and the
+        // relaxation refined by bisection, up to three times in a row
         if( !verified ){
           _Zrel = Zprev;
           return _finalize( STATUS::FAILED, os );
@@ -1796,7 +1808,7 @@ MINLGO<T>::_optimize_pwr
         _Zrel = Zprev;
         if( ++nrelfail > 3 ){
           if( options.DISPLEVEL )
-            os << "# WARNING: THE MIP SOLVER REPORTS THE RELAXATION INFEASIBLE WHILE THE INCUMBENT IS FEASIBLE" << std::endl;
+            os << "# WARNING: THE MIP SOLVER FAILS ON THE RELAXATION" << std::endl;
           return _finalize( STATUS::FAILED, os );
         }
         relfail = true;
