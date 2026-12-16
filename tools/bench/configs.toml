@@ -440,6 +440,19 @@ baseline = "FSBB-reform1"
 [config.FSBB-scdrl3-reform1.set]
 "MINLPBND.SCMODPROP" = 3
 
+# Order 3 on the model rewritten without auxiliary variables (MINLPBND.SLIFT.NOAUXIL): the Chebyshev models follow
+# each function down to the model variables, as without reformulation, through the monomials in their single form
+[config.FSBB-scdrl3-reform1-noaux]
+strategy = "FSBB"
+stage = 2
+baseline = "FSBB-scdrl3"
+[config.FSBB-scdrl3-reform1-noaux.keys]
+"REFORM" = 1
+"MINLPBND.RELAXMETH" = "DRL,SCDRL"
+[config.FSBB-scdrl3-reform1-noaux.set]
+"MINLPBND.SCMODPROP" = 3
+"MINLPBND.SLIFT.NOAUXIL" = true
+
 [config.FSBB-scdrl5]
 strategy = "FSBB"
 stage = 2
@@ -532,6 +545,17 @@ stage = 2
 baseline = "RSBB"
 [config.RSBB-nolinpref.keys]
 "MINLPBND.ELIMLINPREF" = 0
+
+# The model rewritten without auxiliary variables (REFORM 1, MINLPBND.SLIFT.NOAUXIL), after the elimination: the
+# reformulation reaches the functions that are not held in the reduced-space operation
+[config.RSBB-reform1-noaux]
+strategy = "RSBB"
+stage = 2
+baseline = "RSBB"
+[config.RSBB-reform1-noaux.keys]
+"REFORM" = 1
+[config.RSBB-reform1-noaux.set]
+"MINLPBND.SLIFT.NOAUXIL" = true
 
 # Branching variable from the violation of the results of the reduced-space operation, shared among the variables
 # they depend on nonlinearly (BCHVAR = VIOL; RSBB keeps RGREL by default)
