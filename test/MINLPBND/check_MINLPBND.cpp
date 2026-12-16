@@ -844,6 +844,30 @@ int main( int argc, char** argv )
            "HS071, DRL with BKPTVARS = ORIGVARS: " << o1 << " breakpoints on the 4 original variables (" << n1
            << " on all the variables of the image); bound " << olb2 << " <= f* = " << P.fstar );
     CHECK( OPT().BKPTDELTA == 0. && OPT().BKPTVARS == OPT::ALLVARS, "BKPTDELTA is 0 and BKPTVARS is ALLVARS by default" );
+
+    // A variable whose cuts are all left out of the relaxation -- here those of the product c*b*a,
+    // over ranges of up to 1e29 -- has no value at the point of the relaxation: the refinement
+    // places no breakpoint on it, where it stopped with MIPSLV::Exceptions::VARIABLE. The minimum
+    // of x*u - x^2 over [0,3]x[-1,2] is -12
+    {
+      mc::FFGraph DAG; TB B; setopt( B );
+      mc::FFVar x( &DAG ), u( &DAG ), a( &DAG ), b( &DAG ), c( &DAG ), w( &DAG );
+      B.set_dag( &DAG ); B.add_var( x, 0, 3 ); B.add_var( u, -1, 2 ); B.add_var( a, -1e29, 1e29 );
+      B.add_var( b, -1e29, 1e29 ); B.add_var( c, -1e28, 1e28 ); B.add_var( w, -mc::BASE_OPT::INF, mc::BASE_OPT::INF );
+      B.set_obj( mc::BASE_OPT::MIN, x*u - sqr( x ) );
+      B.add_ctr( mc::BASE_OPT::EQ, w - c*b*a );
+      unsigned nadd = 0; double lb = -1e30; bool thrown = false;
+      try{
+        B.setup();
+        B.relax_model();
+        nadd = B.refine_polrelax();
+        int const stat = B.relax_model();
+        lb = ( stat == 0 || stat == 1 )? B.relax_solver()->get_objective_bound(): -1e30;
+      }
+      catch( ... ){ thrown = true; }
+      CHECK( !thrown && nadd > 0 && std::fabs( lb + 12 ) < 1e-6,
+             "variables left out of the relaxation get no breakpoint: " << nadd << " added, refined bound " << lb << " = f* = -12" );
+    }
   }
 
   // Refinement of the polynomial relaxations (DRLQ, SCDRL, SCQ): the monomials are variables of the

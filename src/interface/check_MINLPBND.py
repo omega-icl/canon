@@ -538,6 +538,21 @@ def main():
            "HS071, DRL with BKPTVARS = ORIGVARS: %d breakpoints on the 4 original variables (%d on all the variables of the image); bound %.8g <= f* = %.8g" % ( o1, n1, olb2, fstar ) )
     check( O().BKPTDELTA == 0. and O().BKPTVARS == O.ALLVARS, "BKPTDELTA is 0 and BKPTVARS is ALLVARS by default" )
 
+    # A variable whose cuts are all left out of the relaxation -- here those of the product c*b*a,
+    # over ranges of up to 1e29 -- has no value at the point of the relaxation: the refinement
+    # places no breakpoint on it, where it stopped with MIPSLV::Exceptions::VARIABLE. The minimum
+    # of x*u - x^2 over [0,3]x[-1,2] is -12
+    B = MINLPBND(); setopt( B ); DAG = pymc.FFGraph()
+    x, u, a, b, c, w = X = [ pymc.FFVar( DAG, n ) for n in ( "x", "u", "a", "b", "c", "w" ) ]
+    B.set_dag( DAG ); B.set_decision( X, [ 0., -1., -1e29, -1e29, -1e28, -INF ], [ 3., 2., 1e29, 1e29, 1e28, INF ], [ 0 ]*6 )
+    B.set_objective( B.MIN, x*u - pymc.sqr( x ) ); B.add_constraint( B.EQ, w - c*b*a )
+    try:
+      B.setup(); B.relax_model(); nadd = B.refine_polrelax(); lb = bound( B, B.relax_model() ); err = ""
+    except Exception as e:
+      nadd, lb, err = 0, -1e30, str( e )
+    check( not err and nadd > 0 and near( lb, -12. ),
+           "variables left out of the relaxation get no breakpoint: %d added, refined bound %g = f* = -12%s" % ( nadd, lb, err and " (" + err + ")" ) )
+
   print( "\n=== COPIES AND LIFETIMES" )
   B = MINLPBND(); setopt( B ); MODELS["EX6_1_4"][0]( B ); configurations()["LIFT+QUAD+DRLQ"]( B )
   fstar = MODELS["EX6_1_4"][1]

@@ -363,6 +363,13 @@ restores the former behaviour is given where there is one.  The entries further 
   the bound -0.75 at level 1 and 0 at level 3, with two variables in both.  On `tuncphd_29`, where a reduction
   constraint is appended and the flattening was relaxed before, level 1 with `NOAUXIL` goes from 7 nodes, the
   expanded model, to 159, about the 155 of the model as read; level 3 with `NOAUXIL` has the 7 nodes.
+* **The refinement with breakpoints skips the variables left out of the relaxation** (`MINLPBND::refine_polrelax`,
+  strategy `PWREF` of `MINLGO`): a variable of the polyhedral image whose cuts all have a coefficient or a
+  right-hand side that is not finite -- a product of variables with ranges of 1e28 and more, say -- is in no cut of
+  the MIP, and the query of its value at the point of the relaxation stopped the search with
+  `MIPSLV::Exceptions::VARIABLE` (the interfaces of Gurobi, CPLEX and HiGHS refuse it alike).  It gets no breakpoint
+  at that point now.  Seen with `PWREF` on `ex7_3_4` of MINLPLib at `REFORM` 0, 1 and 3, at the first refinement; not
+  with the default `REFORM = 2`.
 * **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
   equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
 

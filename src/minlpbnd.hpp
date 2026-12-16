@@ -1884,10 +1884,17 @@ MINLPBND<T>::refine_polrelax
     return std::make_pair( xl, xu );
   };
 
-  // Breakpoints at the point of the relaxation, and around it
+  // Breakpoints at the point of the relaxation, and around it. A variable whose cuts all have a
+  // coefficient or a right-hand side that is not finite -- a product of very wide ranges, say --
+  // is not in the relaxation, which these cuts are left out of: it has no value there
   if( _MIPSLV->has_solution() ){
     for( auto pv : vars ){
-      double const Xval = _MIPSLV->get_variable( *pv );
+      double Xval;
+      try{ Xval = _MIPSLV->get_variable( *pv ); }
+      catch( typename MIP::Exceptions const& e ){
+        if( e.ierr() == MIP::Exceptions::VARIABLE ) continue;
+        throw;
+      }
       auto const [xl,xu] = active( pv, Xval );
       add( pv, Xval );
       if( options.BKPTDELTA > 0. ){
