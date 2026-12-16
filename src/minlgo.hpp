@@ -137,7 +137,7 @@ In the iterations of PWREF, a relaxation holds the incumbent in exact arithmetic
 After presolve (local search, bound tightening), each iteration:
 -# solves the piecewise-linear relaxation with mc::MINLPBND, to gaps <tt>MINLPBND.MIPSLV.MIPRELGAP</tt> and <tt>MIPABSGAP</tt> of at most a tenth of mc::MINLGO::Options::CVRTOL and mc::MINLGO::Options::CVATOL; the best bound over the iterations is kept;
 -# takes the point of the relaxation as incumbent if it is better, and feasible in the model within mc::MINLGO::Options::FEASTOL, integrality included;
--# runs the local search from that point, with the integer variables fixed at their rounded values. A local solution is feasible if it satisfies the bounds and constraints within mc::MINLGO::Options::FEASTOL, or else within <tt>MINLPSLV.NLPSLV.FEASREL</tt> relative to the size of the terms (mc::NLPSLV::is_feasible_scaled), which accepts the solutions that the NLP solver pushes slightly out of the bounds;
+-# runs the local search from that point, with the integer variables fixed at their rounded values -- also from random starting points with mc::MINLGO::Options::PWRMSLOC (<tt>MINLPSLV.MSLOC</tt> local searches in all, within a bounded box), and from each other feasible solution of the relaxation that the MIP solver kept, up to <tt>MINLPBND.MIPSLV.POOLSIZE</tt> solutions in all (mc::MIPSLV::Options::POOLSIZE; 1 by default: the point of the relaxation only). A local solution is feasible if it satisfies the bounds and constraints within mc::MINLGO::Options::FEASTOL, or else within <tt>MINLPSLV.NLPSLV.FEASREL</tt> relative to the size of the terms (mc::NLPSLV::is_feasible_scaled), which accepts the solutions that the NLP solver pushes slightly out of the bounds;
 -# stops if the gap between the incumbent value and the best bound is within mc::MINLGO::Options::CVATOL or mc::MINLGO::Options::CVRTOL (status SUCCESSFUL), or after mc::MINLGO::Options::MAXITER iterations if not 0, or at mc::MINLGO::Options::TIMELIMIT (status INTERRUPTED);
 -# refines the relaxation with mc::MINLPBND::refine_polrelax: breakpoints at the point of the relaxation, also at a distance of the width of its active interval divided by <tt>MINLPBND.BKPTDELTA</tt> on either side if nonzero, and at the incumbent with mc::MINLGO::Options::BKPTINC (at the first refinement and whenever the incumbent changes), for the variables selected by <tt>MINLPBND.BKPTVARS</tt>. If nothing new is added, the widest interval of each variable is bisected; the search ends with status INTERRUPTED when no interval is left to divide. With the polynomial relaxations of <tt>MINLPBND.RELAXMETH</tt> (DRLQ, SCDRL, SCQ), the monomials are among the variables given breakpoints when <tt>MINLPBND.BKPTVARS</tt> selects all of them (default); those of SCDRL and SCQ are in the scaled variables of the Chebyshev models, which the other settings of <tt>MINLPBND.BKPTVARS</tt> leave out, and the remainder of a model narrows with the variable bounds only, not with breakpoints. The outer approximation of the convex side of a univariate term has at most <tt>MINLPBND.SANDWICHMAX</tt> cuts over its range, and the cuts at the breakpoints are added to them (<tt>MINLPBND.SANDWICHBKPT = 1</tt>, default; mc::PolImg::Options::SANDWICH_ADDBKPT), so that the relaxation only tightens from a refinement to the next over a given box. With <tt>MINLPBND.SANDWICHBKPT = 0</tt> the cuts at the breakpoints count in that number and take the place of others, which saves a few cuts for each term, and a refinement need not raise the bound;
 -# tightens the variable bounds with the incumbent value, on the continuous relaxation (<tt>MINLPBND.OBBTCONT = 1</tt>, default) or on the relaxation with its partitions (<tt>MINLPBND.OBBTCONT = 0</tt>). The latter takes fewer iterations on small models, but the bounds it gives rest on the bounds reported by the MIP solver, which are not proven (see mc::MIPSLV::Options::SAFEBND).
@@ -346,6 +346,8 @@ public:
     bool        CUTINC;
     //! @brief Add a break-point at incumbent in relaxed problem
     bool        BKPTINC;
+    //! @brief With PWREF, local searches from random starting points as well after each relaxation (MINLPSLV.MSLOC in all, within a bounded box), as in the presolve [Default: false]
+    bool        PWRMSLOC;
     //! @brief Feasibility tolerance 
     double      FEASTOL;
     //! @brief Convergence absolute tolerance
@@ -1852,13 +1854,38 @@ MINLGO<T>::_optimize_pwr
       if( _vartyp[i] ) _Xbndi[i] = std::round( _Xrel[i] );
       else             _Xbndi[i] = _Xbnd[i];
     }
-    locfeas = relfail? false: _solve_local( _Xrel.data(), _Xbndi.data(), _Pval.data(), false, nullptr, os );
+    locfeas = relfail? false: _solve_local( _Xrel.data(), _Xbndi.data(), _Pval.data(), options.PWRMSLOC,
+                                            nullptr, os );
 
     // Update incumbent
     if( locfeas && _objscal*_Zinc > _objscal*(_solution.f[0]+_Zcor) ){
       updinc = true;
       _Zinc = _solution.f[0] + _Zcor;
       _incumbent = _solution;
+    }
+
+    // Local searches from the other solutions of the relaxation that the MIP solver kept
+    // (MINLPBND.MIPSLV.POOLSIZE), with their integer variables fixed likewise; a point equal to
+    // the point of the relaxation, or to one searched from already, is passed over
+    size_t const npool = relfail? 0: _MINLPBND.relax_solver()->solution_count();
+    std::vector<std::vector<double>> Xdone( 1, _Xrel );
+    std::vector<double> Xpool( _var.size() );
+    for( size_t k=1; k<npool; ++k ){
+      for( unsigned i=0; i<_var.size(); i++ )
+        Xpool[i] = _MINLPBND.relax_solver()->get_variable( _var[i], k );
+      if( std::find( Xdone.begin(), Xdone.end(), Xpool ) != Xdone.end() ) continue;
+      Xdone.push_back( Xpool );
+      for( unsigned i=0; i<_var.size(); i++ ){
+        if( _vartyp[i] ) _Xbndi[i] = std::round( Xpool[i] );
+        else             _Xbndi[i] = _Xbnd[i];
+      }
+      if( !_solve_local( Xpool.data(), _Xbndi.data(), _Pval.data(), false, nullptr, os ) ) continue;
+      locfeas = true;
+      if( _objscal*_Zinc > _objscal*(_solution.f[0]+_Zcor) ){
+        updinc = true;
+        _Zinc = _solution.f[0] + _Zcor;
+        _incumbent = _solution;
+      }
     }
 
     // Intermediate display
@@ -2355,6 +2382,7 @@ MINLGO<T>::Options::reset
   INIINC         = 1;
   CUTINC         = 0;
   BKPTINC        = 0;
+  PWRMSLOC       = false;
   FEASTOL        = 1e-5;
   CVATOL         = 1e-5;
   CVRTOL         = 1e-3;
@@ -2487,6 +2515,7 @@ MINLGO<T>::Options::_add_mip_keys
     ( key("DISPLEVEL").c_str(),     opt::value<int>(&MIPOPT.DISPLEVEL),           txt("display level of MIP solver").c_str() )
     ( key("OUTPUTFILE").c_str(),    opt::value<std::string>(&MIPOPT.OUTPUTFILE),  txt("output file for MIP model").c_str() )
     ( key("MAXTHREAD").c_str(),     opt::value<unsigned>(&MIPOPT.THREADS),        txt("number of threads used by MIP solver").c_str() )
+    ( key("POOLSIZE").c_str(),      opt::value<unsigned>(&MIPOPT.POOLSIZE),       txt("number of solutions of a solve read from MIP solver, the best one first").c_str() )
     ( key("PRESOLVE").c_str(),      opt::value<int>(&KEYS.PRESOLVE),              txt("presolve level in MIP solver (GUROBI: -1 to 2; CPLEX, HIGHS: 0 or 1)").c_str() )
     ( key("WARMSTART").c_str(),     opt::value<int>(&KEYS.WARMSTART),             txt("use of warm start information for LP optimization").c_str() )
     ( key("FOCUS").c_str(),         opt::value<int>(&KEYS.FOCUS),                 txt("control strategy between finding feasible solutions and proving optimality (GUROBI, CPLEX)").c_str() )
@@ -2522,6 +2551,7 @@ MINLGO<T>::Options::_add_keys
     ( "INIINC",           opt::value<bool>(&INIINC),              "initialize relaxation at current incumbent point" )
     ( "CUTINC",           opt::value<bool>(&CUTINC),              "add cut at current incumbent in relaxation" )
     ( "BKPTINC",          opt::value<bool>(&BKPTINC),             "add breakpoint at current incumbent in piecewise relaxation" )
+    ( "PWRMSLOC",         opt::value<bool>(&PWRMSLOC),            "PWREF: local searches from random starting points as well after each relaxation" )
     ( "MAXITER",          opt::value<unsigned>(&MAXITER),         "maximal number of relaxations (NCVX, PWREF) or nodes (FSBB, RSBB); 0: no limit (taken as 1 with NCVX)" )
     ( "TIMELIMIT",        opt::value<double>(&TIMELIMIT),         "overall runtime limit" )
     ( "DISPLEVEL",        opt::value<int>(&DISPLEVEL),            "overall display level" )
@@ -2632,6 +2662,7 @@ MINLGO<T>::Options::operator=
   INIINC           = other.INIINC;
   CUTINC           = other.CUTINC;
   BKPTINC          = other.BKPTINC;
+  PWRMSLOC         = other.PWRMSLOC;
   FEASTOL          = other.FEASTOL;
   CVATOL           = other.CVATOL;
   CVRTOL           = other.CVRTOL;
@@ -3030,6 +3061,8 @@ MINLGO<T>::Options::display
      << (CUTINC?'Y':'N') << std::endl;
   os << std::setw(60) << "  INCUMBENT BREAKPOINT"
      << (BKPTINC?'Y':'N') << std::endl;
+  os << std::setw(60) << "  MULTISTART LOCAL SEARCH AFTER EACH RELAXATION"
+     << (PWRMSLOC?'Y':'N') << std::endl;
   os << std::setw(60) << "  MAXIMAL ITERATIONS"
      << MAXITER << std::endl;
   os << std::setw(60) << "  TIME LIMIT (SEC)"

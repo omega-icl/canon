@@ -128,6 +128,7 @@ public:
         MIPABSGAP        = 1e-10;
         TIMELIMIT        = 6e2;
         THREADS          = 0;
+        POOLSIZE         = 1;
         DISPLEVEL        = 1;
         DUALRAY          = false;
         OUTPUTFILE.clear();
@@ -170,6 +171,7 @@ public:
         MIPABSGAP         = options.MIPABSGAP;
         TIMELIMIT         = options.TIMELIMIT;
         THREADS           = options.THREADS;
+        POOLSIZE          = options.POOLSIZE;
         DISPLEVEL         = options.DISPLEVEL;
         DUALRAY           = options.DUALRAY;
         OUTPUTFILE        = options.OUTPUTFILE;
@@ -199,6 +201,8 @@ public:
     double TIMELIMIT;
     //! @brief Limits the number of threads used by the solver. The default value of 0 lets HiGHS decide.
     unsigned THREADS;
+    //! @brief Largest number of solutions returned by get_variable, see mc::MIPSLV::Options::POOLSIZE: the improving solutions of the branch and bound, kept with the HiGHS option mip_improving_solution_save where POOLSIZE is above 1.
+    unsigned POOLSIZE;
     //! @brief Enables or disables solver output. The default value of 1 shows the solver iterations and results.
     int DISPLEVEL;
     //! @brief Whether a ray proving infeasibility is wanted from an infeasible LP, see mc::MIPSLV::Options::SAFEBND. No effect in HiGHS, which returns one whenever its simplex solver finds the LP infeasible.
@@ -309,6 +313,44 @@ public:
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_HIGHS - Error: Querying non-partipating variable");
       return _HGSmodel->getSolution().col_value[itv->second];
+    }
+
+  //! @brief Number of solutions of the last MIP call that get_variable returns: the solution, and
+  //!        the improving solutions found before it (at most options.POOLSIZE in all)
+  size_t solution_count
+    ()
+    const
+    {
+      if( !has_solution() ) return 0;
+      size_t const n = _HGSmodel->getSavedMipSolutions().size();
+      return std::min<size_t>( std::max<size_t>( n, 1 ), std::max( 1u, options.POOLSIZE ) );
+    }
+
+  //! @brief Value of PolImg variable <a>X</a> in the solution <a>k</a> of the last MIP call: the
+  //!        solution for k = 0, the improving solutions found before it, the latest first, after
+  //!        that
+  double get_variable
+    ( PolVar<T> const& X, size_t const k )
+    const
+    {
+      auto itv = _MIPvar.find( const_cast<PolVar<T>*>(&X) );
+      if( itv == _MIPvar.end() )
+        throw std::runtime_error("MIPSLV_HIGHS - Error: Querying non-partipating variable");
+      return _get_pool( itv->second, k );
+    }
+
+  //! @brief Value of DAG variable <a>X</a> in the solution <a>k</a> of the last MIP call
+  double get_variable
+    ( FFVar const& X, size_t const k )
+    const
+    {
+      auto itp = _POLenv->Vars().find( X.id() );
+      if( itp == _POLenv->Vars().end() )
+        throw std::runtime_error("MIPSLV_HIGHS - Error: Querying variable not registered in polyhedral image");
+      auto itv = _MIPvar.find( itp->second );
+      if( itv == _MIPvar.end() )
+        throw std::runtime_error("MIPSLV_HIGHS - Error: Querying non-partipating variable");
+      return _get_pool( itv->second, k );
     }
 
   //! @brief Optimal cost value after last MIP call
@@ -441,6 +483,17 @@ protected:
   //! @brief Set options of MIP solver
   void _set_options
     ();
+
+  //! @brief Value of column <a>j</a> in the solution <a>k</a> (see get_variable): the improving
+  //!        solutions are saved in the order found, the solution itself last
+  double _get_pool
+    ( HighsInt const j, size_t const k )
+    const
+    {
+      auto const& saved = _HGSmodel->getSavedMipSolutions();
+      if( !k || k >= saved.size() ) return _HGSmodel->getSolution().col_value[j];
+      return saved[saved.size()-1-k].col_value[j];
+    }
 
   //! @brief Append variable to MIP model
   std::pair<typename t_MIPVar::iterator,bool> _add_var
@@ -906,6 +959,9 @@ MIPSLV_HIGHS<T>::_set_options
     Highs::resetGlobalScheduler( true );
   nthreads = (long)options.THREADS;
   _HGSmodel->setOptionValue( "threads", (HighsInt)options.THREADS );
+
+  // Improving solutions of the branch and bound, kept for get_variable
+  _HGSmodel->setOptionValue( "mip_improving_solution_save", options.POOLSIZE > 1 );
 }
 
 template <typename T>
@@ -924,6 +980,7 @@ const
       << std::setw(20) << "  MIPRELGAP"         << MIPRELGAP                     << std::endl
       << std::setw(20) << "  MIPABSGAP"         << MIPABSGAP                     << std::endl
       << std::setw(20) << "  THREADS"           << THREADS                       << std::endl
+      << std::setw(20) << "  POOLSIZE"          << POOLSIZE                      << std::endl
       << std::setw(20) << "  TIMELIMIT"         << (TIMELIMIT>0?TIMELIMIT:0.)    << std::endl
       << std::setw(20) << "  DISPLEVEL"         << (DISPLEVEL>0?1:0)             << std::endl
       << std::setw(20) << "  OUTPUTFILE"        << OUTPUTFILE                    << std::endl;

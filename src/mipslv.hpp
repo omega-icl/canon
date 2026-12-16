@@ -36,7 +36,7 @@ reason, and nothing is solved.
 The methods are those common to the three solvers, with the same signatures, so that mc::MIPSLV
 can replace any of them as the MIP solver of another class. The options are in two layers:
 - the options common to all the solvers (CONTRELAX, FEASTOL, INTFEASTOL, OPTIMTOL, MIPRELGAP,
-  MIPABSGAP, TIMELIMIT, THREADS, DISPLEVEL, SAFEBND, SAFEBKOFF, SAFEPOLISH, OUTPUTFILE) are fields of
+  MIPABSGAP, TIMELIMIT, THREADS, POOLSIZE, DISPLEVEL, SAFEBND, SAFEBKOFF, SAFEPOLISH, OUTPUTFILE) are fields of
   mc::MIPSLV::Options, and are copied to the selected solver before each call that builds or
   solves the model,
   overriding the same fields of the solver-specific options; CUTCOEFMAX and CUTRHSMAX, which tell
@@ -140,6 +140,14 @@ mc::MIPSLV::Exceptions::SOLUTION without it, while mc::MIPSLV::get_objective_bou
 the bound. mc::MIPSLV::get_variable throws
 mc::MIPSLV::Exceptions::VARIABLE for a variable that is not in the model, which is the case of
 a variable of the polyhedral image that takes part in no cut, constraint or objective.
+
+Other feasible solutions of a solve, beside the best one, are read with
+mc::MIPSLV::get_variable( X, k ) for k below mc::MIPSLV::solution_count, up to
+mc::MIPSLV::Options::POOLSIZE solutions in all (1 by default: the best one only): the solutions of
+the solution pool with GUROBI (its parameter PoolSolutions is raised to POOLSIZE above its default
+10) and with CPLEX, after the incumbent, and the improving solutions found by the branch and bound
+of HIGHS, the latest first (kept with its option mip_improving_solution_save where POOLSIZE is
+above 1).
 
 The solver-specific parts of an interface, such as the underlying model, are reached through
 mc::MIPSLV::gurobi, mc::MIPSLV::cplex and mc::MIPSLV::highs.
@@ -536,6 +544,7 @@ public:
         MIPABSGAP  = 1e-10;
         TIMELIMIT  = 6e2;
         THREADS    = 0;
+        POOLSIZE   = 1;
         DISPLEVEL  = 1;
         SAFEBND    = NOSAFE;
         SAFEBKOFF  = 1e-6;
@@ -578,6 +587,7 @@ public:
         MIPABSGAP  = options.MIPABSGAP;
         TIMELIMIT  = options.TIMELIMIT;
         THREADS    = options.THREADS;
+        POOLSIZE   = options.POOLSIZE;
         DISPLEVEL  = options.DISPLEVEL;
         SAFEBND    = (SAFE_TYPE)(int)options.SAFEBND;
         SAFEBKOFF  = options.SAFEBKOFF;
@@ -615,6 +625,8 @@ public:
     double TIMELIMIT;
     //! @brief Maximum number of threads, 0 to let the solver decide [Default: 0]
     unsigned THREADS;
+    //! @brief Largest number of feasible solutions of a solve that mc::MIPSLV::get_variable returns, the best one first: those that the solver keeps in its solution pool (GUROBI: PoolSolutions, set to POOLSIZE above its default 10; CPLEX: solution pool; HIGHS: the improving solutions, saved with mip_improving_solution_save above 1) [Default: 1]
+    unsigned POOLSIZE;
     //! @brief Display level: 0 for no output, 1 for the solver's iterations, 2 to add the solution [Default: 1]
     int DISPLEVEL;
     //! @brief Safe bounds: whether mc::MIPSLV::get_objective_bound and mc::MIPSLV::get_status are checked after a solve, see the section on safe bounds [Default: NOSAFE; SAFELP in mc::MINLPBND]
@@ -658,6 +670,7 @@ public:
             << std::setw(20) << "  MIPABSGAP"  << MIPABSGAP                    << std::endl
             << std::setw(20) << "  TIMELIMIT"  << (TIMELIMIT>0?TIMELIMIT:0.)   << std::endl
             << std::setw(20) << "  THREADS"    << THREADS                      << std::endl
+            << std::setw(20) << "  POOLSIZE"   << POOLSIZE                     << std::endl
             << std::setw(20) << "  DISPLEVEL"  << DISPLEVEL                    << std::endl
             << std::setw(20) << "  SAFEBND"    << (int)SAFEBND                 << std::endl
             << std::setw(20) << "  SAFEBKOFF"  << SAFEBKOFF                    << std::endl
@@ -863,6 +876,26 @@ public:
   //!        in the model, i.e. takes part in no cut, constraint or objective
   double get_variable
     ( FFVar const& X )
+    const;
+
+  //! @brief Number of feasible solutions of the last MIP call that get_variable returns -- at
+  //!        most options.POOLSIZE, 0 if there is no solution
+  size_t solution_count
+    ()
+    const;
+
+  //! @brief Value of PolImg variable <a>X</a> in the solution <a>k</a> of the last MIP call, the
+  //!        best one for k = 0, then the other feasible solutions kept by the solver (see
+  //!        options.POOLSIZE) -- throws SOLUTION if k is not below solution_count(), VARIABLE if
+  //!        X is not in the model
+  double get_variable
+    ( PolVar<T> const& X, size_t const k )
+    const;
+
+  //! @brief Value of DAG variable <a>X</a> in the solution <a>k</a> of the last MIP call (see
+  //!        get_variable for a PolImg variable)
+  double get_variable
+    ( FFVar const& X, size_t const k )
     const;
 
   //! @brief Optimal cost value after last MIP call
@@ -1283,6 +1316,7 @@ private:
       opt.MIPABSGAP  = options.MIPABSGAP;
       opt.TIMELIMIT  = options.TIMELIMIT;
       opt.THREADS    = options.THREADS;
+      opt.POOLSIZE   = options.POOLSIZE;
       opt.DISPLEVEL  = options.DISPLEVEL;
       opt.OUTPUTFILE = options.OUTPUTFILE;
     }
@@ -1954,6 +1988,45 @@ const
   // the solver interfaces report a variable that is not in the model with std::runtime_error
   return _apply<double>( [&]( auto& slv ){
     try{ return slv.get_variable( X ); }
+    catch( std::runtime_error const& e ){ throw Exceptions( Exceptions::VARIABLE, e.what() ); }
+  } );
+}
+
+template <typename T>
+inline size_t
+MIPSLV<T>::solution_count
+()
+const
+{
+  if( !has_solution() ) return 0;
+  size_t const n = _apply<size_t>( [&]( auto& slv ){ return slv.solution_count(); } );
+  return std::max<size_t>( 1, std::min<size_t>( n, options.POOLSIZE ) );
+}
+
+template <typename T>
+inline double
+MIPSLV<T>::get_variable
+( PolVar<T> const& X, size_t const k )
+const
+{
+  if( !k ) return get_variable( X );
+  if( k >= solution_count() ) throw Exceptions( Exceptions::SOLUTION );
+  return _apply<double>( [&]( auto& slv ){
+    try{ return slv.get_variable( X, k ); }
+    catch( std::runtime_error const& e ){ throw Exceptions( Exceptions::VARIABLE, e.what() ); }
+  } );
+}
+
+template <typename T>
+inline double
+MIPSLV<T>::get_variable
+( FFVar const& X, size_t const k )
+const
+{
+  if( !k ) return get_variable( X );
+  if( k >= solution_count() ) throw Exceptions( Exceptions::SOLUTION );
+  return _apply<double>( [&]( auto& slv ){
+    try{ return slv.get_variable( X, k ); }
     catch( std::runtime_error const& e ){ throw Exceptions( Exceptions::VARIABLE, e.what() ); }
   } );
 }

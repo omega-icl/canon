@@ -174,6 +174,7 @@ pyMINLGOOptions
  .def_readwrite( "INIINC",       &MINLGO::Options::INIINC,       "Initialize relaxed problem at incumbent point [Default: True]" )
  .def_readwrite( "CUTINC",       &MINLGO::Options::CUTINC,       "Add a cut at incumbent value in relaxed problem [Default: False]" )
  .def_readwrite( "BKPTINC",      &MINLGO::Options::BKPTINC,      "Add a breakpoint at incumbent in relaxed problem [Default: False]" )
+ .def_readwrite( "PWRMSLOC",     &MINLGO::Options::PWRMSLOC,     "With PWREF, local searches from random starting points as well after each relaxation (MINLPSLV.MSLOC in all, within a bounded box) [Default: False]" )
  .def_readwrite( "FEASTOL",      &MINLGO::Options::FEASTOL,      "Feasibility tolerance [Default: 1e-5]" )
  .def_readwrite( "CVATOL",       &MINLGO::Options::CVATOL,       "Convergence absolute tolerance [Default: 1e-5]" )
  .def_readwrite( "CVRTOL",       &MINLGO::Options::CVRTOL,       "Convergence relative tolerance [Default: 1e-3]" )

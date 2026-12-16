@@ -108,6 +108,7 @@ void mc_mipslv_common_options( py::class_<OPT>& pyOPT )
    .def_readwrite( "MIPABSGAP",  &OPT::MIPABSGAP,  "Absolute convergence tolerance in MIP solve; set by MIPSLV.Options.MIPABSGAP in MIPSLV" )
    .def_readwrite( "TIMELIMIT",  &OPT::TIMELIMIT,  "Maximal run-time (in seconds); set by MIPSLV.Options.TIMELIMIT in MIPSLV" )
    .def_readwrite( "MAXTHREAD",  &OPT::THREADS,    "Maximal number of threads used by MIP solver; set by MIPSLV.Options.MAXTHREAD in MIPSLV" )
+   .def_readwrite( "POOLSIZE",   &OPT::POOLSIZE,   "Largest number of solutions of a solve returned, the best one first; set by MIPSLV.Options.POOLSIZE in MIPSLV" )
    .def_readwrite( "DISPLEVEL",  &OPT::DISPLEVEL,  "Solver output level; set by MIPSLV.Options.DISPLEVEL in MIPSLV" )
    .def_readwrite( "OUTPUTFILE", &OPT::OUTPUTFILE, "Name of file to be written before solving the model; set by MIPSLV.Options.OUTPUTFILE in MIPSLV" )
    .def_readwrite( "DUALRAY",    &OPT::DUALRAY,    "Whether a ray proving infeasibility is wanted from an infeasible LP; set from MIPSLV.Options.SAFEBND in MIPSLV" )
@@ -211,6 +212,7 @@ pyMIPSLVOptions
  .def_readwrite( "MIPABSGAP",  &OPT::MIPABSGAP,  "Absolute convergence tolerance in MIP solve [Default: 1e-10]" )
  .def_readwrite( "TIMELIMIT",  &OPT::TIMELIMIT,  "Maximal run-time (in seconds) [Default: 600]" )
  .def_readwrite( "MAXTHREAD",  &OPT::THREADS,    "Maximal number of threads used by MIP solver [Default: 0 (all threads)]" )
+ .def_readwrite( "POOLSIZE",   &OPT::POOLSIZE,   "Largest number of feasible solutions of a solve that val_variable returns, the best one first: those that the solver keeps (GUROBI: solution pool, PoolSolutions raised to POOLSIZE above 10; CPLEX: solution pool; HIGHS: improving solutions) [Default: 1]" )
  .def_readwrite( "DISPLEVEL",  &OPT::DISPLEVEL,  "Solver output level [Default: 1=solver iterations and results]" )
  .def_readwrite( "OUTPUTFILE", &OPT::OUTPUTFILE, "Name of file to be written before solving the model [Default: -]" )
  .def_property( "SAFEBND",
@@ -435,15 +437,22 @@ pyMIPSLV
  )
  .def(
    "val_variable",
-   []( MIPSLV& self, mc::FFVar const& X )
-     { return self.get_variable( X ); },
-   "get variable value after MIP solve"
+   []( MIPSLV& self, mc::FFVar const& X, size_t const k )
+     { return self.get_variable( X, k ); },
+   py::arg("X"), py::arg("k") = 0,
+   "get variable value after MIP solve, in the solution k (0: the best one; see solution_count)"
  )
  .def(
    "val_variable",
-   []( MIPSLV& self, PV const& X )
-     { return self.get_variable( X ); },
-   "get variable value after MIP solve"
+   []( MIPSLV& self, PV const& X, size_t const k )
+     { return self.get_variable( X, k ); },
+   py::arg("X"), py::arg("k") = 0,
+   "get variable value after MIP solve, in the solution k (0: the best one; see solution_count)"
+ )
+ .def_property_readonly(
+   "solution_count",
+   []( MIPSLV const& self ){ return self.solution_count(); },
+   "number of feasible solutions of the last solve that val_variable returns -- at most options.POOLSIZE, 0 without a solution"
  )
  .def(
    "val_objective",

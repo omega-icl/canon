@@ -146,6 +146,7 @@ public:
         MIPFOCUS         = 0;
         TIMELIMIT        = 6e2;
         THREADS          = 0;
+        POOLSIZE         = 1;
         DISPLEVEL        = 1;
         DUALRAY          = false;
         LOGFILE.clear();
@@ -191,6 +192,7 @@ public:
         MIPFOCUS          = options.MIPFOCUS;
         TIMELIMIT         = options.TIMELIMIT;
         THREADS           = options.THREADS;
+        POOLSIZE          = options.POOLSIZE;
         DISPLEVEL         = options.DISPLEVEL;
         DUALRAY           = options.DUALRAY;
         LOGFILE           = options.LOGFILE;
@@ -225,6 +227,8 @@ public:
     double TIMELIMIT;
     //! @brief Limits the number of threads used by the solver. The default value of 0 allows CPLEX to decide.
     unsigned THREADS;
+    //! @brief Largest number of solutions returned by get_variable, see mc::MIPSLV::Options::POOLSIZE: the incumbent, then the solutions of the CPLEX solution pool.
+    unsigned POOLSIZE;
     //! @brief Enables or disables solver output. The default value of 1 shows the solver iterations and results.
     int DISPLEVEL;
     //! @brief Whether a ray proving infeasibility is wanted from an infeasible LP, see mc::MIPSLV::Options::SAFEBND. CPLEX returns one when its dual simplex finds the LP infeasible, but none when its presolve does; with DUALRAY, the presolve is limited to primal reductions (Preprocessing::Reduce = 1), so that it does not report a model as infeasible or unbounded without telling which.
@@ -337,6 +341,44 @@ public:
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_CPLEX - Error: Querying non-partipating variable");
       return _get_x( itv->second );
+    }
+
+  //! @brief Number of solutions of the last MIP call that get_variable returns: the incumbent, and
+  //!        the solutions of the solution pool (at most options.POOLSIZE in all)
+  size_t solution_count
+    ()
+    const
+    {
+      if( !has_solution() ) return 0;
+      if( !_is_mip() ) return 1;
+      int const npool = _CPXlib->getsolnpoolnumsolns( _CPXenv, _CPXlp );
+      return std::min<size_t>( 1 + std::max( npool, 0 ), std::max( 1u, options.POOLSIZE ) );
+    }
+
+  //! @brief Value of PolImg variable <a>X</a> in the solution <a>k</a> of the last MIP call: the
+  //!        incumbent for k = 0, the solution k-1 of the solution pool after that
+  double get_variable
+    ( PolVar<T> const& X, size_t const k )
+    const
+    {
+      auto itv = _MIPvar.find( const_cast<PolVar<T>*>(&X) );
+      if( itv == _MIPvar.end() )
+        throw std::runtime_error("MIPSLV_CPLEX - Error: Querying non-partipating variable");
+      return _get_pool( itv->second, k );
+    }
+
+  //! @brief Value of DAG variable <a>X</a> in the solution <a>k</a> of the last MIP call
+  double get_variable
+    ( FFVar const& X, size_t const k )
+    const
+    {
+      auto itp = _POLenv->Vars().find( X.id() );
+      if( itp == _POLenv->Vars().end() )
+        throw std::runtime_error("MIPSLV_CPLEX - Error: Querying variable not registered in polyhedral image");
+      auto itv = _MIPvar.find( itp->second );
+      if( itv == _MIPvar.end() )
+        throw std::runtime_error("MIPSLV_CPLEX - Error: Querying non-partipating variable");
+      return _get_pool( itv->second, k );
     }
 
   //! @brief Optimal cost value after last MIP call
@@ -488,6 +530,18 @@ protected:
     {
       double v = 0.;
       _check( _CPXlib->getx( _CPXenv, _CPXlp, &v, j, j ), "variable value" );
+      return v;
+    }
+
+  //! @brief Value of variable <a>j</a> in the solution <a>k</a>: the incumbent for k = 0, the
+  //!        solution k-1 of the solution pool after that
+  double _get_pool
+    ( int const j, size_t const k )
+    const
+    {
+      if( !k ) return _get_x( j );
+      double v = 0.;
+      _check( _CPXlib->getsolnpoolx( _CPXenv, _CPXlp, (int)k-1, &v, j, j ), "pool variable value" );
       return v;
     }
 
@@ -1146,6 +1200,7 @@ const
       << std::setw(20) << "  NUMERICFOCUS" << NUMERICFOCUS             << std::endl
       << std::setw(20) << "  MIPFOCUS"       << MIPFOCUS                   << std::endl
       << std::setw(20) << "  THREADS"           << THREADS                       << std::endl
+      << std::setw(20) << "  POOLSIZE"          << POOLSIZE                      << std::endl
       << std::setw(20) << "  TIMELIMIT"         << (TIMELIMIT>0?TIMELIMIT:0.)    << std::endl
       << std::setw(20) << "  DISPLEVEL"         << (DISPLEVEL>0?1:0)             << std::endl
       << std::setw(20) << "  OUTPUTFILE"        << OUTPUTFILE                    << std::endl;

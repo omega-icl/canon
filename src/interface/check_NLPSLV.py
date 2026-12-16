@@ -186,6 +186,58 @@ for solver in all_solvers:
            "time limit reached at the starting point: values of the point left, f = %s for %s, g = %s for %s, status %s"
            % ( ( ( sol.f[0], sol.x[0]+sol.x[1], sol.f[1], sol.x[0]*sol.x[1]-4. ) if left else ( "-", "-", "-", "-" ) ) + ( NLP.status.name, ) ) )
 
+# IPOPT refuses a problem with more equality constraints than free variables. The linear equality constraints that
+# depend on the others are given to it as ranges (of half-width FEASTOL/2), so that redundant linear equalities are
+# solved; independent ones, linear and nonlinear, that outnumber the free variables are still refused
+def redundant_model( zfix=None ):
+  # min (x-1)^2 + (y-1/2)^2 s.t. x+y = 2, y+z = 2, x+2y+z = 4 (their sum), x-z = 0 (their difference): 4 equalities,
+  # 3 variables, rank 2; optimum x = z = 5/4, y = 3/4, f = 1/8
+  DAG = pymc.FFGraph()
+  X, Y, Z = pymc.FFVar( DAG, "X" ), pymc.FFVar( DAG, "Y" ), pymc.FFVar( DAG, "Z" )
+  NLP = NLPSLV()
+  NLP.set_dag( DAG )
+  zl, zu = ( -5., 5. ) if zfix is None else ( zfix, zfix )
+  NLP.add_decision( [X,Y,Z], [-5.,-5.,zl], [5.,5.,zu] )
+  NLP.set_objective( NLP.MIN, pymc.sqr( X-1. ) + pymc.sqr( Y-0.5 ) )
+  for e in ( X+Y-2., Y+Z-2., X+2.*Y+Z-4., X-Z ): NLP.add_constraint( NLP.EQ, e )
+  return NLP
+
+def overdetermined_model():
+  # x+y = 2 twice (rank 1), x*y = 1 and x^2+y^2 = 2: feasible at (1,1), but 3 independent equalities in 2 variables
+  DAG = pymc.FFGraph()
+  X, Y = pymc.FFVar( DAG, "X" ), pymc.FFVar( DAG, "Y" )
+  NLP = NLPSLV()
+  NLP.set_dag( DAG )
+  NLP.add_decision( [X,Y], [-5.,-5.], [5.,5.] )
+  NLP.set_objective( NLP.MIN, X )
+  for e in ( X+Y-2., 2.*X+2.*Y-4., X*Y-1., pymc.sqr( X ) + pymc.sqr( Y ) - 2. ): NLP.add_constraint( NLP.EQ, e )
+  return NLP
+
+if NLPSLV.IPOPT in usable:
+  print( "IPOPT, redundant equality constraints" )
+  NLP = redundant_model()
+  configure( NLP, NLPSLV.IPOPT )
+  NLP.setup()
+  NLP.solve( [0.,0.,0.] )
+  sol = NLP.solution
+  check( NLP.status == NLPSLV.SUCCESSFUL and near( sol.x[0], 1.25 ) and near( sol.x[1], 0.75 ) and near( sol.x[2], 1.25 )
+         and near( sol.f[0], 0.125 ) and NLP.is_feasible( 1e-8 ),
+         "4 linear equalities of rank 2 in 3 variables: optimum (5/4, 3/4, 5/4), status " + NLP.status.name )
+  NLP.solve( 4 )
+  check( NLP.status == NLPSLV.SUCCESSFUL and near( NLP.solution.f[0], 0.125 ), "and from 4 starting points" )
+  NLP = redundant_model( 1.25 )
+  configure( NLP, NLPSLV.IPOPT )
+  NLP.setup()
+  NLP.solve( [0.,0.,1.25] )
+  check( NLP.status == NLPSLV.SUCCESSFUL and near( NLP.solution.x[1], 0.75 ) and NLP.is_feasible( 1e-8 ),
+         "z fixed at 5/4: 4 equalities of rank 2 in the 2 free variables, optimum y = 3/4" )
+  NLP = overdetermined_model()
+  configure( NLP, NLPSLV.IPOPT )
+  NLP.setup()
+  NLP.solve( [1.,1.] )
+  check( NLP.status == NLPSLV.ABORTED and not NLP.is_feasible( 1e-8 ),
+         "x+y = 2 twice, x*y = 1, x^2+y^2 = 2: 3 independent equalities in 2 variables, refused, status " + NLP.status.name )
+
 # One model, every usable solver in turn
 if usable:
   NLP = constrained_model()

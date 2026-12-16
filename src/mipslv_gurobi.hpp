@@ -166,6 +166,7 @@ public:
         PWLRELGAP        = 1e-5;
         TIMELIMIT        = 6e2;
         THREADS          = 0;
+        POOLSIZE         = 1;
         DISPLEVEL        = 1;
         DUALRAY          = false;
         LOGFILE.clear();
@@ -224,6 +225,7 @@ public:
         PWLRELGAP        = options.PWLRELGAP;
         TIMELIMIT        = options.TIMELIMIT;
         THREADS          = options.THREADS;
+        POOLSIZE         = options.POOLSIZE;
         DISPLEVEL        = options.DISPLEVEL;
         DUALRAY          = options.DUALRAY;
         LOGFILE          = options.LOGFILE;
@@ -284,6 +286,8 @@ public:
     double TIMELIMIT;
     //! @brief Limits the number of threads used by the MIP solver. The default value of 0 allows to use all available threads.
     unsigned THREADS;
+    //! @brief Largest number of solutions returned by get_variable, see mc::MIPSLV::Options::POOLSIZE. Sets the Gurobi parameter PoolSolutions to POOLSIZE where it is larger than its default 10.
+    unsigned POOLSIZE;
     //! @brief Enables or disables solver output. The default value of 1 shows the solver iterations and results.
     int DISPLEVEL;
     //! @brief Whether a ray proving infeasibility is wanted from an infeasible LP, see mc::MIPSLV::Options::SAFEBND. Sets the Gurobi parameter InfUnbdInfo.
@@ -401,6 +405,42 @@ public:
       if( itv == _MIPvar.end() )
         throw std::runtime_error("MIPSLV_GUROBI - Error: Querying non-partipating variable");
       return _get_dbl( "X", itv->second );
+    }
+
+  //! @brief Number of solutions of the last MIP call that get_variable returns (SolCount, at most
+  //!        options.POOLSIZE)
+  size_t solution_count
+    ()
+    const
+    {
+      if( !has_solution() ) return 0;
+      return std::min<size_t>( _get_int( "SolCount" ), std::max( 1u, options.POOLSIZE ) );
+    }
+
+  //! @brief Value of PolImg variable <a>X</a> in the solution <a>k</a> of the last MIP call, in
+  //!        the order of Gurobi's solution pool (best first)
+  double get_variable
+    ( PolVar<T> const& X, size_t const k )
+    const
+    {
+      auto itv = _MIPvar.find( const_cast<PolVar<T>*>(&X) );
+      if( itv == _MIPvar.end() )
+        throw std::runtime_error("MIPSLV_GUROBI - Error: Querying non-partipating variable");
+      return _get_pool( itv->second, k );
+    }
+
+  //! @brief Value of DAG variable <a>X</a> in the solution <a>k</a> of the last MIP call
+  double get_variable
+    ( FFVar const& X, size_t const k )
+    const
+    {
+      auto itp = _POLenv->Vars().find( X.id() );
+      if( itp == _POLenv->Vars().end() )
+        throw std::runtime_error("MIPSLV_GUROBI - Error: Querying variable not registered in polyhedral image");
+      auto itv = _MIPvar.find( itp->second );
+      if( itv == _MIPvar.end() )
+        throw std::runtime_error("MIPSLV_GUROBI - Error: Querying non-partipating variable");
+      return _get_pool( itv->second, k );
     }
 
   //! @brief Optimal cost value after last MIP call
@@ -527,6 +567,17 @@ protected:
       double v = 0.;
       _check( _GRBlib->getdblattrelement( _GRBmodel, attr, i, &v ), attr );
       return v;
+    }
+
+  //! @brief Value of variable <a>i</a> in the solution <a>k</a> of the pool (Xn with
+  //!        SolutionNumber = k)
+  double _get_pool
+    ( int const i, size_t const k )
+    const
+    {
+      if( !k ) return _get_dbl( "X", i );
+      _check( _GRBlib->setintparam( _GRBlib->getenv( _GRBmodel ), "SolutionNumber", (int)k ), "SolutionNumber" );
+      return _get_dbl( "Xn", i );
     }
 
   //! @brief Apply the variables and constraints added since the last update
@@ -1372,6 +1423,7 @@ MIPSLV_GUROBI<T>::_set_options
   seti( "InfUnbdInfo",      options.DUALRAY? 1: 0 );
   seti( "NonConvex",        options.NONCONVEX );
   seti( "Threads",          (int)options.THREADS );
+  seti( "PoolSolutions",    (int)std::max( 10u, options.POOLSIZE ) );
 
   // Gurobi hidden options
   if( !options.QCPEQFACTOR )
@@ -1409,6 +1461,7 @@ const
       << std::setw(15) << "  DUALRED"          << DUALRED                    << std::endl
       << std::setw(15) << "  NONCONVEX"        << NONCONVEX                  << std::endl
       << std::setw(15) << "  THREADS"          << THREADS                    << std::endl
+      << std::setw(15) << "  POOLSIZE"         << POOLSIZE                   << std::endl
       << std::setw(15) << "  TIMELIMIT"        << (TIMELIMIT>0?TIMELIMIT:0.) << std::endl
       << std::setw(15) << "  DISPLEVEL"        << (DISPLEVEL>0?1:0)          << std::endl
       << std::setw(15) << "  DUALRAY"          << DUALRAY                    << std::endl

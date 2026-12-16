@@ -239,6 +239,11 @@ struct WORKER_IPOPT:
 
   //! @brief Time limit
   double              tMAX;
+  //! @brief Equality constraints given to IPOPT as ranges of half-width EQRELAX (see
+  //! NLPSLV_IPOPT::_dependent_equalities)
+  std::vector<char>   EQRANGE;
+  //! @brief Half-width of the ranges of the equality constraints flagged in EQRANGE
+  double              EQRELAX = 0.;
   //! @brief Structure holding solution information
   SOLUTION_OPT        solution;
 
@@ -489,6 +494,9 @@ private:
   std::vector<FFVar>  _Fvar;
   //! @brief vector of functions dependencies
   std::vector<FFDep>  _Fdep;
+  //! @brief Whether each function (objective first) is linear in the decision variables, the
+  //! parameters taken as constants
+  std::vector<char>   _Flin;
   //! @brief vector of function lower bounds
   std::vector<double> _Flow;
   //! @brief vector of function upper bounds
@@ -956,6 +964,11 @@ protected:
   //! @brief resize the number of workers
   void _resize_workers
     ( int const noth );
+
+  //! @brief Flag in the worker <a>th</a>, whose bounds are set, the linear equality constraints to
+  //!        give to IPOPT as ranges: where the equality constraints outnumber the free variables
+  void _dependent_equalities
+    ( Ipopt::SmartPtr<WORKER_IPOPT> & th );
     
 #ifdef CANON__USE_SOBOL
   //! @brief call multistart NLP solver on worker th
@@ -1066,10 +1079,15 @@ WORKER_IPOPT::get_bounds_info
 #endif
   }
 
-  // set constraint bounds
+  // set constraint bounds; the linear equality constraints that depend on the others are given as
+  // ranges (see NLPSLV_IPOPT::_dependent_equalities)
   for( Ipopt::Index j=0; j<m; j++ ){   
     g_l[j] = Flow[1+j]; // index 0 is objective
     g_u[j] = Fupp[1+j];
+    if( j < (Ipopt::Index)EQRANGE.size() && EQRANGE[j] ){
+      g_l[j] -= EQRELAX;
+      g_u[j] += EQRELAX;
+    }
 #ifdef CANON__NLPSLV_IPOPT_DEBUG
     std::cout << "  g_l[" << j << "] = " << g_l[j]
               << "  g_u[" << j << "] = " << g_u[j] << std::endl;
@@ -1967,6 +1985,7 @@ NLPSLV_IPOPT::deep_copy_from
   _Cvar.resize( src._Cvar.size() );
    if( src._Cvar.size() ) _dag->insert( src._dag, src._Cvar.size(), src._Cvar.data(), _Cvar.data() );
 
+  _Flin      = src._Flin;
   _nG        = src._nG;
   _iGfun     = src._iGfun;
   _jGvar     = src._jGvar;
@@ -2105,6 +2124,15 @@ NLPSLV_IPOPT::setup
   // set derivatives
   if( !_set_gradient() ) return false;
   _set_hessian();
+
+  // linear functions
+  {
+    std::vector<FFDep> Fdep( _nF );
+    _dag->eval( _nF, _Fvar.data(), Fdep.data(), _nX, _Xvar.data(), _Xdep.data(), _nP, _Pvar.data(),
+                _Pdep.data() );
+    _Flin.assign( _nF, 0 );
+    for( int j=0; j<_nF; ++j ) _Flin[j] = ( Fdep[j].worst() == FFDep::TYPE::L );
+  }
   
   _rec_model = false;
   _issetup = true;
@@ -2626,6 +2654,84 @@ NLPSLV_IPOPT::_set_worker
   th->Flow  = _Flow;
   th->Fupp  = _Fupp;
   th->tMAX  = wallclock() + options.TIMELIMIT;
+  th->EQRANGE.clear();
+  th->EQRELAX = 0.;
+}
+
+inline
+void
+NLPSLV_IPOPT::_dependent_equalities
+( Ipopt::SmartPtr<WORKER_IPOPT>& th )
+{
+  // IPOPT refuses a problem with more equality constraints than free variables (too few degrees
+  // of freedom). Redundant linear equality constraints make such a problem without making it
+  // overdetermined: those that depend linearly on the others, over the free variables, are given to
+  // IPOPT as ranges of half-width FEASTOL/2, which it treats as inequality constraints. Where the
+  // independent linear equality constraints and the nonlinear ones still outnumber the free
+  // variables, nothing is changed and IPOPT reports too few degrees of freedom.
+  int const m = _nF - 1;
+  th->EQRANGE.assign( m > 0? m: 0, 0 );
+  th->EQRELAX = options.FEASTOL > 0.? 0.5 * options.FEASTOL: 0.;
+  if( m <= 0 || th->EQRELAX <= 0. ) return;
+
+  std::vector<int> col( _nX, -1 );
+  int nfree = 0;
+  for( int i=0; i<_nX; ++i )
+    if( th->Xlow[i] < th->Xupp[i] ) col[i] = nfree++;
+  std::vector<int> lineq;
+  int nnleq = 0;
+  for( int j=0; j<m; ++j ){
+    if( th->Flow[1+j] != th->Fupp[1+j] ) continue;
+    if( j+1 < (int)_Flin.size() && _Flin[j+1] ) lineq.push_back( j );
+    else ++nnleq;
+  }
+  if( (int)lineq.size() + nnleq <= nfree || nnleq > nfree ) return;
+  if( (double)lineq.size() * (double)nfree > 1e7 ) return; // too large for a dense elimination
+
+  // Coefficients of the linear rows, from the Jacobian at a point within the bounds
+  std::vector<double> x0( _nX ), dg( _iGfun.size() );
+  for( int i=0; i<_nX; ++i ) x0[i] = std::min( std::max( 0., th->Xlow[i] ), th->Xupp[i] );
+  if( !th->eval_jac_g( _nX, x0.data(), true, m, (Ipopt::Index)dg.size(), nullptr, nullptr, dg.data() ) )
+    return;
+  std::vector<int> row( m, -1 );
+  for( size_t k=0; k<lineq.size(); ++k ) row[lineq[k]] = k;
+  std::vector<std::vector<double>> A( lineq.size(), std::vector<double>( nfree, 0. ) );
+  for( size_t e=0; e<dg.size(); ++e ){
+    int const r = row[_iGfun[e]], c = col[_jGvar[e]];
+    if( r >= 0 && c >= 0 && std::isfinite( dg[e] ) ) A[r][c] += dg[e];
+  }
+
+  // Gaussian elimination row by row: a row reduced to zero by the independent rows before it, to
+  // a relative tolerance, depends on them
+  std::vector<size_t> basis;
+  std::vector<int> pivot;
+  for( size_t r=0; r<A.size(); ++r ){
+    std::vector<double>& a = A[r];
+    double amax = 0.;
+    for( double const v : a ) amax = std::max( amax, std::fabs( v ) );
+    for( size_t b=0; b<basis.size(); ++b ){
+      double const f = a[pivot[b]];
+      if( f == 0. ) continue;
+      std::vector<double> const& p = A[basis[b]];
+      for( int c=0; c<nfree; ++c ) a[c] -= f * p[c];
+    }
+    int cmax = -1;
+    double vmax = 0.;
+    for( int c=0; c<nfree; ++c )
+      if( std::fabs( a[c] ) > vmax ){ vmax = std::fabs( a[c] ); cmax = c; }
+    if( vmax <= 1e-9 * amax ){
+      th->EQRANGE[lineq[r]] = 1;
+      continue;
+    }
+    double const piv = a[cmax];
+    for( double& v : a ) v /= piv;
+    basis.push_back( r );
+    pivot.push_back( cmax );
+  }
+
+  // Overdetermined still: refused
+  if( (int)basis.size() + nnleq > nfree )
+    th->EQRANGE.assign( m, 0 );
 }
 
 inline
@@ -2674,6 +2780,7 @@ NLPSLV_IPOPT::solve
     return Ipopt::Invalid_Option;
   }
   _worker[th]->initialize( _nX, !Xini && !_Xini.empty()? _Xini.data(): Xini );
+  _dependent_equalities( _worker[th] );
 
   int stat = IpoptApp->Initialize();
   if( stat != Ipopt::Solve_Succeeded ){
@@ -2731,6 +2838,11 @@ NLPSLV_IPOPT::solve
   for( unsigned th=0; th<NOTHREADS; th++ ){
     _set_worker( _worker[th] );
     _worker[th]->update( _nX, Xlow, Xupp, _nP, Pval );
+    if( !th ) _dependent_equalities( _worker[th] );
+    else{
+      _worker[th]->EQRANGE = _worker[0]->EQRANGE;
+      _worker[th]->EQRELAX = _worker[0]->EQRELAX;
+    }
   }
   std::vector<std::thread> vth( NOTHREADS-1 ); // Main threads also solves some NLPs
 

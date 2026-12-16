@@ -224,6 +224,8 @@ struct Library
   int  (*getx)( env_t const*, lp_t const*, double*, int, int ) = nullptr;
   int  (*getpi)( env_t const*, lp_t const*, double*, int, int ) = nullptr;
   int  (*dualfarkas)( env_t const*, lp_t const*, double*, double* ) = nullptr;
+  int  (*getsolnpoolnumsolns)( env_t const*, lp_t const* ) = nullptr;
+  int  (*getsolnpoolx)( env_t const*, lp_t const*, int, double*, int, int ) = nullptr;
 
   //! @brief Message of the error code <a>err</a>, without the prefix "CPLEX Error <code>: " and the final newline
   std::string message
@@ -468,6 +470,8 @@ inline std::string resolve
   CANON__CPX_REQ( getx,           CPXgetx )
   CANON__CPX_REQ( getpi,          CPXgetpi )
   CANON__CPX_REQ( dualfarkas,     CPXdualfarkas )
+  CANON__CPX_REQ( getsolnpoolnumsolns, CPXgetsolnpoolnumsolns )
+  CANON__CPX_REQ( getsolnpoolx,   CPXgetsolnpoolx )
 #undef CANON__CPX_REQ
   return "";
 }

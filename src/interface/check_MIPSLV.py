@@ -8,7 +8,7 @@
 # The MC++ module is imported as pymcpp, or pymc if pymcpp is not found.
 # Exits with the number of failed checks, or 77 if no solver could be tested.
 
-import gc, os, sys
+import gc, os, random, sys
 
 # The directories of CANON_PYPATH (set by `make check`: the build directory of canon, then that of pymcpp) come first
 # on the module search path -- ahead of the directory of this script, where a module of the Make setup may sit
@@ -354,6 +354,57 @@ def test_change( usable ):
 
 all_solvers = [ MIPSLV.GUROBI, MIPSLV.CPLEX, MIPSLV.HIGHS ]
 names = sys.argv[1:]
+def test_pool( solver ):
+  # Knapsack, 14 binary variables: max c.x s.t. w.x <= W -- several feasible points are met on the
+  # way to the optimum, which the solution pool keeps (POOLSIZE)
+  rnd = random.Random( 14 )
+  c = [ float( rnd.randint( 10, 60 ) ) for _ in range( 14 ) ]
+  w = [ ci + float( rnd.randint( -5, 5 ) ) for ci in c ]
+  W = sum( w ) / 2. + 0.5
+  n = len( c )
+  G = Image( [ I(0.,1.) ]*n, lambda X: [ sum( ci*xi for ci, xi in zip( c, X ) ), sum( wi*xi for wi, xi in zip( w, X ) ) ], cont=False )
+  def knapsack( poolsize ):
+    # a new solver object for each solve: a solve warm started from the previous solution meets no other point
+    MIP = MIPSLV()
+    configure( MIP, solver )
+    if poolsize: MIP.options.POOLSIZE = poolsize
+    MIP.set_cuts( G.IMG )
+    MIP.set_objective( G.PF[0], MIP.MAX )
+    MIP.add_constraint( G.PF[1], MIP.LE, W )
+    MIP.solve()
+    return MIP
+  check( MIPSLV.Options().POOLSIZE == 1, "POOLSIZE is 1 by default" )
+  MIP = knapsack( None )
+  best = MIP.val_objective()
+  check( MIP.status == MIPSLV.OPTIMAL and MIP.solution_count == 1 and refused( lambda: MIP.val_variable( G.PX[0], 1 ) ),
+         "POOLSIZE = 1: one solution, the best, optimum " + str( best ) )
+  MIP = knapsack( 10 )
+  npool = MIP.solution_count
+  pts = [ [ MIP.val_variable( x, k ) for x in G.PX ] for k in range( npool ) ]
+  ok = all( all( abs( v - round( v ) ) <= 1e-5 for v in x ) and sum( wi*xi for wi, xi in zip( w, x ) ) <= W + 1e-6
+            and sum( ci*xi for ci, xi in zip( c, x ) ) <= best + 1e-6 for x in pts )
+  check( MIP.status == MIPSLV.OPTIMAL and 1 <= npool <= 10 and near( sum( ci*xi for ci, xi in zip( c, pts[0] ) ), best ) and ok
+         and refused( lambda: MIP.val_variable( G.PX[0], npool ) ),
+         "POOLSIZE = 10: " + str( npool ) + " solution(s), the best first, all feasible and integer, none better; values "
+         + ", ".join( "%g" % sum( ci*xi for ci, xi in zip( c, x ) ) for x in pts ) )
+  MIP = knapsack( 2 )
+  check( MIP.solution_count == min( npool, 2 ), "POOLSIZE = 2: " + str( MIP.solution_count ) + " solution(s)" )
+  # An LP: its solution only
+  L = image_lp()
+  LP = MIPSLV()
+  configure( LP, solver )
+  LP.options.POOLSIZE = 10
+  LP.set_cuts( L.IMG )
+  LP.set_objective( L.PF[0], LP.MAX )
+  LP.add_constraint( L.PF[1], LP.LE, 5. )
+  LP.solve()
+  check( LP.status == MIPSLV.OPTIMAL and LP.solution_count == 1 and near( LP.val_variable( L.PX[1], 0 ), 5. ),
+         "LP with POOLSIZE = 10: one solution" )
+  # No solution: none
+  LP.add_constraint( L.PF[1], LP.GE, 20. )
+  LP.solve()
+  check( LP.solution_count == 0, "infeasible LP: no solution" )
+
 def test_safe( solver ):
   # Safe bounds (options.SAFEBND): bound and infeasibility of an LP checked after the solve
   print( solver.name + ", safe bounds" )
@@ -442,6 +493,7 @@ for solver in all_solvers:
   if not MIPSLV.available( solver ): test_unavailable( solver, usable )
 for solver in usable: test_solver( solver )
 for solver in usable: test_safe( solver )
+for solver in usable: test_pool( solver )
 if usable: test_change( usable )
 test_options()
 

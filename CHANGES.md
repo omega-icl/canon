@@ -198,6 +198,19 @@ restores the former behaviour is given where there is one.  The entries further 
   serves `check_TORCH_OPTIM` and the C++ drivers only: `canon` works with a `pymcpp` built with or without Torch.
   `TORCH.LBFGS_LSRCH = ""` (no line search) works, where LibTorch refused it.
 
+* **`NLPSLV_IPOPT`, redundant equality constraints**: Ipopt refuses a problem with more equality constraints than
+  free variables ("too few degrees of freedom"), which redundant linear equalities make -- `wastewater05m2` of
+  MINLPLib has 140 equalities in 134 variables, and every local search of `MINLGO` failed on it at once.  Where the
+  equalities outnumber the free variables, the linear ones are reduced by Gaussian elimination over the free
+  variables, and those that depend on the others are given to Ipopt as ranges of half-width `FEASTOL/2`, which it
+  treats as inequalities.  Where the independent linear equalities and the nonlinear ones still outnumber the free
+  variables, nothing is changed and the problem is refused as before.
+* **`MIPSLV`, solutions beside the best one** (`options.POOLSIZE`, `solution_count()`, `get_variable( X, k )`;
+  `solution_count` and `val_variable( X, k )` in Python): up to `POOLSIZE` feasible solutions of a solve, the best
+  one first -- the solution pool of GUROBI (`PoolSolutions` raised to `POOLSIZE` above its default 10) and of CPLEX,
+  after the incumbent, and the improving solutions of the branch and bound of HIGHS, the latest first (option
+  `mip_improving_solution_save`).  `POOLSIZE = 1` by default: the best solution only, as before.
+
 ### Local optimisation and sensitivity: MINLPSLV, NLPSENS, FFNLPSLV
 
 * **`mc::MINLPSLV<T>`**, formerly `MINLPSLV<T,NLP,MIP>`: the NLP and MIP solvers are those of `NLPSLV` and `MIPSLV`,
@@ -552,6 +565,12 @@ restores the former behaviour is given where there is one.  The entries further 
   `MINLGO` test points and run their local searches with the NLP solver: every linear or mixed-integer linear model,
   given as it is or through an `mc::FFDAGEXT` operation, ended `MINLGO::presolve` with `mc::NLPSLV::Exceptions`
   ("call setup() first"), with every strategy.
+
+* **`PWREF`, local searches from other points of a relaxation**: after each relaxation, the local search also starts
+  from the other feasible solutions of the relaxation that the MIP solver kept, up to `MINLPBND.MIPSLV.POOLSIZE` in
+  all (key `MINLPBND.MIPPOOLSIZE`; 1 by default, the point of the relaxation only), each with its integer variables
+  fixed at their rounded values; and, with the new option `PWRMSLOC`, from random starting points as well
+  (`MINLPSLV.MSLOC` in all, as in the presolve; off by default).
 
 ### Model readers
 
