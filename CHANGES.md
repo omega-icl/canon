@@ -569,8 +569,10 @@ restores the former behaviour is given where there is one.  The entries further 
 * **`PWREF`, local searches from other points of a relaxation**: after each relaxation, the local search also starts
   from the other feasible solutions of the relaxation that the MIP solver kept, up to `MINLPBND.MIPSLV.POOLSIZE` in
   all (key `MINLPBND.MIPPOOLSIZE`; 1 by default, the point of the relaxation only), each with its integer variables
-  fixed at their rounded values; and, with the new option `PWRMSLOC`, from random starting points as well
-  (`MINLPSLV.MSLOC` in all, as in the presolve; off by default).
+  fixed at their rounded values; and, with the new option `PWRMSLOC`, from random starting points as well, within
+  the same integer values (`MINLPSLV.MSLOC` searches in all, as in the presolve): from the point of the relaxation
+  if positive, from each solution of the relaxation if negative (up to `MSLOC` x `POOLSIZE` searches); 0, none, by
+  default.
 * **`PWREF`, relaxations that the MIP solver gets wrong**: a relaxation reported infeasible before any incumbent is
   found is solved again with `MIPSLV.SAFEBND = SAFEALL` (integer variables relaxed, bound or infeasibility proven)
   before the model is declared infeasible; and a relaxation bound beyond the incumbent value by more than `CVATOL`
