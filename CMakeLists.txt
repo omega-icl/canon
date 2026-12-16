@@ -1338,8 +1338,8 @@ if(ENABLE_PYTHON)
   endif()
   # CANON's version is written in six places (CMakeLists.txt, canon.cpp, CANON.dox, src/makefile, pyproject.toml, and
   # the canon-mcpp pin of docs/requirements.txt, the release Read the Docs documents), and the MC++, CRONOS and
-  # pybind11 releases it is built against in several: tools/ci/check_version.py requires each set to agree, the MC++
-  # and CRONOS trees a local build compiles against included.  Runs FIRST.
+  # pybind11 releases it is built against in several: tools/ci/check_version.py requires each set to agree; the MC++
+  # and CRONOS trees a local build compiles against may be later patch releases of the lines pinned.  Runs FIRST.
   set(CANON_CHECK_VERSION "${CMAKE_CURRENT_SOURCE_DIR}/tools/ci/check_version.py")
   if(EXISTS "${CANON_CHECK_VERSION}")
     set(_check_cmds

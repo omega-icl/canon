@@ -648,7 +648,9 @@ restores the former behaviour is given where there is one.  The entries further 
   `canon::headers`, the module and its stub, the executable; each solver and reader an option `CANON_WITH_<NAME>`
   (`AUTO`, `ON`, `OFF`) found from the variables of the Make setup, with a summary table; install components
   `headers`, `python_modules`, `executables`, `notebooks`.  The Make setup still works.
-* **`make check`**: CANON's version agrees across files (`tools/ci/check_version.py`); every source file carries the
+* **`make check`**: CANON's version agrees across files (`tools/ci/check_version.py`), and so do the pins of the
+  MC++, CRONOS and pybind11 releases; the MC++ and CRONOS trees of a local build may be later patch releases of the
+  lines pinned (an MC++ tree at 5.2.2 builds and checks while the wheels pin 5.2.1); every source file carries the
   licence header (`tools/update_licence_header.py`); the Doxygen pages have no warning; every environment variable
   read by the code is documented (`tools/gen_environment.py`, `docs/doxygen/ENVIRONMENT.md`); the type stub is
   generated without an error and parses as Python; then the twelve Python check scripts, those that take a MIP solver

@@ -229,9 +229,11 @@ builds the `canon` module if needed, then runs, stopping at the first failure:
 
 1. `tools/ci/check_version.py`: CANON's version is the same in `CMakeLists.txt` (`project`), `src/interface/canon.cpp`
    (`kVersion`), `docs/doxygen/CANON.dox` (`PROJECT_NUMBER`), `src/makefile`, `pyproject.toml` and the `canon-mcpp`
-   pin of `docs/requirements.txt`; the MC++ and CRONOS releases of the trees `MCPP_ROOT` and `CRONOS_ROOT` and the
-   pybind11 release (`CANON_PYBIND11_TAG`, MC++'s `pybind11==` pin) agree with the pins of the wheels where these
-   exist.  By hand: `python tools/ci/check_version.py . --mcpp-root ../mcpp`.
+   pin of `docs/requirements.txt`; the pins of the MC++ and CRONOS releases in the wheels (`MCPP_REF`, `pymcpp~=`,
+   `pymcpp==`, `CRONOS_REF`) agree, and the trees `MCPP_ROOT` and `CRONOS_ROOT` are those releases or later patch
+   releases of the same lines (a patch release keeps the layout of the shared objects); the pybind11 release
+   (`CANON_PYBIND11_TAG`, MC++'s `pybind11==` pin) agrees with the pins of the wheels where these exist.  By hand:
+   `python tools/ci/check_version.py . --mcpp-root ../mcpp`.
 2. `tools/update_licence_header.py --check`: every `.hpp` and `.cpp` file of `src/` and `test/` carries the project's
    header -- copyright line, licence line, SPDX line -- except third-party files, which carry another copyright
    line and are left alone (`extern/`, `src/deprecated` and the build trees are not searched).  Without
