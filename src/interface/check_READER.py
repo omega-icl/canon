@@ -329,6 +329,12 @@ e2.. sqr(x) + y - 1 =G= 0;
 Model m / e1.x, e2.y /;
 Solve m using MCP;
 """
+# A model that GAMS does not compile: y is not declared
+GMS_ERROR = """Variable x; Equation e;
+e.. x =E= y;
+Model m / all /;
+Solve m using NLP minimizing x;
+"""
 
 # Functions that are not quadratic, with constant factors spread over their products
 GMS_FACTORS = """Variables x, y, z, w, obj;
@@ -358,8 +364,8 @@ def read_gams( text, name="model.gms" ):
     finally:
       os.chdir( cwd )
     left = sorted( f for f in os.listdir( tmp ) if f != name )
-  # The scratch directory of a failed read is kept for its listing, and named in the message: removed here
-  for d in re.findall( r"Check (.*?)[/\\]listing for details", buf.getvalue() ):
+  # The scratch directory of a failed read is kept for its log and listing, and named in the message: removed here
+  for d in re.findall( r"Check (.*?)[/\\](?:listing|gams\.log)", buf.getvalue() ):
     if os.path.basename( d ).startswith( "canon_gams_" ): shutil.rmtree( d, ignore_errors=True )
   return RG, ok, buf.getvalue(), left
 
@@ -481,6 +487,13 @@ if readers["GAMS"] and gams and gams["found"]:
     RG, ok, msg, left = read_gams( GMS_MCP )
     check( ok is False and "complementarity" in msg and left == [],
            tag + "model with complementarity conditions refused, with a message" )
+
+    # A failed GAMS call: the message gives the return code with its meaning, the errors of the GAMS log -- the only
+    # record of a licensing error, after which GAMS writes no listing -- and the log and listing to check
+    RG, ok, msg, left = read_gams( GMS_ERROR )
+    check( ok is False and "code 2 (a compilation error)" in msg and "Unknown symbol" in msg
+           and "gams.log and " in msg and left == [],
+           tag + "model that GAMS does not compile refused, with the errors of the GAMS log" )
   canon.GAMSIO.options.ROUTE = default
   if not api_usable and not readers["MP"]:
     print( "GAMS: no route by which a .gms file can be read here" )

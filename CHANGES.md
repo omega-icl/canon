@@ -534,6 +534,11 @@ restores the former behaviour is given where there is one.  The entries further 
   looks for when imported -- and then in the `PATH`; `canon.build_info()["gams"]` and `["ampl"]` tell which.  The GAMS
   libraries are loaded from the directory of the `gams` executable.  The GAMS C API files (MIT licence) are in
   `extern/gams-api`, taken when no GAMS installation is found: the reader of GAMS files is compiled without one.
+* **Why GAMS failed, in the message of the reader** (`gamsio.hpp`): GAMS writes its log to `gams.log` in the scratch
+  directory of the read (also to the screen with `verb > 1`, where it went alone), and a failed call reports the
+  return code with its meaning and the error lines of that log, then the log and the listing to check.  The message
+  named the listing alone, which GAMS does not write when it stops before compiling the model -- on a licensing
+  error (return code 7), say --, and the log, which says why, was not written (`lo=0`).
 * **GAMS models read through a `.nl` file** (`gamsio.hpp`; `mc::GAMSIO::options.ROUTE`, in Python
   `canon.GAMSIO.options.ROUTE`): the model that GAMS compiles is read by one of two routes.  `NL`, the default where
   the AMPL MP library is compiled in, as in the wheels: the solver CONVERT of GAMS writes the model as an AMPL `.nl`

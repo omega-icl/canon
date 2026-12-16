@@ -176,8 +176,9 @@ public:
   //! @brief GAMS reader
 #if defined (CANON__WITH_GAMS)
   //! @brief Read the GAMS model in filename, by calling gams_executable() with the solver CONVERT,
-  //!        by the route of options.ROUTE. Returns false if GAMS fails (its listing is then kept,
-  //!        and its path displayed) or the model cannot be loaded
+  //!        by the route of options.ROUTE. Returns false if GAMS fails (its scratch directory is then
+  //!        kept, with its log gams.log and listing, the messages of the log displayed) or the model
+  //!        cannot be loaded
   bool read
     ( std::string const& filename, bool const init=false, int const verb=0 );
 
@@ -231,6 +232,16 @@ private:
       }
       return fs::path();
     }
+
+  //! @brief Meaning of the return code <a>rc</a> of GAMS, as a parenthesis to append to a message
+  //!        (empty for a code that GAMS does not document)
+  static std::string _return_code
+    ( int const rc );
+
+  //! @brief Messages of the GAMS log <a>log</a>: its lines that start with "***", each with the
+  //!        indented lines that follow it, at most 12 lines; empty if there is no such line or no log
+  static std::vector<std::string> _log_errors
+    ( std::filesystem::path const& log );
 
 #if defined (CANON__WITH_MP)
   //! @brief Route NL: read the .nl file that CONVERT wrote in the scratch directory <a>tmp</a>;
@@ -325,7 +336,7 @@ GAMSIO::read
     std::cerr << "ERROR: Failed to create a temporary directory for GAMS. Missing write permissions in the temporary directory?" << std::endl;
     return false;
   }
-  bool keep = false; // the scratch directory is kept after a failed GAMS call, for its listing
+  bool keep = false; // the scratch directory is kept after a failed GAMS call, for its log and listing
  
   auto const load = [&]() -> bool
   {
@@ -365,8 +376,9 @@ GAMSIO::read
         " MIP=CONVERT MIQCP=CONVERT MINLP=CONVERT MCP=CONVERT MPEC=CONVERT RMPEC=CONVERT "
       + extcall::keyvalue( "SCRDIR", tmp.string() ) + " "
       + extcall::keyvalue( "output", ( tmp / "listing" ).string() ) + " "
-      + extcall::keyvalue( "optdir", tmp.string() )
-      + " optfile=1 pf4=0 solprint=0 limcol=0 limrow=0 pc=2 lo=" + ( verb > 1? "3": "0" );
+      + extcall::keyvalue( "optdir", tmp.string() ) + " "
+      + extcall::keyvalue( "lf", ( tmp / "gams.log" ).string() )
+      + " optfile=1 pf4=0 solprint=0 limcol=0 limrow=0 pc=2 lo=" + ( verb > 1? "4": "2" );
     if( verb > 1 ) std::cerr << call << std::endl;
     int const rc = extcall::run( call );
     if( rc == extcall::NOTFOUND ){
@@ -375,9 +387,15 @@ GAMSIO::read
       return false;
     }
     if( rc ){
+      // the log of GAMS, written to the scratch directory (also to the screen with verb > 1), tells
+      // why: GAMS stops before it writes a listing on a licensing error, among others
       keep = true;
-      std::cerr << "ERROR: GAMS call returned with code " << rc << ", check " << ( tmp / "listing" ).string()
-                << " for details." << std::endl;
+      std::cerr << "ERROR: GAMS call returned with code " << rc << _return_code( rc ) << std::endl;
+      for( auto const& line : _log_errors( tmp / "gams.log" ) ) std::cerr << "  " << line << std::endl;
+      std::error_code ec;
+      std::cerr << "Check " << ( tmp / "gams.log" ).string();
+      if( fs::exists( tmp / "listing", ec ) ) std::cerr << " and " << ( tmp / "listing" ).string();
+      std::cerr << " for details." << std::endl;
       return false;
     }
  
@@ -463,6 +481,49 @@ GAMSIO::read
   catch(...){ cleanup(); throw; }
   cleanup();
   return flag;
+}
+
+inline
+std::string
+GAMSIO::_return_code
+( int const rc )
+{
+  // The return codes of GAMS (GAMS User's Guide, "GAMS Return Codes")
+  switch( rc ){
+    case 2:  return " (a compilation error)";
+    case 3:  return " (an execution error)";
+    case 4:  return " (system limits reached)";
+    case 5:  return " (a file error)";
+    case 6:  return " (a parameter error)";
+    case 7:  return " (a licensing error)";
+    case 8:  return " (a GAMS system error)";
+    case 9:  return " (GAMS could not be started)";
+    case 10: return " (out of memory)";
+    case 11: return " (out of disk)";
+    default: return std::string();
+  }
+}
+
+inline
+std::vector<std::string>
+GAMSIO::_log_errors
+( std::filesystem::path const& log )
+{
+  // "*** Error: The installed license ... is invalid." and its indented reason on the next line;
+  // "*** Error 140 in model.gms" and "    Unknown symbol"; "*** Status: Compilation error(s)"
+  std::vector<std::string> lines;
+  std::ifstream is( log );
+  std::string line;
+  bool cont = false;
+  while( lines.size() < 12 && std::getline( is, line ) ){
+    if( !line.empty() && line.back() == '\r' ) line.pop_back();
+    std::size_t const b = line.find_first_not_of( ' ' );
+    if( b == std::string::npos ){ cont = false; continue; }
+    if( line.compare( 0, 3, "***" ) == 0 ){ lines.push_back( line ); cont = true; }
+    else if( cont && b > 0 ) lines.push_back( line.substr( b ) );
+    else cont = false;
+  }
+  return lines;
 }
 
 #if defined (CANON__WITH_MP)
