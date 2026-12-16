@@ -515,6 +515,22 @@ def main():
   check( MINLPREF().options.AUXINT is False and len( t0 ) == len( t1 ) and not any( t0 ) and 0 < sum( t1 ) < len( t1 ) and integral,
          "AUXINT: %d of %d auxiliary variables integer (none by default), integer at the integer points" % ( sum( t1 ), len( t1 ) ) )
 
+  # Flattening with a parameter p: a function that is not a polynomial in p is left as it is. Its class takes p
+  # for a constant, and MC++ 5.2.1 expanded the real power of p by the integer part of its exponent, so that
+  # pow(p,0.3)*x was flattened to x and pow(p,2.5)*x to p^2*x; p^2*x + y*x is expanded
+  M = MINLPREF(); M.options.DISPLEVEL = 0; DAG = pymc.FFGraph()
+  x, y = X = [ pymc.FFVar( DAG, n ) for n in "xy" ]; p = pymc.FFVar( DAG, "p" )
+  M.set_dag( DAG ); M.set_decision( X, 0., 4., 0 ); M.add_parameter( [ p ] ); M.set_objective( M.MIN, x + y )
+  for f in ( pymc.pow( p, 0.3 )*x + y, pymc.pow( p, 2.5 )*x + y, pymc.pow( p, -3 )*x + y, pymc.sqr( p )*x + y*x ):
+    M.add_constraint( M.LE, f - 3. )
+  M.setup()
+  pts = [ [ 1., 2., 2. ], [ .5, 3., 1.7 ], [ 2.5, .5, 3.1 ] ]
+  before = [ M.dag().eval( M.functions, M.variables + M.parameters, pt ) for pt in pts ]
+  done = M.flatten_linear_functions( True ), M.flatten_quadratic_functions( True ), M.flatten_polynomial_functions( True )
+  after = [ M.dag().eval( M.functions, M.variables + M.parameters, pt ) for pt in pts ]
+  check( any( done ) and all( near( a, b, 1e-12 ) for va, vb in zip( before, after ) for a, b in zip( va, vb ) ),
+         "flattening with a parameter: the functions take the same values at three points, real powers of p included" )
+
   # Cuts from the necessary conditions of optimality: multipliers are added at setup
   M = MINLPREF(); MODELS["HS071"][0]( M ); M.options.DISPLEVEL = 0; M.options.NCOCUTS = True; M.setup()
   check( len( M.variables ) > 4 and len( M.functions ) > 3 and M.propagate_bounds(),

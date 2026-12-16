@@ -387,6 +387,15 @@ restores the former behaviour is given where there is one.  The entries further 
   `FSBB` with `REFORM = 2` does; the bounds of `nvs07`, `nvs08`, `nvs19`, `prob02`, `st_e32`, `st_e35`,
   `genpooling_lee1`, `tln7` and `st_e38` are the same.  `MINLPREF::variable_types` (Python `variable_types`, new)
   gives the types of the variables of the reformulated model.
+* **Flattening with parameters: only the functions that are polynomials in the parameters too** (`MINLPREF`,
+  `flatten_linear_functions`, `flatten_quadratic_functions`, `flatten_polynomial_functions`, and the search for
+  reduction constraints, which expands the functions the same way): the classes of the functions take the
+  parameters for constants, and a function that is not polynomial in them was to be refused by the sparse
+  polynomials of its expansion.  Those of MC++ 5.2.1 and earlier take the real power of a polynomial for its power by
+  the integer part of the exponent, without an exception: `pow(p,0.3)*x` was flattened to `x`, `pow(p,2.5)*x` to
+  `p^2*x`.  The class of each function is now taken with the parameters as variables, and a function above the
+  polynomials is left as it is.  A model without parameters is not affected: the classes of its functions exclude
+  these powers.  MC++ refuses them too from its next release.
 * **`mc::AEBND`** and **`mc::BASE_AE`** (`aebnd.hpp`, `base_ae.hpp`): bounds on the solutions of parametric algebraic
   equations, used by the elimination; on Armadillo with `MC__USE_ARMADILLO`.
 

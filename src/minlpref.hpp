@@ -1470,6 +1470,26 @@ MINLPREF<T>::_flatten_functions
   if( Fdone ) Fdone->clear();
   if( Fndx.empty() ) return false;
 
+  // With parameters, only the functions that are polynomials in the parameters too are expanded: the
+  // classes of the functions take the parameters for constants, and the expansion is not relied upon
+  // to refuse every operation that is not polynomial -- the sparse polynomials of MC++ 5.2.1 and
+  // earlier take the real power of a parameter for its power by the integer part of the exponent,
+  // so that pow(p,0.3)*x was flattened to x
+  std::set<unsigned> Fparpol;
+  if( _nP ){
+    std::vector<FFDep> XD( _nX ), PD( _nP );
+    for( unsigned ix=0; ix<_nX; ix++ ) XD[ix].indep( _Xvar[ix].id().second );
+    for( unsigned ip=0; ip<_nP; ip++ ) PD[ip].indep( _Pvar[ip].id().second );
+    for( unsigned const& i : Fndx ){
+      FFDep D;
+      try{ _dag->eval( 1, &_Fvar[i], &D, _nX, _Xvar.data(), XD.data(), _nP, _Pvar.data(), PD.data() ); }
+      catch(...){ continue; }
+      if( D.worst() <= FFDep::P ) Fparpol.insert( i );
+    }
+    if( Fparpol.empty() ) return false;
+  }
+  std::set<unsigned> const& Fexp = _nP? Fparpol: Fndx; // functions expanded
+
   // Create vector of all semi-algebraic expressions: polynomials in the monomial basis, which the variables
   // carry into the expansion whatever the default basis of the sparse polynomials (mc::SPoly::Options::BASIS)
   _SPXvar.resize( _nX );
@@ -1483,16 +1503,16 @@ MINLPREF<T>::_flatten_functions
   for( unsigned ip=0; ip<_nP; ip++ )
     SPPvar[ip] = t_ffpoly( std::make_pair( t_ffmon( _dag->find_var( _Pvar[ip] ) ), 1. ), t_ffpoly::Options::MONOM );
   _SPFvar.resize( _nF );
-  std::set<unsigned> Fpol = Fndx;
+  std::set<unsigned> Fpol = Fexp;
   try{
-    if( _nP ) _dag->eval( Fndx, _Fvar.data(), _SPFvar.data(), _nX, _Xvar.data(), _SPXvar.data(), _nP, _Pvar.data(), SPPvar.data() );
-    else      _dag->eval( Fndx, _Fvar.data(), _SPFvar.data(), _nX, _Xvar.data(), _SPXvar.data() );
+    if( _nP ) _dag->eval( Fexp, _Fvar.data(), _SPFvar.data(), _nX, _Xvar.data(), _SPXvar.data(), _nP, _Pvar.data(), SPPvar.data() );
+    else      _dag->eval( Fexp, _Fvar.data(), _SPFvar.data(), _nX, _Xvar.data(), _SPXvar.data() );
   }
   catch(...){
     // Exception caught in case of non-polynomial term, e.g. in the parameters: the functions are
     // then expanded one at a time, and those that are not polynomial are left as they are
     Fpol.clear();
-    for( unsigned const& i : Fndx ){
+    for( unsigned const& i : Fexp ){
       try{
         if( _nP ) _dag->eval( 1, &_Fvar[i], &_SPFvar[i], _nX, _Xvar.data(), _SPXvar.data(), _nP, _Pvar.data(), SPPvar.data() );
         else      _dag->eval( 1, &_Fvar[i], &_SPFvar[i], _nX, _Xvar.data(), _SPXvar.data() );
