@@ -633,6 +633,16 @@ baseline = "PWREF"
 "MAXITER" = 1000
 "REFORM" = 1
 
+# Integer auxiliary variables of the quadratisation where they stand for products of integer variables
+[config.PWREF-auxint]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
+[config.PWREF-auxint.keys]
+"MAXITER" = 1000
+"MINLPBND.AUXINT" = 1
+
 # The model rewritten without auxiliary variables (REFORM 1, MINLPBND.SLIFT.NOAUXIL), as FSBB-reform1-noaux: no
 # quadratisation, the breakpoints refine the operations of the model as it is written
 [config.PWREF-reform1-noaux]
@@ -731,3 +741,14 @@ baseline = "NCVX"
 mip_solver = "GUROBI"
 [config.NCVX-reform4.keys]
 "REFORM" = 4
+
+# Integer auxiliary variables where they stand for products of integer variables (MINLPBND.AUXINT): Gurobi can then
+# linearise their products exactly, as it does for products of binary variables
+[config.NCVX-auxint]
+strategy = "NCVX"
+stage = 2
+baseline = "NCVX"
+mip_solver = "GUROBI"
+classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
+[config.NCVX-auxint.keys]
+"MINLPBND.AUXINT" = 1

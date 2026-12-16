@@ -378,6 +378,7 @@ public:
         SLIFT.LIFTDIV          = 0;
         SLIFT.LIFTIPOW         = 0;
         SLIFT.KEEPFACT         = 1;
+        AUXINT                 = false;
 
         POLY.reset();
         POLY.SQUAD.MIPSLV.TIMELIMIT = TIMELIMIT;
@@ -422,6 +423,7 @@ public:
         SELIM         = opt.SELIM;
         OPELIM        = opt.OPELIM;
         SLIFT         = opt.SLIFT;
+        AUXINT        = opt.AUXINT;
         POLY          = opt.POLY;
         SRED          = opt.SRED;
         AEBND         = opt.AEBND;
@@ -522,6 +524,8 @@ public:
     typename t_dagext::Options OPELIM;
     //! @brief SLiftEnv options for expression lifting
     typename t_lift::Options SLIFT;
+    //! @brief Whether the auxiliary variables of the reformulations -- lifting (lift_polynomial_subexpressions), quadratisation (quadratize_polynomial_functions), monomials linearised from the reduction constraints (REDELIM) -- are integer when they stand for a polynomial with integer coefficients in integer variables, a product of binary or integer variables say: a MIP solver may then linearise their products exactly, as Gurobi does for the products of binary variables [Default: false]
+    bool AUXINT;
     //! @brief Options for the polynomial functions of the model: quadratisation (POLY.SQUAD, incl. the basis of the forms POLY.SQUAD.BASIS, in the model variables; POLY.SQUADOPTIM) and cuts of the quadratic forms (POLY.DCCUTS, POLY.DCTOL, POLY.DCMAXRATIO, POLY.PSDCUTS)
     POLY_OPTIONS POLY;
     //! @brief RLTRed options for reduced RLT search
@@ -600,6 +604,12 @@ public:
     ()
     const
     { return _Xvar; }
+
+  //! @brief Get the types of all variables (0: continuous; 1: integer), in the order of variables()
+  std::vector<unsigned> const& variable_types
+    ()
+    const
+    { return _Xtyp; }
 
   //! @brief Get map of lifted variables
   std::map<unsigned,FFVar> const& lifted_variables
@@ -856,6 +866,12 @@ private:
   std::pair< FFVar const*, FFVar const* > _insert_mon
     ( t_mon const& mon, int const BASIS )
     const;
+
+  //! @brief Whether the expression <a>expr</a> is a polynomial with integer coefficients in the
+  //!        variables of _Xvar of integer type, which takes integer values only; <a>SPX</a> holds the
+  //!        variables of _Xvar as sparse polynomials, extended to the size of _Xvar on each call
+  bool _integer_valued
+    ( FFVar const& expr, std::vector<t_ffpoly>& SPX ) const;
 
   //! @brief Create DAG expression of given high-order monomial
   FFVar const* _insert_monexpr
@@ -1393,6 +1409,19 @@ MINLPREF<T>::lift_polynomial_subexpressions
     //_Xbnd.push_back( T( _Xlow.back(), _Xupp.back() ) );
     _Xtyp.push_back( 0 );
   }
+  // with AUXINT, the auxiliary variables of polynomials with integer coefficients in integer
+  // variables are integer -- by passes, an expression being in other auxiliary variables
+  if( options.AUXINT ){
+    std::vector<t_ffpoly> SPX;
+    for( bool changed = true; changed; ){
+      changed = false;
+      for( auto const& [i,expr] : _Xlift ){
+        if( i < _nX || _Xtyp[i] > 0 || !_integer_valued( expr, SPX ) ) continue;
+        _Xtyp[i] = 1;
+        changed = true;
+      }
+    }
+  }
 #ifdef CANON__MINLPREF_DEBUG_LIFT
     std::cout << std::endl << _SLenv.Dep().size() << " NONLINEAR LIFTED CONSTRAINT" << (_SLenv.Dep().size()>1?"S:":":") << std::endl;
     _dag->eval( _SLenv.Dep().size(), _SLenv.Dep().data(), Fval.data(), _Xvar.size(), _Xvar.data(), Xval.data() );
@@ -1598,7 +1627,8 @@ MINLPREF<T>::quadratize_polynomial_functions
   std::map< FFVar::pt_idVar, unsigned > Xliftexpr;
   for( auto const& [i,Fi] : _Xlift ) Xliftexpr.insert( std::make_pair( Fi.id(), i ) );
 
-  // Add higher-order monomials in basis to DAG
+  // Add higher-order monomials in basis to DAG; with AUXINT, a monomial in integer variables is an
+  // integer variable -- in the Chebyshev basis too, whose polynomials have integer coefficients
   std::map< t_mon, FFVar, lt_mon > mapmon; 
   for( auto const& mon : _SQenv.SetMon() ){
     if( mon.tord == 1 ) mapmon[mon] = _Xvar[mon.expr.cbegin()->first];
@@ -1619,7 +1649,9 @@ MINLPREF<T>::quadratize_polynomial_functions
     _Xvar.push_back( *pVar );
     _Xlow.push_back( -BASE_OPT::INF );
     _Xupp.push_back(  BASE_OPT::INF );
-    _Xtyp.push_back( 0 );
+    bool monint = options.AUXINT;
+    for( auto const& [ix,iexp] : mon.expr ) monint = monint && _Xtyp[ix] > 0;
+    _Xtyp.push_back( monint? 1: 0 );
     mapmon[mon] = *pVar;
 #ifdef CANON__MINLPBND_DEBUG_LIFT
     std::cout << "Lifted monomial " << *pVar << " := " << mon.display(options.POLY.SQUAD.BASIS) << std::endl;
@@ -1765,6 +1797,40 @@ const
   }
   for( auto it = terms.begin(); it != terms.end(); )
     it = ( it->second == 0.? terms.erase( it ): std::next( it ) );
+  return true;
+}
+
+template <typename T>
+inline bool
+MINLPREF<T>::_integer_valued
+( FFVar const& expr, std::vector<t_ffpoly>& SPX )
+const
+{
+  // The variables of _Xvar as polynomials in the monomial basis, those appended since the last call
+  for( size_t i=SPX.size(); i<_Xvar.size(); ++i )
+    SPX.push_back( t_ffpoly( std::make_pair( t_ffmon( _dag->find_var( _Xvar[i] ) ), 1. ), t_ffpoly::Options::MONOM ) );
+  // An expression that is not a polynomial in these variables -- a division, a real power, a
+  // parameter -- is not integer-valued as far as this test goes. Its class is checked first: the
+  // sparse polynomials of MC++ take the real power of a polynomial for its power by the integer part
+  // of the exponent, without an exception
+  std::vector<FFDep> XD( _Xvar.size() );
+  for( unsigned i=0; i<_Xvar.size(); ++i ) XD[i].indep( _Xvar[i].id().second );
+  FFDep D;
+  try{ _dag->eval( 1, &expr, &D, _Xvar.size(), _Xvar.data(), XD.data() ); }
+  catch(...){ return false; }
+  if( D.worst() > FFDep::P ) return false;
+  t_ffpoly P;
+  try{ _dag->eval( 1, &expr, &P, _Xvar.size(), _Xvar.data(), SPX.data() ); }
+  catch(...){ return false; }
+  std::map<FFVar const*, unsigned, lt_FFVar> index; // index in _Xvar of the variables of the DAG
+  for( unsigned i=0; i<_Xvar.size(); ++i ) index[_dag->find_var( _Xvar[i] )] = i;
+  for( auto const& [mon,coef] : P.mapmon() ){
+    if( !std::isfinite( coef ) || coef != std::round( coef ) ) return false;
+    for( auto const& [pvar,iexp] : mon.expr ){
+      auto it = index.find( pvar );
+      if( it == index.end() || _Xtyp[it->second] <= 0 ) return false;
+    }
+  }
   return true;
 }
 
@@ -2647,14 +2713,16 @@ MINLPREF<T>::append_reduction_constraints
   if( options.REDELIM ){
     // append auxiliary variables for linearized monomials
     std::map< t_ffmon const*, FFVar const*, lt_ffmon > mapmonlin; 
+    std::vector<t_ffpoly> SPX; // with AUXINT, a monomial in integer variables is an integer variable
     for( auto const& monlin : _SRenv.ElimMon() ){
       auto [pauxlin,pvarlin] = _insert_ffmon( monlin, t_ffpoly::Options::MONOM, false );
+      bool const monint = options.AUXINT && _integer_valued( *pauxlin, SPX );
       _Xlift[_Xvar.size()] = *pauxlin; // <- stores monomial DAG expression
       _Xvar.push_back( *pvarlin );
       _Xlow.push_back( -BASE_OPT::INF );
       _Xupp.push_back(  BASE_OPT::INF );
       //_Xbnd.push_back( T( -BASE_OPT::INF, BASE_OPT::INF ) );
-      _Xtyp.push_back( 0 );
+      _Xtyp.push_back( monint? 1: 0 );
       mapmonlin[&monlin] = pvarlin;
 #ifdef CANON__MINLPBND_DEBUG_RED
       std::cout << "Linearized monomial " << *pvarlin << " := " << monlin.display(t_ffpoly::Options::MONOM) << std::endl;
@@ -2887,6 +2955,8 @@ const
   out << std::setw(60) << "  MAXIMUM CPU TIME (SEC)"
       << std::scientific << std::setprecision(1)
       << TIMELIMIT << std::endl;
+  out << std::setw(60) << "  INTEGER AUXILIARY VARIABLES"
+      << (AUXINT?"Y\n":"N\n");
   out << std::setw(60) << "  DISPLAY LEVEL"
       << DISPLEVEL << std::endl;
 }

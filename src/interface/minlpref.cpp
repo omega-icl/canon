@@ -246,6 +246,7 @@ pyMINLPREFOptions
  .def_readwrite( "SELIM",        &MINLPREF::Options::SELIM,        "Options of the variable elimination (SElim.Options)" )
  .def_readwrite( "OPELIM",       &MINLPREF::Options::OPELIM,       "Options of the reduced-space operation that holds the functions of the model after an elimination (FFDAGEXT.Options of the MC++ module). Its relaxation methods RELAX are all valid; every one but AUX depends on the ranges of the variables only, and is narrowed by tighter bounds or branching, not by breakpoints" )
  .def_readwrite( "SLIFT",        &MINLPREF::Options::SLIFT,        "Options of the lifting of polynomial subexpressions (SLift.Options of the MC++ module)" )
+ .def_readwrite( "AUXINT",       &MINLPREF::Options::AUXINT,       "Whether the auxiliary variables of the reformulations -- lifting, quadratisation, monomials linearised from the reduction constraints -- are integer when they stand for a polynomial with integer coefficients in integer variables, a product of binary or integer variables say, so that a MIP solver may linearise their products exactly [Default: False]" )
  .def_readwrite( "POLY",         &MINLPREF::Options::POLY,         "Options for the polynomial functions of the model (MINLPREF.OptionsPOLY): quadratization (POLY.SQUAD, POLY.SQUADOPTIM) and cuts of the quadratic forms (POLY.DCCUTS, POLY.DCTOL, POLY.DCMAXRATIO, POLY.PSDCUTS)" )
  .def_readwrite( "SRED",         &MINLPREF::Options::SRED,         "Options of the search for reduction constraints (FFRed.Options)" )
  .def_readwrite( "AEBND",        &MINLPREF::Options::AEBND,        "Options of the bounding of eliminated variables (MINLPREF.OptionsAEBND)" )
@@ -300,6 +301,11 @@ pyMINLPREF
    "variables",
    []( py::object self ){ return expressions( self, self.cast<MINLPREF&>().variables() ); },
    "variables of the reformulated model: those of the original model first, then the lifted and auxiliary ones"
+ )
+ .def_property_readonly(
+   "variable_types",
+   []( MINLPREF const& self ){ return self.variable_types(); },
+   "types of the variables of the reformulated model (0: continuous; 1: integer), in the order of variables"
  )
  .def_property_readonly(
    "functions",

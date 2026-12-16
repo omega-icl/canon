@@ -2587,6 +2587,7 @@ MINLGO<T>::Options::_add_keys
     ( "MINLPBND.SCPOLYDCMAXRATIO", opt::value<double>(&MINLPBND.SCPOLY.DCMAXRATIO),     "Chebyshev models: maximal width of an eigen-term relative to its quadratic form for cuts from the eigenvalue decomposition" )
     ( "MINLPBND.REDELIM",       opt::value<bool>(&MINLPBND.REDELIM),                    "linearize monomials exactly from the reduction constraints" )
     ( "MINLPBND.REDDIVCHK",     opt::value<bool>(&MINLPBND.REDDIVCHK),                  "exclude the variables whose range contains zero from the dividers in the reduction constraints" )
+    ( "MINLPBND.AUXINT",        opt::value<bool>(&MINLPBND.AUXINT),                     "integer auxiliary variables of the reformulations where they stand for polynomials with integer coefficients in integer variables" )
     ( "MINLPBND.ELIMGSBND",     opt::value<bool>(&MINLPBND.ELIMGSBND),                  "bound the eliminated variables and check invertibility with interval Gauss-Seidel: eliminate only where the inverse is unique over the variable ranges" )
     ( "MINLPBND.ELIMLINPREF",   opt::value<bool>(&MINLPBND.ELIMLINPREF),                "prefer, among the eliminations of as many variables, the variables linear in the whole model and the linear constraints" )
     ( "MINLPBND.ELIMMAXDIAM",   opt::value<double>(&MINLPBND.ELIMMAXDIAM),              "widest range of a variable in the functions held by the reduced-space operation for an elimination to be made: none with a wider or unbounded range" )

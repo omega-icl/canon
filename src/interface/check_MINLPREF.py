@@ -487,6 +487,34 @@ def main():
   check( flattened( False ) == ( Q, True, L, True ) and flattened( True ) == ( Q, True, L, True ),
          "terms that cancel: a quadratic model, linear once flattened, before and after an update of the bounds" )
 
+  # Integer auxiliary variables (AUXINT): the auxiliary variables that stand for a polynomial with integer
+  # coefficients in integer variables are integer -- here the lifted x + 2*y and the monomials of the
+  # quadratisation in x, y, z, w -- and the others continuous: the lifted 0.5*x + y, those in u, and the
+  # power 0.3 of x + 2*y + 1, whose sparse polynomial MC++ would give as 1. Integer values at integer
+  # points of the model, and all continuous without the option
+  def auxint( on ):
+    M = MINLPREF(); M.options.DISPLEVEL = 0; DAG = pymc.FFGraph()
+    x, y, z, w, u = X = [ pymc.FFVar( DAG, n ) for n in "xyzwu" ]
+    M.set_dag( DAG ); M.set_decision( X, [ 0., 0., 0., -2., 0. ], [ 1., 1., 1., 3., 2. ], [ 1, 1, 1, 1, 0 ] )
+    M.set_objective( M.MIN, x*y*z*w - 2.*x*y*u )
+    M.add_constraint( M.LE, pymc.sqr( x + 2.*y )*z - 3. )
+    M.add_constraint( M.LE, pymc.sqr( 0.5*x + y )*u - 3. )
+    M.add_constraint( M.LE, pymc.pow( x + 2.*y + 1., 0.3 )*w - 5. )
+    M.options.AUXINT = on; M.setup()
+    M.lift_polynomial_subexpressions( True ); M.flatten_linear_functions( True ); M.quadratize_polynomial_functions( True )
+    V, L, typ = M.variables, M.lifted_variables, M.variable_types
+    integral = True
+    for pt in [ ( a, b, c, d, e ) for a in ( 0, 1 ) for b in ( 0, 1 ) for c in ( 0, 1 ) for d in ( -2, 3 ) for e in ( .3, 1.7 ) ]:
+      vals = list( pt )
+      for i in range( 5, len( V ) ):
+        vals.append( M.dag().eval( [ L[i] ], V[:i], vals )[0] )
+        integral = integral and ( not typ[i] or vals[-1] == round( vals[-1] ) )
+    return typ[5:], integral
+  t0, _ = auxint( False )
+  t1, integral = auxint( True )
+  check( MINLPREF().options.AUXINT is False and len( t0 ) == len( t1 ) and not any( t0 ) and 0 < sum( t1 ) < len( t1 ) and integral,
+         "AUXINT: %d of %d auxiliary variables integer (none by default), integer at the integer points" % ( sum( t1 ), len( t1 ) ) )
+
   # Cuts from the necessary conditions of optimality: multipliers are added at setup
   M = MINLPREF(); MODELS["HS071"][0]( M ); M.options.DISPLEVEL = 0; M.options.NCOCUTS = True; M.setup()
   check( len( M.variables ) > 4 and len( M.functions ) > 3 and M.propagate_bounds(),
