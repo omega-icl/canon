@@ -596,7 +596,7 @@ int main( int argc, char** argv )
                && F.MINLPBND.POLIMG.ALLOW_NLIN.empty() && F.MINLPBND.MIPSLV.DISPLEVEL == 0 && F.MINLPBND.NCOCUTS == 0,
                   "options: bounder defaults for a complete search" );
     MINLCP_CHECK( F.INCLCHEB == 2 && !F.INCLRELAX && F.CTRBACKOFF == 0. && F.FEASTOL == 1e-5 && F.CVTOL == 1e-3, "options: defaults" );
-    MINLCP_CHECK( F.REFORM == -1 && R.REFORM == -1, "options: the model as it is read by default (REFORM -1)" );
+    MINLCP_CHECK( F.REFORM == 0 && R.REFORM == 0, "options: the model rewritten without auxiliary variables by default (REFORM 0)" );
     F.set_mip_solver( CP_t::MIP::HIGHS );
     MINLCP_CHECK( F.MINLPBND.MIPSLV.SOLVER == CP_t::MIP::HIGHS && F.MINLPPRE.MIPSLV.SOLVER == CP_t::MIP::HIGHS, "options: set_mip_solver" );
     std::ostringstream os; F.display( os );

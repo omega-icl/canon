@@ -35,11 +35,10 @@ restores the former behaviour is given where there is one.  The entries further 
   widest variable relative to its root range: other branching variables, node counts and times, and the same bounds
   and optima within the tolerances.  `BCHVAR = RGREL` restores the previous search.
 * **`REFORM = 0` rewrites the model without auxiliary variables**, and the model as it is read is `REFORM = -1`:
-  with the default `REFORM = 0` of `FSBB` and `RSBB` in `MINLGO`, the polynomial subexpressions are written back in
-  their monomials, with their factors kept, so that a monomial written in several places of the model is one
-  operation of the relaxation -- other bounds, node counts and times.  `REFORM = -1` restores the previous model; an
-  option file or a code that sets `REFORM = 0` now asks for the rewriting, in `MINLGO` and in `MINLCP`, whose
-  default is `REFORM = -1`.
+  with the default `REFORM = 0` of `FSBB` and `RSBB` in `MINLGO`, and of `MINLCP`, the polynomial subexpressions are
+  written back in their monomials, with their factors kept, so that a monomial written in several places of the
+  model is one operation of the relaxation -- other bounds, node counts, box counts and times.  `REFORM = -1`
+  restores the previous model; an option file or a code that sets `REFORM = 0` now asks for the rewriting.
 * **Reduction constraints of order 1 are appended by default** by the presolve of `MINLGO` with `FSBB` and `PWREF`
   (`REDCUTS = 1`): on a model with polynomial equality constraints whose products by the variables combine without a
   new monomial, the relaxations hold these constraints too -- tighter bounds, other node counts.  `REDCUTS = 0`
@@ -240,13 +239,14 @@ restores the former behaviour is given where there is one.  The entries further 
   The parts of a box removed by a contraction or by strong branching are the slabs of the integer values removed,
   kept as outer boxes with `OUTERBOXES`: they held the end values left in the box, so that an outer box could hold
   feasible points.
-* **The model rewritten without auxiliary variables by default with `FSBB` and `RSBB`** (`REFORM = 0`).  On 52
-  models of MINLPLib (Gurobi, 300 s), against the model as it is read (`REFORM = -1`): `FSBB` solves 46 for 45
+* **The model rewritten without auxiliary variables by default with `FSBB`, `RSBB` and in `MINLCP`** (`REFORM = 0`).
+  On 52 models of MINLPLib (Gurobi, 300 s), against the model as it is read (`REFORM = -1`): `FSBB` solves 46 for 45
   (`multiplants_mtg1a`), in the same time to 3 %, with fewer nodes on `nous1`, `chenery` and `ex7_3_4`;
   `autocorr_bern25-06` is 28 % slower and the bound of `ann_peaks_exp`, not solved by either, looser.  `RSBB` solves
-  38 with both.  `NCVX` and `PWREF` keep the lifting with quadratisation (`REFORM = 2`), and `MINLCP` the model as
-  it is read (`REFORM = -1`): the rewriting takes more boxes on the equilibrium and bifurcation models of its
-  notebooks.
+  38 with both.  `NCVX` and `PWREF` keep the lifting with quadratisation (`REFORM = 2`).  `MINLCP` has the same
+  default, so that the option means the same in both, at a cost: the rewriting takes more boxes on the equilibrium
+  and bifurcation models of its notebooks (424 for 413, 261 for 185, with HiGHS), where `REFORM = -1` gives the
+  former search.
 * **Reduction constraints in the presolve** (`REDCUTS` of `MINLGO` and `MINLCP`): `REDCUTS = k` searches and appends
   the reduction constraints of order `|k|`, with divisions if `k < 0`, on the model as the reformulation leaves it;
   the display says what the search found.  The order was only set when the key was read from an option file, and a

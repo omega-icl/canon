@@ -186,7 +186,7 @@ public:
     int         STRATEGY;
     //! @brief Level of preprocessing. 0: constraint propagation only; 1: also optimization-based bound tightening
     int         PRESOLVE;
-    //! @brief Level of reformulation of the model used for contraction and relaxation, as in mc::MINLGO. -1: none, the model as it is read; 0: the polynomial subexpressions written back in their monomials, with their factors kept and without auxiliary variables, so that a monomial written in several places of the model is one node of the DAG; 1 to 4: lifting of the polynomial subexpressions, with quadratization at 2 and 4 (see mc::MINLPBND::reformulate_model). Default: -1 -- the rewriting of level 0, which is the default of the branch-and-bound strategies of mc::MINLGO, takes more boxes on the continuation and bifurcation models of the notebooks
+    //! @brief Level of reformulation of the model used for contraction and relaxation, as in mc::MINLGO. -1: none, the model as it is read; 0: the polynomial subexpressions written back in their monomials, with their factors kept and without auxiliary variables, so that a monomial written in several places of the model is one node of the DAG; 1 to 4: lifting of the polynomial subexpressions, with quadratization at 2 and 4 (see mc::MINLPBND::reformulate_model). Default: 0, as for the branch-and-bound strategies of mc::MINLGO
     int         REFORM;
     //! @brief Level of search-space reduction. 0: none; 1-2: elimination of variables through invertible equality constraints
     int         REDUCE;
@@ -861,7 +861,7 @@ MINLCP<T>::Options::reset
 {
   STRATEGY       = STRATEGY_;
   PRESOLVE       = 1;
-  REFORM         = -1;
+  REFORM         = 0;
   REDUCE         = ( STRATEGY == RSBP? 2: 0 );
   REDCUTS        = 0;
   FEASTOL        = 1e-5;

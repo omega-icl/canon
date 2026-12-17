@@ -380,8 +380,8 @@ check( F.MINLPBND.ELIMGSBND == GF.MINLPBND.ELIMGSBND and R.MINLPBND.ELIMGSBND ==
        and F.MINLPBND.OBBTMAX == GF.MINLPBND.OBBTMAX, "bounder defaults of MINLGO's FSBB and RSBB" )
 check( F.INCLCHEB == 2 and not F.INCLRELAX and F.CTRBACKOFF == 0 and F.FEASTOL == 1e-5 and F.CVTOL == 1e-3
        and F.NODEMEAS == OPT.RELMEANLEN and F.BRANCHVAR == OPT.RGREL and F.SBPTHREADS == 1 and F.SBPMINDIAM == 1e-10, "defaults" )
-check( F.REFORM == -1 and R.REFORM == -1 and GF.REFORM == 0 and GR.REFORM == 0,
-       "defaults: the model as it is read (REFORM -1), not the rewriting of MINLGO's FSBB and RSBB (REFORM 0)" )
+check( F.REFORM == 0 and R.REFORM == 0 and GF.REFORM == 0 and GR.REFORM == 0,
+       "defaults: the model rewritten without auxiliary variables (REFORM 0), as in MINLGO's FSBB and RSBB" )
 F.set_mip_solver( solver )
 check( F.MINLPBND.MIPSLV.SOLVER == solver and F.MINLPPRE.MIPSLV.SOLVER == solver, "set_mip_solver" )
 F.CVTOL = 0.5; F.NODEMEAS = OPT.ABSMAXLEN; F.VARMEAS = OPT.USERVARS; F.VARSEL = {1}; F.INCLCHEB = 3; F.INCLRELAX = True
