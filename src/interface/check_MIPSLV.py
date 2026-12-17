@@ -440,6 +440,42 @@ def test_safe( solver ):
   check( MIP.status == MIPSLV.OPTIMAL and MIP.bound_proven and near( MIP.bnd_objective(), 3.5 ),
          "SAFEALL, MIP: proven bound %.9g of the continuous relaxation" % MIP.bnd_objective() )
 
+def test_sos( solver ):
+  # Special ordered sets (PolImg BREAKPOINT_TYPE = SOS2): left out of the continuous relaxation, with CONTRELAX
+  # or the safe bounds SAFEALL, which is then an LP -- also for HiGHS, which has no SOS constraints and refuses
+  # the MIP. x^2 - 2.5 x on [0,3] with breakpoints at 1 and 2: maximum 1.5 at x = 3
+  print( solver.name + ", SOS constraints" )
+  DAG = pymc.FFGraph()
+  IMG = pymc.PolImg()
+  IMG.options.BREAKPOINT_TYPE = pymc.PolImg.Options.SOS2
+  X  = [ pymc.FFVar( DAG, "X0" ) ]
+  PX = [ pymc.PolVar( IMG, X[0], I( 0., 3. ), True ) ]
+  for b in ( 1., 2. ): PX[0].add_breakpt( b )
+  PF = DAG.eval( [ pymc.sqr( X[0] ) - 2.5 * X[0] ], X, PX )
+  IMG.generate_cuts( PF )
+  res = {}
+  for mode in ( "MIP", "CONTRELAX", "SAFEALL" ):
+    MIP = MIPSLV(); configure( MIP, solver )
+    MIP.options.CONTRELAX = ( mode == "CONTRELAX" )
+    if mode == "SAFEALL": MIP.options.SAFEBND = MIPSLV.SAFEALL
+    try:
+      MIP.set_cuts( IMG ); MIP.set_objective( PF[0], MIP.MAX ); MIP.solve()
+      res[mode] = ( MIP.status, MIP.bnd_objective(), MIP.bound_proven )
+    except RuntimeError:
+      res[mode] = None
+    MIP.terminate()
+  rel, saf, mip = res["CONTRELAX"], res["SAFEALL"], res["MIP"]
+  check( rel is not None and rel[0] == MIPSLV.OPTIMAL and rel[1] >= 1.5 - 1e-6,
+         "CONTRELAX: the SOS2 constraints left out, bound %s of the relaxation" % ( rel[1] if rel else "-" ) )
+  check( saf is not None and saf[0] == MIPSLV.OPTIMAL and saf[2] and near( saf[1], rel[1] if rel else float( "nan" ) ),
+         "SAFEALL: an LP, its bound %s proven" % ( saf[1] if saf else "-" ) )
+  if solver.name == "HIGHS":
+    check( mip is None, "MIP with SOS2 constraints refused by HiGHS" )
+  else:
+    check( mip is not None and mip[0] == MIPSLV.OPTIMAL and near( mip[1], 1.5 )
+           and ( rel is None or mip[1] <= rel[1] + 1e-6 ),
+           "MIP with SOS2 constraints: maximum %s (1.5), below that of the relaxation" % ( mip[1] if mip else "-" ) )
+
 def test_options():
   # Options of a MIP solver over mc::Interval, as held by other classes (e.g. the options
   # SELIM.MIPSLV of MINLPREF): the class MIPSLV.Options itself if this module is built with
@@ -494,6 +530,7 @@ for solver in all_solvers:
 for solver in usable: test_solver( solver )
 for solver in usable: test_safe( solver )
 for solver in usable: test_pool( solver )
+for solver in usable: test_sos( solver )
 if usable: test_change( usable )
 test_options()
 

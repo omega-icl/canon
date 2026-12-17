@@ -207,7 +207,7 @@ mc::MIPSLV::get_objective_bound and mc::MIPSLV::get_status return the checked bo
 |---------------------|--------------------------------------------|------------------------------------------|
 | mc::MIPSLV::NOSAFE  | as the solver reports (default)            | as the solver reports                    |
 | mc::MIPSLV::SAFELP  | bound and infeasibility proven             | solver's bound, backed off               |
-| mc::MIPSLV::SAFEALL | bound and infeasibility proven             | no bound; the integer variables are relaxed, so that the model is an LP unless it has quadratic, nonlinear or SOS constraints |
+| mc::MIPSLV::SAFEALL | bound and infeasibility proven             | no bound; the integer variables are relaxed and the SOS constraints left out, so that the model is an LP unless it has quadratic or nonlinear constraints |
 
 - The bound of an LP is recomputed from the row multipliers of the solver in the interval
   arithmetic <a>T</a>, after Neumaier & Shcherbina (2004), see below. It is valid for any
@@ -609,7 +609,7 @@ public:
 
     //! @brief Selected solver [Default: first that can be used among GUROBI, CPLEX, HIGHS -- a Community Edition of CPLEX after HIGHS]
     SOLVER_TYPE SOLVER;
-    //! @brief Whether to relax the binary/integer variables as continuous variables -- applies to the variables added after it is set [Default: false]
+    //! @brief Whether to relax the binary/integer variables as continuous variables, and to leave out the SOS constraints -- applies to the variables and cuts added after it is set [Default: false]
     bool CONTRELAX;
     //! @brief Primal feasibility tolerance [Default: 1e-6]
     double FEASTOL;

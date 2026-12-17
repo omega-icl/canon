@@ -207,7 +207,7 @@ public:
     bool PRESOLVE;
     //! @brief Controls whether and how CPLEX uses warm start information for an LP optimization. A value of 0 disables advance start. Setting it to 1 (the default) uses the provided warm start information. Setting it to 2 uses the start information more aggressively, including for crushed problems after presolve.
     int LPWARMSTART;
-    //! @brief Determines whether to relax binary/integer variables as continuous variables during solve.
+    //! @brief Determines whether to relax binary/integer variables as continuous variables during solve, and to leave out the SOS constraints.
     bool CONTRELAX;
     //! @brief All constraints must be satisfied to this tolerance.
     double FEASTOL;
@@ -1106,6 +1106,9 @@ MIPSLV_CPLEX<T>::_add_cut
 
       case PolCut<T>::SOS1:
       case PolCut<T>::SOS2:{
+        // A special ordered set is a combinatorial condition, as the integrality of a variable:
+        // left out of the continuous relaxation (CONTRELAX)
+        if( options.CONTRELAX ) break;
         if( pCut->nqvar() )
           throw std::runtime_error( std::string( "MIPSLV_CPLEX - Error: Invalid " )
                                     + ( pCut->type() == PolCut<T>::SOS1? "SOS1": "SOS2" ) + " cut with quadratic terms");

@@ -175,6 +175,13 @@ restores the former behaviour is given where there is one.  The entries further 
   product with a variable that has no bound, whose range ends at 1e30.  The defaults are the limits of HiGHS, which
   leaves such rows out by itself; GUROBI took them and reported the relaxation infeasible, so that `chenery`
   (MINLPLib) had no bound at any node with FSBB and RSBB.
+* **Special ordered sets left out of the continuous relaxation** (`MIPSLV_GUROBI`, `MIPSLV_CPLEX`, `MIPSLV_HIGHS`): with
+  `CONTRELAX`, or the safe bounds `SAFEALL`, the SOS constraints of a polyhedral image (`PolImg` with
+  `BREAKPOINT_TYPE = SOS2`, e.g. the edges of an `FFKAN` encoded with `SOS2`) are left out as the integrality of the
+  variables is, and the relaxation is an LP.  They were kept: the bound tightening of `MINLPBND` (`OBBTCONT`, the
+  default), meant to solve LPs, solved one MIP per bound with GUROBI or CPLEX -- the presolve of `MINLGO` on a KAN
+  surrogate of the HDA process (7 inputs, two hidden layers of 10, `SOS2`) did not finish, where `BIN` took seconds
+  -- and HiGHS refused the image.  A bound under `SAFEALL` is proven for such a model too.
 * **Small coefficients among large ones** (`MIPSLV_HIGHS`, `MIPSLV_GUROBI`, `BASE_OPT::move_small_terms`, new): a
   solver discards a matrix coefficient under its threshold wherever it is -- at or under `small_matrix_value` (1e-9)
   in HiGHS, under 1e-13 in GUROBI -- so that a cut whose terms span many orders of magnitude -- the McCormick

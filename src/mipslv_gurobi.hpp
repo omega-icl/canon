@@ -240,7 +240,7 @@ public:
     int PRESOLVE;
     //! @brief Controls whether and how Gurobi uses warm start information for an LP optimization. A value of 0 ignores any start information and solves the model from scratch. Setting it to 1 (the default) uses the provided warm start information to solve the original, unpresolved problem, regardless of whether presolve is enabled. Setting it to 2 uses the start information to solve the presolved problem, assuming that presolve is enabled.
     int LPWARMSTART;
-    //! @brief Determines whether to relax binary/integer variables as continuous variables during solve.
+    //! @brief Determines whether to relax binary/integer variables as continuous variables during solve, and to leave out the SOS constraints.
     bool CONTRELAX;
     //! @brief Determines whether dual reductions are performed in presolve. The default value of 1 enables these redutions. You can set the parameter to 0 to disable these reductions if you received an optimization status of INF_OR_UNBD and would like a more definitive conclusion. 
     int DUALRED;
@@ -1186,6 +1186,10 @@ MIPSLV_GUROBI<T>::_add_cut
 
       case PolCut<T>::SOS1:
       case PolCut<T>::SOS2:{
+        // A special ordered set is a combinatorial condition, as the integrality of a variable:
+        // left out of the continuous relaxation (CONTRELAX), which is then an LP where the model
+        // has no quadratic or nonlinear term
+        if( options.CONTRELAX ) break;
         if( pCut->nqvar() )
           throw std::runtime_error("MIPSLV_GUROBI - Error: Invalid SOS cut with quadratic terms");
         int type = ( pCut->type() == PolCut<T>::SOS1? grb::SOS_TYPE1: grb::SOS_TYPE2 ), beg = 0;

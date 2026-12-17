@@ -185,7 +185,7 @@ public:
     bool PRESOLVE;
     //! @brief Controls whether warm start information is used. Default is true (enabled).
     bool LPWARMSTART;
-    //! @brief Determines whether to relax binary/integer variables as continuous variables during solve.
+    //! @brief Determines whether to relax binary/integer variables as continuous variables during solve, and to leave out the SOS constraints.
     bool CONTRELAX;
     //! @brief Primal feasibility tolerance.
     double FEASTOL;
@@ -906,8 +906,10 @@ MIPSLV_HIGHS<T>::_add_cut
 
     case PolCut<T>::SOS1:
     case PolCut<T>::SOS2:
-      // HiGHS has no special ordered sets. PolImg emits SOS2 cuts only for
-      // BREAKPOINT_TYPE = SOS2; its default, BIN, reformulates with binaries.
+      // A special ordered set is left out of the continuous relaxation (CONTRELAX), as the
+      // integrality of a variable is. HiGHS has no special ordered sets otherwise. PolImg emits
+      // SOS2 cuts only for BREAKPOINT_TYPE = SOS2; its default, BIN, reformulates with binaries.
+      if( options.CONTRELAX ) break;
       throw std::runtime_error(
         "MIPSLV_HIGHS - Error: SOS constraints are not supported by HiGHS. "
         "Set PolImg options.BREAKPOINT_TYPE to BIN.");
