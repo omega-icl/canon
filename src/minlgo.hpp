@@ -80,6 +80,7 @@ The options can be modified through the public member mc::MINLGO::options. The r
 
 #   INDEX    STACK     PRIMAL          DUAL      PARENT        LBD           UBD           ACTION  WALLTIME
         1        1  1.701402e+01 -1.000000e+30        0  1.544442e+01  1.701402e+01       BRANCH1     0.01s
+        9        0  1.701402e+01  1.701157e+01        0                                       END     0.05s
 
 #  NORMAL TERMINATION: 0.048 SEC
 #  INCUMBENT VALUE:  1.701402e+01
@@ -96,6 +97,8 @@ The options can be modified through the public member mc::MINLGO::options. The r
 # MIP SOLVER:         0.02 SEC
 # TOTAL:              0.22 SEC
 \endverbatim
+
+With FSBB and RSBB, the global search displays a row per node processed, at most one per mc::MINLGO::Options::SBBDISPFREQ seconds besides the first node and the improvements of the incumbent: INDEX counts the nodes dispatched, STACK the nodes open when this one was dispatched -- itself and, with mc::MINLGO::Options::SBBTHREADS above 1, those being processed by the other threads included --, PRIMAL is the incumbent value and DUAL the bound of the node. The last row (END) gives the number of nodes processed, the nodes left open -- none unless the search stopped at a limit -- and the best bound.
 
 \section sec_MINLGO_strategy Which global search strategies are available?
 

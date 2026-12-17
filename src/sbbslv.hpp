@@ -233,7 +233,12 @@ public:
     double SCORE_BRANCHING_ABSTOL;
     //! @brief Maximal number of variables kept on their score, those of best score; 0 for no limit [Default: 0]
     unsigned SCORE_BRANCHING_MAXSIZE;
-    //! @brief Display option
+    //! @brief Display option: 0, none; 1, the final results; 2, also one row per node processed -- its index
+    //! (the nodes dispatched so far), the nodes open when it was dispatched (STACK: those in the stack, this
+    //! one and those being processed by other threads), the incumbent value (PRIMAL), the bound of the node
+    //! (DUAL), its parent, its lower and upper bounds and the action taken -- at most one row per
+    //! DISPLAY_INTERVAL, the first node and the improvements of the incumbent aside, and a last row (END) with
+    //! the nodes processed, the nodes left open and the best bound; 3 and more, also the stack in serial mode
     int DISPLAY_LEVEL;
     //! @brief Minimum wall-clock interval between one-line progress displays (sec; <=0 means every iteration)
     double DISPLAY_INTERVAL;
@@ -768,6 +773,9 @@ protected:
   //! @brief Final display
   void _display_final
     ( std::chrono::microseconds const& walltime );
+  //! @brief Last row of the node display: nodes processed, nodes left open, incumbent value and best bound
+  void _display_last
+    ( std::ostream& os );
 
   //! @brief Add walltime to display
   void _display_time
@@ -1191,6 +1199,7 @@ SBBSLV<T>::_solve_serial
 
   stats.node_tot     = _node_index-1;
   stats.walltime_all = stats.walltime( _tstart );
+  _display_last( os );
   _status = _final_status();
   _display_final( stats.walltime_all );
   _display( os );
@@ -2319,7 +2328,9 @@ SBBSLV<T>::_worker_parallel
         return;
       }
 
-      const unsigned stack_size = (unsigned)_Nodes.size();
+      // Nodes open: those in the stack, this one included, and those being processed by the other threads,
+      // whose children are not yet in the stack
+      const unsigned stack_size = (unsigned)_Nodes.size() + _par.active_workers;
       pNode = *_Nodes.begin();
       _Nodes.erase( _Nodes.begin() );
       ++_par.active_workers;
@@ -2373,7 +2384,9 @@ SBBSLV<T>::_worker_parallel
         }
       }
 
-      if( _Nodes.size() > stats.node_max ) stats.node_max = _Nodes.size();
+      // Nodes open, as in the display: those in the stack and those being processed by the other threads
+      unsigned const nopen = (unsigned)_Nodes.size() + _par.active_workers;
+      if( nopen > stats.node_max ) stats.node_max = nopen;
 
       // A node whose processing aborted is kept open: the search is incomplete
       if( res.abort ){ _aborted = true; _Nodes.insert( pNode ); }
@@ -2427,6 +2440,7 @@ SBBSLV<T>::_solve_parallel
   _node_index = _next_dispatch.load();
   stats.node_tot = _node_index;
   stats.walltime_all = stats.walltime( _tstart );
+  _display_last( os );
   _status = _final_status();
   _display_final( stats.walltime_all );
   _display( os );
@@ -2598,6 +2612,19 @@ SBBSLV<T>::_display_time
   if( options.DISPLAY_LEVEL <= 1 ) return;
   _odisp << std::right << std::fixed << std::setprecision(2) << std::setw(9) 
          << stats.to_time( stats.walltime( _tstart ) ) << "s";
+}
+
+template <typename T>
+inline void
+SBBSLV<T>::_display_last
+( std::ostream& os )
+{
+  // The nodes processed, the nodes left open -- none unless the search stopped at a limit or aborted --,
+  // the incumbent value and the best bound (see get_best_bound), whatever the display interval
+  DisplayRecord disp;
+  _display_record_init( disp, (unsigned)stats.node_tot, (unsigned)_Nodes.size(), _f_inc, get_best_bound(), 0 );
+  disp.action = "END";
+  _display_record_emit( disp, os, /*force=*/true );
 }
 
 template <typename T>

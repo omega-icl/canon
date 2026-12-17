@@ -587,6 +587,13 @@ restores the former behaviour is given where there is one.  The entries further 
   declared optimal.  HiGHS 1.16 reported both on badly scaled relaxations (coefficients and bounds from 1e-7 to
   6e5): `wastewater05m2` ended INFEASIBLE, and `ex6_1_1` SUCCESSFUL with a bound of -0.000484, above the optimum
   -0.0201983.
+* **Node display of `SBBSLV`, hence of `MINLGO` (FSBB, RSBB) and `MINLPSLV`**: with several threads, `STACK` counts
+  the nodes being processed by the other threads, as it counts the node of the row, and so does `MAXIMUM NODES IN
+  STACK`.  It counted those left in the stack only: a node taken by a thread left it, and its children entered it
+  only when the thread was done, so that `INDEX - STACK` was 14 throughout the first branchings with 8 threads, as
+  if nodes were lost.  A last row (`END`) gives the number of nodes processed, the nodes left open -- none unless
+  the search stopped at a limit -- and the best bound: the rows are displayed at most every `SBBDISPFREQ` seconds,
+  and the last ones were not, so that the stack seemed not to empty at the end.
 
 ### Model readers
 

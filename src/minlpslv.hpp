@@ -162,6 +162,7 @@ The node log printed at \c DISPLEVEL>=1 (via mc::SBBSLV) has the form:
         2        2  1.000000e+30 -5.698551e+01        1  -5.698117e+01  -5.698117e+01  BRANCH1       0.02s
         3        2 -5.698117e+01 -5.698551e+01        1      INFEASIBLE        SKIPPED  FATHOM        0.02s
         4        1 -5.698117e+01 -5.698117e+01        2      INFEASIBLE        SKIPPED  FATHOM        0.03s
+        4        0 -5.698117e+01 -5.698117e+01        0                                   END        0.03s
  
 #  NORMAL TERMINATION: 0.031 SEC
 #  INCUMBENT VALUE:  -5.698117e+01
