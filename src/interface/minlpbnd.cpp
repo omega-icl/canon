@@ -309,9 +309,10 @@ pyMINLPBND
        std::vector<double> const& xinc, unsigned const nref, bool const resetbnd, bool const reinit,
        std::string const& gmsfile )
      { Incumbent const finc( inc );
-       return (MIPSLV::STATUS)self.relax_model( values( X, self.var().size(), "X" ), values( par, self.par().size(), "par" ),
-                                                finc.ptr(), values( xinc, self.var().size(), "xinc" ),
-                                                nref, resetbnd, reinit, gmsfile ); },
+       auto const pX = values( X, self.var().size(), "X" );
+       double const *ppar = values( par, self.par().size(), "par" ), *pxinc = values( xinc, self.var().size(), "xinc" );
+       py::gil_scoped_release release;
+       return (MIPSLV::STATUS)self.relax_model( pX, ppar, finc.ptr(), pxinc, nref, resetbnd, reinit, gmsfile ); },
    py::arg("X")=std::vector<I>(),
    py::arg("par")=std::vector<double>(),
    py::arg("inc")=py::none(),

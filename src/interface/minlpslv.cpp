@@ -76,7 +76,7 @@ pyMINLPSLV
  .def(
    "solve",
    []( MINLPSLV& self, std::vector<double> const& xini, std::vector<double> const& pval )
-     { return self.optimize( xini.data(), nullptr, pval.data() ); },
+     { py::gil_scoped_release release; return self.optimize( xini.data(), nullptr, pval.data() ); },
    py::arg("ini")=std::vector<double>(),
    py::arg("par")=std::vector<double>(),
    "solve optimization model using local search, with the MIP solver options.MIPSLV.SOLVER; raises RuntimeError if that solver is needed and not available in this build"

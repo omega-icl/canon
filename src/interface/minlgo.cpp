@@ -263,8 +263,9 @@ pyMINLGO
    []( MINLGO& self, std::vector<I> X, std::vector<double> const& ini, std::vector<double> const& par )
      { size_t const n = self.var().size();
        values( X, n, "X" );
-       return (MINLGO::STATUS)self.presolve( X.empty()? nullptr: X.data(), values( ini, n, "ini" ),
-                                             values( par, self.par().size(), "par" ) ); },
+       double const *pini = values( ini, n, "ini" ), *ppar = values( par, self.par().size(), "par" );
+       py::gil_scoped_release release;
+       return (MINLGO::STATUS)self.presolve( X.empty()? nullptr: X.data(), pini, ppar ); },
    py::arg("X")=std::vector<I>(),
    py::arg("ini")=std::vector<double>(),
    py::arg("par")=std::vector<double>(),
@@ -272,7 +273,7 @@ pyMINLGO
  )
  .def(
    "optimize",
-   []( MINLGO& self ){ return (MINLGO::STATUS)self.optimize(); },
+   []( MINLGO& self ){ py::gil_scoped_release release; return (MINLGO::STATUS)self.optimize(); },
    "search for a global optimum after presolve, with the strategy options.STRATEGY. Returns the status (MINLGO.STATUS). Raises RuntimeError before presolve, and for strategy NCVX with a MIP solver other than GUROBI in options.MINLPBND.MIPSLV.SOLVER. External operations in the model (FFDAGEXT, FFANN, FFKAN, ...) are relaxed by the methods in their options: all but AUX depend on the variable ranges only, which NCVX and PWREF do not refine, so that the bound of these strategies may stall: they then return with a valid bound and a gap that is not closed (status INTERRUPTED), PWREF after MAXITER relaxations or, with MAXITER = 0, at the time limit. Nothing is displayed about it. This holds for an FFDAGEXT operation given with the model or made by the elimination of variables in presolve (options.REDUCE)"
  )
  .def(

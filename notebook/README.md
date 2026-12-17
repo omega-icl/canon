@@ -31,6 +31,7 @@ The applications combine several classes:
 | `Semibatch2_optimization` | the same reactor with a free final time and 40 control stages |
 | `Batch_optimization` | optimal temperature profile of a batch reactor with consecutive reactions, by the same approach (sequential), then with the model discretized by `cronos.OCFESLV` and its collocation equations as constraints of the program (`FFOCFERES`, simultaneous approach) |
 | `NeuralNet_optimization` | a ReLU network or a piecewise-linear Kolmogorov-Arnold network read from a `.pt` file and optimized to global optimality with `MINLGO` |
+| `HDA_optimization` | the same for a constrained problem: the cost of the HDA process (toluene hydrodealkylation) minimized subject to flow, purity and loss constraints, through a ReLU or Kolmogorov-Arnold surrogate with 7 inputs and 4 outputs; the optimum checked with the other surrogates |
 | `Peaks_ANN_analysis` | a network trained with `NLPSLV`, its global maximum found with `MINLGO`, and the region where it is close to that maximum enclosed with `MINLCP`; `ann_peaks.py` is the same as a script |
 | `Roots_identification` | all the roots of a system of eight nonlinear equations, enclosed with `MINLCP` |
 | `Bifurcation_analysis` | the bifurcation points of dynamic systems enclosed with `MINLCP`: the equilibrium branches of a food chain in a chemostat and of an anaerobic digester (AM2), their steady-state bifurcations from the determinant of the Jacobian as one `FFDet` operation, a Hopf bifurcation from the Routh-Hurwitz condition, and the determinant written as `FFDet` |
@@ -43,9 +44,11 @@ default the first ones available.
 the last section of `Batch_optimization`, `OCFESLV`, `FFOCFERES` and `set_model` in Python with the derivatives of
 the `FFOCFERES` outputs, all as corrected on 1 December 2026.
 
-`NeuralNet_optimization`, `Peaks_ANN_analysis` and `Roots_identification` need a MIP solver in `canon` (HiGHS,
-Gurobi or CPLEX). The first two need pymcpp 5.2.0 or later; `NeuralNet_optimization` reads a network file
-`ackley2d_*.pt`, and these files are in `test/MINLGO`. `Roots_identification` needs modules built with a verified
+`NeuralNet_optimization`, `HDA_optimization`, `Peaks_ANN_analysis` and `Roots_identification` need a MIP solver in
+`canon` (HiGHS, Gurobi or CPLEX). The first three need pymcpp 5.2.0 or later; `NeuralNet_optimization` reads a
+network file `ackley2d_*.pt` (in `test/MINLGO` and `test/MINLGO/ackley2d`), and `HDA_optimization` a file
+`hda_*.pt` (in `test/MINLGO/hda`). Their dense networks (`*_ANN-*.pt`, of type `"ANN"`) need `NETIO.read_dict` as corrected on
+16 December 2026 (pymcpp after 5.2.2). `Roots_identification` needs modules built with a verified
 interval library (Boost, PROFIL or FILIB++).
 
 `MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial`, `MINLCP_tutorial` and

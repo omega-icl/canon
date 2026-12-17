@@ -653,6 +653,11 @@ restores the former behaviour is given where there is one.  The entries further 
   interval library, and the MC++ and CRONOS releases compiled against.
 * **The release of `pymcpp` checked at import:** `import canon` imports `pymcpp` (or `pymc`, its former name) and
   refuses one of another major.minor than the MC++ headers it was compiled against.
+* **The display of a search reaches a notebook as it runs:** `MINLGO.presolve`, `MINLGO.optimize`, `MINLPSLV.solve`,
+  `NLPSLV.solve` and `MINLPBND.relax_model` release the GIL of Python while they run, as `MINLCP.presolve`,
+  `MINLCP.solve` and `MIPSLV.solve` did.  In Jupyter, the display of the C++ code reached the notebook only when the
+  call returned: the thread of the kernel that forwards it waited for the GIL.  Python functions in the model
+  (`pymcpp.FFCustom`) take the GIL back when they are called.
 * **Notebooks** in `notebook/`: eight tutorials, one per class, and seven applications (dynamic optimisation with
   CRONOS, neural networks, systems of equations, bifurcations of dynamic systems), replacing the version-4
   notebooks of `src/interface`.

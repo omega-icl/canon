@@ -118,7 +118,8 @@ pyNLPSLV
  .def(
    "solve",
    []( NLPSLV& self, size_t const& NSAM, std::vector<double> const& pval )
-     { return self.solve( NSAM, nullptr, nullptr, pval.empty()? nullptr: pval.data() ); },
+     { py::gil_scoped_release release;
+       return self.solve( NSAM, nullptr, nullptr, pval.empty()? nullptr: pval.data() ); },
    py::arg("nsam"),
    py::arg("par")=std::vector<double>(),
    "solve optimization model using multistart local search"
@@ -126,7 +127,8 @@ pyNLPSLV
  .def(
    "solve",
    []( NLPSLV& self, std::vector<double> const& xini, std::vector<double> const& pval, bool const warm )
-     { return self.solve( xini.empty()? nullptr: xini.data(), nullptr, nullptr, pval.empty()? nullptr: pval.data(), warm ); },
+     { py::gil_scoped_release release;
+       return self.solve( xini.empty()? nullptr: xini.data(), nullptr, nullptr, pval.empty()? nullptr: pval.data(), warm ); },
    py::arg("ini")=std::vector<double>(),
    py::arg("par")=std::vector<double>(),
    py::arg("warm")=false,
