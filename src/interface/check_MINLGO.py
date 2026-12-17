@@ -523,6 +523,9 @@ def main():
          "NCVX: one iteration, quadratization, quadratic terms retained in the relaxations but not in presolve, safe bounds" )
   check( O.REDCUTS == 1 and OPT( OPT.PWREF ).REDCUTS == 1 and OPT( OPT.RSBB ).REDCUTS == 0 and N.REDCUTS == 0,
          "defaults: reduction constraints of order 1 with FSBB and PWREF, none with NCVX and RSBB" )
+  check( N.MINLPBND.AUXINT and not O.MINLPBND.AUXINT and not OPT( OPT.PWREF ).MINLPBND.AUXINT
+         and not OPT( OPT.RSBB ).MINLPBND.AUXINT and not N.MINLPPRE.AUXINT,
+         "defaults: integer auxiliary variables (MINLPBND.AUXINT) with NCVX only" )
   check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
          "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
   check( O.BCHVAR == OPT.VIOL and O.BCHVIOLRTOL == 0.1 and O.BCHVIOLSPLIT == OPT.WIDTH and O.BCHINT == OPT.TIED and O.BCHVIOLINT == OPT.FIRST,

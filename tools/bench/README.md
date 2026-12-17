@@ -35,6 +35,10 @@ python tools/bench/report.py bench-out/root --detail
 
 A module that is not installed is found through `CANON_PYPATH`, as for the check scripts:
 `CANON_PYPATH=build:../mcpp/build python tools/bench/bench.py ...` (the directories holding `canon` and `pymcpp`).
+The list `pypath` of `[defaults]` in `configs.toml` adds directories after those of `CANON_PYPATH`, relative to the
+root of the repository: by default the builds of MC++ and CRONOS beside it, `../mcpp/build` and `../cronos/build`
+(a directory that does not exist is left out with a warning; `pypath = []` for the installed modules only).  The
+start of a campaign prints the files of `canon` and `pymcpp` that the runs use, and `meta.json` keeps them.
 
 Models of your own are given on the command line (`bench.py model1.gms model2.nl --config FSBB,PWREF`), or listed
 with `select_models.py --names ex1221,ex7_2_2 --local-dir test/MINLGO -o tools/bench/models_local.csv`, which

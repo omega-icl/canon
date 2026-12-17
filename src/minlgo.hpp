@@ -111,7 +111,7 @@ The strategy is selected with mc::MINLGO::Options::STRATEGY. The default values 
 
 <TABLE border="1">
 <TR><TH><b>Strategy</b> <TH><b>Description</b>
-<TR><TD><tt>NCVX</tt> <TD>Reformulation of the polynomial subexpressions as quadratic forms, then a single relaxation that retains the quadratic, nonlinear and disjunctive terms and is solved to global optimality by the MIP solver (mc::MINLGO::Options::MAXITER is 1 by default, and 0 is taken as 1). Only GUROBI solves such relaxations: mc::MINLGO::optimize throws mc::MINLGO::Exceptions::SOLVER with another MIP solver, before anything is solved
+<TR><TD><tt>NCVX</tt> <TD>Reformulation of the polynomial subexpressions as quadratic forms, with integer auxiliary variables where they stand for polynomials in integer variables (<tt>MINLPBND.AUXINT</tt>, on by default with NCVX only), then a single relaxation that retains the quadratic, nonlinear and disjunctive terms and is solved to global optimality by the MIP solver (mc::MINLGO::Options::MAXITER is 1 by default, and 0 is taken as 1). Only GUROBI solves such relaxations: mc::MINLGO::optimize throws mc::MINLGO::Exceptions::SOLVER with another MIP solver, before anything is solved
 <TR><TD><tt>PWREF</tt> <TD>Hierarchy of piecewise-linear relaxations, refined with breakpoints and interleaved with local searches and bound tightening, for at most mc::MINLGO::Options::MAXITER iterations (0: no limit)
 <TR><TD><tt>FSBB</tt> (default) <TD>Spatial branch-and-bound in the full space of the variables, with mc::SBBSLV, on mc::MINLGO::Options::SBBTHREADS threads
 <TR><TD><tt>RSBB</tt> <TD>Spatial branch-and-bound after elimination of variables through invertible equality constraints, branching on the remaining variables only
@@ -2492,6 +2492,10 @@ MINLGO<T>::Options::reset
   bool const nonconvex = !( STRATEGY == PWREF || STRATEGY == FSBB || STRATEGY == RSBB );
   MINLPBND.reset_search( false, STRATEGY == RSBB, nonconvex );
   MINLPPRE.reset_search( true,  STRATEGY == RSBB );
+
+  // Integer auxiliary variables for the polynomials in integer variables with NCVX, whose MIP solver
+  // then linearises their products exactly (campaign Z, Gurobi: one more model solved, none lost)
+  MINLPBND.AUXINT = ( STRATEGY == NCVX );
 }
 
 template <typename T>
@@ -2633,7 +2637,7 @@ MINLGO<T>::Options::_add_keys
     ( "MINLPBND.SCPOLYDCMAXRATIO", opt::value<double>(&MINLPBND.SCPOLY.DCMAXRATIO),     "Chebyshev models: maximal width of an eigen-term relative to its quadratic form for cuts from the eigenvalue decomposition" )
     ( "MINLPBND.REDELIM",       opt::value<bool>(&MINLPBND.REDELIM),                    "linearize monomials exactly from the reduction constraints" )
     ( "MINLPBND.REDDIVCHK",     opt::value<bool>(&MINLPBND.REDDIVCHK),                  "exclude the variables whose range contains zero from the dividers in the reduction constraints" )
-    ( "MINLPBND.AUXINT",        opt::value<bool>(&MINLPBND.AUXINT),                     "integer auxiliary variables of the reformulations where they stand for polynomials with integer coefficients in integer variables" )
+    ( "MINLPBND.AUXINT",        opt::value<bool>(&MINLPBND.AUXINT),                     "integer auxiliary variables of the reformulations where they stand for polynomials with integer coefficients in integer variables (on by default with NCVX)" )
     ( "MINLPBND.ELIMGSBND",     opt::value<bool>(&MINLPBND.ELIMGSBND),                  "bound the eliminated variables and check invertibility with interval Gauss-Seidel: eliminate only where the inverse is unique over the variable ranges" )
     ( "MINLPBND.ELIMLINPREF",   opt::value<bool>(&MINLPBND.ELIMLINPREF),                "prefer, among the eliminations of as many variables, the variables linear in the whole model and the linear constraints" )
     ( "MINLPBND.ELIMMAXDIAM",   opt::value<double>(&MINLPBND.ELIMMAXDIAM),              "widest range of a variable in the functions held by the reduced-space operation for an elimination to be made: none with a wider or unbounded range" )

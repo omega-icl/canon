@@ -47,9 +47,8 @@ the `FFOCFERES` outputs, all as corrected on 1 December 2026.
 `NeuralNet_optimization`, `HDA_optimization`, `Peaks_ANN_analysis` and `Roots_identification` need a MIP solver in
 `canon` (HiGHS, Gurobi or CPLEX). The first three need pymcpp 5.2.0 or later; `NeuralNet_optimization` reads a
 network file `ackley2d_*.pt` (in `test/MINLGO` and `test/MINLGO/ackley2d`), and `HDA_optimization` a file
-`hda_*.pt` (in `test/MINLGO/hda`). Their dense networks (`*_ANN-*.pt`, of type `"ANN"`) need `NETIO.read_dict` as corrected on
-16 December 2026 (pymcpp after 5.2.2). `Roots_identification` needs modules built with a verified
-interval library (Boost, PROFIL or FILIB++).
+`hda_*.pt` (in `test/MINLGO/hda`). Their dense networks (`*_ANN-*.pt`, of type `"ANN"`) need pymcpp 5.2.2 or later.
+`Roots_identification` needs modules built with a verified interval library (Boost, PROFIL or FILIB++).
 
 `MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial`, `MINLCP_tutorial` and
 `MINLCP_integer_tutorial` need a MIP solver in `canon` too; the last two need modules built with a verified interval

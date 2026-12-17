@@ -397,16 +397,19 @@ restores the former behaviour is given where there is one.  The entries further 
   `MIPSLV::Exceptions::VARIABLE` (the interfaces of Gurobi, CPLEX and HiGHS refuse it alike).  It gets no breakpoint
   at that point now.  Seen with `PWREF` on `ex7_3_4` of MINLPLib at `REFORM` 0, 1 and 3, at the first refinement; not
   with the default `REFORM = 2`.
-* **Integer auxiliary variables** (`MINLPREF::Options::AUXINT`, new, off by default; key `MINLPBND.AUXINT` of the option
-  file of `MINLGO`): the auxiliary variables of the lifting, of the quadratisation and of the monomials linearised
-  from the reduction constraints are integer when they stand for a polynomial with integer coefficients in integer
-  variables -- a product of binary or integer variables, say --, so that a MIP solver may linearise their products
-  exactly, as Gurobi does for the products of binary variables.  A polynomial in another class (a real power, a
-  division) is left continuous.  With HiGHS, `PWREF` on `autocorr_bern20-15` and `autocorr_bern25-06` has bounds
-  -37210 and -1675 after 60 s, for -40009 and -2263 without, and solves `autocorr_bern35-04` in 34 s for 48 s, as
-  `FSBB` with `REFORM = 2` does; the bounds of `nvs07`, `nvs08`, `nvs19`, `prob02`, `st_e32`, `st_e35`,
-  `genpooling_lee1`, `tln7` and `st_e38` are the same.  `MINLPREF::variable_types` (Python `variable_types`, new)
-  gives the types of the variables of the reformulated model.
+* **Integer auxiliary variables** (`MINLPREF::Options::AUXINT`, new, off by default, on in `MINLGO` with `NCVX`; key
+  `MINLPBND.AUXINT` of the option file of `MINLGO`): the auxiliary variables of the lifting, of the quadratisation
+  and of the monomials linearised from the reduction constraints are integer when they stand for a polynomial with
+  integer coefficients in integer variables -- a product of binary or integer variables, say --, so that a MIP
+  solver may linearise their products exactly, as Gurobi does for the products of binary variables.  On the 27
+  mixed-integer models of the benchmark (Gurobi, 300 s), `NCVX` solves one more with it (`autocorr_bern20-15`, in
+  222 s) and loses none, so it is the default of `NCVX`; `PWREF` loses one and is slower on four, so it stays off
+  there.  A polynomial in another class (a real power, a division) is left continuous.  With HiGHS, `PWREF` on
+  `autocorr_bern20-15` and `autocorr_bern25-06` has bounds -37210 and -1675 after 60 s, for -40009 and -2263
+  without, and solves `autocorr_bern35-04` in 34 s for 48 s, as `FSBB` with `REFORM = 2` does; the bounds of
+  `nvs07`, `nvs08`, `nvs19`, `prob02`, `st_e32`, `st_e35`, `genpooling_lee1`, `tln7` and `st_e38` are the same.
+  `MINLPREF::variable_types` (Python `variable_types`, new) gives the types of the variables of the reformulated
+  model.
 * **Flattening with parameters: only the functions that are polynomials in the parameters too** (`MINLPREF`,
   `flatten_linear_functions`, `flatten_quadratic_functions`, `flatten_polynomial_functions`, and the search for
   reduction constraints, which expands the functions the same way): the classes of the functions take the

@@ -16,6 +16,11 @@
 time_limit = 300          # seconds: presolve and search (--time-limit overrides)
 mip_solver = "GUROBI"     # "" for the first MIP solver that can be used (--mip-solver overrides)
 nlp_solver = ""           # "" for the default of the build (--nlp-solver overrides)
+# Directories searched first for the modules pymcpp, cronos and canon, relative to the root of the CANON repository:
+# the builds of MC++ and CRONOS beside it, so that the runs use the local modules rather than the installed releases.
+# Those of the environment variable CANON_PYPATH come before them; a directory that does not exist is left out, with
+# a warning.  [] for the installed modules only.
+pypath = ["../mcpp/build", "../cronos/build"]
 
 # One thread everywhere, so that the times of two configurations compare
 [defaults.keys]
@@ -643,6 +648,26 @@ classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
 "MAXITER" = 1000
 "MINLPBND.AUXINT" = 1
 
+# Local searches after each relaxation from the other solutions that the MIP solver keeps (MINLPBND.MIPPOOLSIZE),
+# up to 10 in all, each with its integer variables fixed at their rounded values
+[config.PWREF-pool10]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-pool10.keys]
+"MAXITER" = 1000
+"MINLPBND.MIPPOOLSIZE" = 10
+
+# Local searches after each relaxation from random starting points as well (PWRMSLOC > 0: MINLPSLV.MSLOC in all, from
+# the point of the relaxation, with its integer values, in a bounded box)
+[config.PWREF-msloc]
+strategy = "PWREF"
+stage = 2
+baseline = "PWREF"
+[config.PWREF-msloc.keys]
+"MAXITER" = 1000
+"PWRMSLOC" = 1
+
 # The model rewritten without auxiliary variables (REFORM 1, MINLPBND.SLIFT.NOAUXIL), as FSBB-reform1-noaux: no
 # quadratisation, the breakpoints refine the operations of the model as it is written
 [config.PWREF-reform1-noaux]
@@ -742,13 +767,14 @@ mip_solver = "GUROBI"
 [config.NCVX-reform4.keys]
 "REFORM" = 4
 
-# Integer auxiliary variables where they stand for products of integer variables (MINLPBND.AUXINT): Gurobi can then
-# linearise their products exactly, as it does for products of binary variables
-[config.NCVX-auxint]
+# Integer auxiliary variables where they stand for products of integer variables (MINLPBND.AUXINT), the default of
+# NCVX since campaign Z (Gurobi then linearises their products exactly, as it does for products of binary
+# variables): here without them
+[config.NCVX-auxint0]
 strategy = "NCVX"
 stage = 2
 baseline = "NCVX"
 mip_solver = "GUROBI"
 classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
-[config.NCVX-auxint.keys]
-"MINLPBND.AUXINT" = 1
+[config.NCVX-auxint0.keys]
+"MINLPBND.AUXINT" = 0

@@ -24,7 +24,8 @@ Selection of the runs:
 A configuration with a list `classes` only runs on the models of those classes.
 
 Other options:
-    --configs FILE     configurations (default: configs.toml beside this script)
+    --configs FILE     configurations (default: configs.toml beside this script), whose [defaults] pypath lists the
+                       directories of local builds of pymcpp, cronos and canon to use (CANON_PYPATH of the workers)
     --time-limit T     time limit of a run in seconds, overriding that of the configurations
     --mip-solver S     MIP solver, overriding the default of the configurations (not the solver a configuration
                        names itself, e.g. GUROBI for NCVX)
@@ -168,6 +169,24 @@ def load_models(path, files):
     return models
 
 
+def load_pypath(path):
+    """The directories of [defaults] pypath of the configurations file, relative to the root of the CANON repository,
+    as absolute paths: those that exist, with a warning for the others."""
+    with open(path, "rb") as f:
+        dirs = tomllib.load(f).get("defaults", {}).get("pypath", [])
+    if isinstance(dirs, str):
+        dirs = [dirs]
+    root = os.path.normpath(os.path.join(HERE, "..", ".."))
+    found = []
+    for d in dirs:
+        full = os.path.normpath(os.path.join(root, os.path.expanduser(d)))
+        if os.path.isdir(full):
+            found.append(full)
+        else:
+            print("bench.py: warning: directory %s of pypath (%s) not found, left out" % (d, full))
+    return found
+
+
 def matches(name, patterns):
     return any(fnmatch.fnmatchcase(name, p) for p in patterns.split(","))
 
@@ -275,6 +294,13 @@ def main(argv):
     configs = load_configs(opts["configs"])
     models = load_models(opts["models"], files)
 
+    # The modules: the directories of CANON_PYPATH, then those of pypath, before the installed ones -- the workers
+    # (and the query of what the build can do) inherit the variable
+    env = [d for d in os.environ.get("CANON_PYPATH", "").split(os.pathsep) if d]
+    pypath = env + [d for d in load_pypath(opts["configs"]) if d not in env]
+    if pypath:
+        os.environ["CANON_PYPATH"] = os.pathsep.join(pypath)
+
     # Selection
     names = list(configs)
     if opts["stage"]:
@@ -340,9 +366,9 @@ def main(argv):
     todo = [j for j in jobs if (j["name"], j["config"]) not in done]
 
     total = sum(j["time_limit"] for j in todo)
-    print("canon %s (%s), pymcpp %s; MIP solvers: %s; NLP solvers: %s"
-          % (info.get("canon"), info.get("canon_file"), info.get("pymcpp"), " ".join(avail),
-             " ".join(info.get("nlp_solvers", []))))
+    print("canon %s (%s), pymcpp %s (%s); MIP solvers: %s; NLP solvers: %s"
+          % (info.get("canon"), info.get("canon_file"), info.get("pymcpp"), info.get("pymcpp_file"),
+             " ".join(avail), " ".join(info.get("nlp_solvers", []))))
     for s in skipped:
         print("skipped  " + s)
     print("%d runs (%d models, %d configurations)%s; at most %.1f h at the time limits with --jobs %s"
@@ -365,6 +391,7 @@ def main(argv):
     meta = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "command": argv, "host": platform.node(),
             "platform": platform.platform(), "processor": platform.processor(), "cpus": os.cpu_count(),
             "info": info, "canon_commit": git_commit(os.path.join(HERE, "..", "..")), "skipped": skipped,
+            "pypath": pypath,
             "jobs_at_a_time": int(opts["jobs"])}
     with open(os.path.join(outdir, "meta.json"), "a" if done else "w") as f:
         json.dump(meta, f, indent=1)
