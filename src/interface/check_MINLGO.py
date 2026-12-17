@@ -304,6 +304,9 @@ def main():
     def strong2( M ): M.options.STGBCHDEPTH = 100; M.options.STGBCHVMAX = 2; M.options.STGBCHDRMAX = 0; M.options.BCHVAR = OPT.RGREL
     def strongthr( M ): M.options.STGBCHDEPTH = 3; M.options.SBBTHREADS = 2; M.options.BCHVAR = OPT.RGREL
     M0 = solve( "HS071", "FSBB" )
+    def asread( M ): M.options.REFORM = -1
+    solve( "HS071", "FSBB", asread, " with REFORM = -1, the model as it is read" )
+    solve( "HAVERLY2", "FSBB", asread, " with REFORM = -1, the model as it is read" )
     M = solve( "HS071", "FSBB", strong, " with strong branching" )
     check( M is not None and M0 is not None and M0.probes == 0 and M.probes > 0 and M.probes % 2 == 0 and M.nodes > 1,
            "and its counters: nodes explored %s, children bounded %s (none without strong branching)"
@@ -526,6 +529,9 @@ def main():
   check( N.MINLPBND.AUXINT and not O.MINLPBND.AUXINT and not OPT( OPT.PWREF ).MINLPBND.AUXINT
          and not OPT( OPT.RSBB ).MINLPBND.AUXINT and not N.MINLPPRE.AUXINT,
          "defaults: integer auxiliary variables (MINLPBND.AUXINT) with NCVX only" )
+  check( OPT( OPT.PWREF ).MINLPBND.MIPSLV.POOLSIZE == 10 and O.MINLPBND.MIPSLV.POOLSIZE == 1 and N.MINLPBND.MIPSLV.POOLSIZE == 1
+         and OPT( OPT.RSBB ).MINLPBND.MIPSLV.POOLSIZE == 1,
+         "defaults: local searches of PWREF from up to 10 solutions of a relaxation (MINLPBND.MIPSLV.POOLSIZE), 1 with the other strategies" )
   check( O.SBBMINDIAM == 1e-8 and not O.MINLPBND.ELIMGSBND and OPT( OPT.RSBB ).MINLPBND.ELIMGSBND,
          "defaults: minimum relative width 1e-8 of a branching variable, invertibility check in the elimination with RSBB only" )
   check( O.BCHVAR == OPT.VIOL and O.BCHVIOLRTOL == 0.1 and O.BCHVIOLSPLIT == OPT.WIDTH and O.BCHINT == OPT.TIED and O.BCHVIOLINT == OPT.FIRST,

@@ -20,6 +20,15 @@ restores the former behaviour is given where there is one.  The entries further 
   the widest variable relative to its root range: other branching variables, node counts and times, and the same
   bounds and optima within the tolerances.  `BCHVAR = RGREL` restores the previous search.  With strong or
   reliability branching (`STGBCHDEPTH`, `BCHRELIAB`), the candidates are now those that the violation scores keep.
+* **`REFORM = 0` rewrites the model without auxiliary variables**, and the model as it is read is `REFORM = -1`:
+  with the default `REFORM = 0` of `FSBB` and `RSBB` in `MINLGO`, the polynomial subexpressions are written back in
+  their monomials, with their factors kept, so that a monomial written in several places of the model is one
+  operation of the relaxation -- other bounds, node counts and times.  `REFORM = -1` restores the previous model; an
+  option file or a code that sets `REFORM = 0` now asks for the rewriting, in `MINLGO` and in `MINLCP`, whose
+  default is `REFORM = -1`: the same search as before.
+* **`PWREF` runs its local searches from up to 10 solutions of each relaxation** (`MINLPBND.MIPSLV.POOLSIZE = 10`
+  with `PWREF`): other incumbents, hence other breakpoints and iterations.  `MINLPBND.MIPPOOLSIZE = 1` in the option
+  file restores the search from the point of the relaxation alone.
 * **Reduction constraints of order 1 are appended by default** by the presolve of `MINLGO` with `FSBB` and `PWREF`
   (`REDCUTS = 1`): on a model with polynomial equality constraints whose products by the variables combine without a
   new monomial, the relaxations hold these constraints too -- tighter bounds, other node counts, and the lines
@@ -390,13 +399,17 @@ restores the former behaviour is given where there is one.  The entries further 
   the bound -0.75 at level 1 and 0 at level 3, with two variables in both.  On `tuncphd_29`, where a reduction
   constraint is appended and the flattening was relaxed before, level 1 with `NOAUXIL` goes from 7 nodes, the
   expanded model, to 159, about the 155 of the model as read; level 3 with `NOAUXIL` has the 7 nodes.
+* **Level 0 of the reformulation is that rewriting, and level -1 the model as it is read**
+  (`MINLPBND::reformulate_model`, `REFORM` of `MINLGO` and `MINLCP`): level 0, which did nothing, is level 1 without
+  auxiliary variables whatever `SLIFT.NOAUXIL` holds -- the option is set for the call and left as it was --, and a
+  negative level does nothing.  Levels 1 to 4 are unchanged.
 * **The refinement with breakpoints skips the variables left out of the relaxation** (`MINLPBND::refine_polrelax`,
   strategy `PWREF` of `MINLGO`): a variable of the polyhedral image whose cuts all have a coefficient or a
   right-hand side that is not finite -- a product of variables with ranges of 1e28 and more, say -- is in no cut of
   the MIP, and the query of its value at the point of the relaxation stopped the search with
   `MIPSLV::Exceptions::VARIABLE` (the interfaces of Gurobi, CPLEX and HiGHS refuse it alike).  It gets no breakpoint
-  at that point now.  Seen with `PWREF` on `ex7_3_4` of MINLPLib at `REFORM` 0, 1 and 3, at the first refinement; not
-  with the default `REFORM = 2`.
+  at that point now.  Seen with `PWREF` on `ex7_3_4` of MINLPLib on the model as it is read and at `REFORM` 1 and 3,
+  at the first refinement; not with the default `REFORM = 2`.
 * **Integer auxiliary variables** (`MINLPREF::Options::AUXINT`, new, off by default, on in `MINLGO` with `NCVX`; key
   `MINLPBND.AUXINT` of the option file of `MINLGO`): the auxiliary variables of the lifting, of the quadratisation
   and of the monomials linearised from the reduction constraints are integer when they stand for a polynomial with
@@ -450,8 +463,9 @@ restores the former behaviour is given where there is one.  The entries further 
     instead of 8 s and raises the bound of `nous1` from 0.74 to 1.34 and that of `wastepaper3` from 0.003 to 0.017,
     the others being the same.  The default stays 0 with `NCVX`, where they were not measured, with `RSBB`, where
     the search follows the elimination of variables and finds none in the reduced model, and in `MINLCP`.
-  - The search follows the reformulation: on the lifted model where `REFORM > 0`, and on the polynomial functions of
-    the model as it is written where `REFORM = 0`, without lifting anything.
+  - The search follows the reformulation: on the lifted model where `REFORM > 0`, on the model rewritten without
+    auxiliary variables where `REFORM = 0`, and on the polynomial functions of the model as it is read where
+    `REFORM = -1`, without lifting anything.
   - A model without equality constraints displays `# NONE DETECTED` alone: it also displayed
     `# NO SEARCH: MORE PRODUCTS AT ORDER 1 THAN SRED.PRODMAX`, for a search that had nothing to multiply.
   - In `tools/bench/configs.toml`: the search without them (`FSBB-redcuts0`, `FSBB-reform1-redcuts0`,
@@ -578,11 +592,28 @@ restores the former behaviour is given where there is one.  The entries further 
 
 * **`PWREF`, local searches from other points of a relaxation**: after each relaxation, the local search also starts
   from the other feasible solutions of the relaxation that the MIP solver kept, up to `MINLPBND.MIPSLV.POOLSIZE` in
-  all (key `MINLPBND.MIPPOOLSIZE`; 1 by default, the point of the relaxation only), each with its integer variables
-  fixed at their rounded values; and, with the new option `PWRMSLOC`, from random starting points as well, within
+  all (key `MINLPBND.MIPPOOLSIZE`; 10 by default with `PWREF`), each with its integer variables fixed at their
+  rounded values; and, with the new option `PWRMSLOC`, from random starting points as well, within
   the same integer values (`MINLPSLV.MSLOC` searches in all, as in the presolve): from the point of the relaxation
   if positive, from each solution of the relaxation if negative (up to `MSLOC` x `POOLSIZE` searches); 0, none, by
   default.
+  On 52 models of MINLPLib (Gurobi, 300 s), the searches from 10 solutions find the optimum of `ex6_1_1`,
+  `multiplants_mtg1a` and `nvs23`, where the search from the point of the relaxation ends with a worse point, for
+  10 s more local search in all; `ann_peaks_exp` and `ex7_3_4` are solved with them and not without, and `mhw4d`
+  takes 10 s for 3 s.  `PWRMSLOC = 1` finds the optimum of `ex6_1_1` only, and is slower on small models.
+* **The default reformulation of `FSBB` and `RSBB` rewrites the model without auxiliary variables** (`REFORM = 0`,
+  above).  On 52 models of MINLPLib (Gurobi, 300 s), against the model as it is read: `FSBB` solves 46 for 45 --
+  `multiplants_mtg1a`, in 270 s --, with the same shifted geometric mean time to 3 %; fewer nodes on `nous1` (97 to
+  59), `chenery` (45 to 31) and `ex7_3_4` (59 to 43); `autocorr_bern25-06` takes 28 s for 22 s at the root, and the
+  bound of `ann_peaks_exp`, not solved by either, is looser (-17.1 for -15.5; optimum -6.56).  `RSBB` solves 38 with
+  both, `ex7_3_4` in 155 nodes for 379.  `MINLCP` keeps the model as it is read (`REFORM = -1` by default): on the
+  equilibrium and bifurcation models of its notebooks, with HiGHS, the rewriting takes more boxes (424 for 413 on
+  the equilibria of the first model, 261 for 185 on the bifurcation points of the second); a model with a network
+  (`FFANN`, `FFKAN`) whose functions are linear in its outputs has the same search at both levels.  In
+  `tools/bench/configs.toml`, `FSBB-asread`, `RSBB-asread` and `FSBB-scdrl3-asread` are the model as it is read, and
+  `PWREF-pool1` the search from the point of the relaxation alone; `FSBB-reform1-noaux`, `RSBB-reform1-noaux`,
+  `FSBB-scdrl3-reform1-noaux` and `PWREF-pool10` are gone, being the defaults now, and `PWREF-reform1-noaux` is
+  `PWREF-reform0`.
 * **`PWREF`, relaxations that the MIP solver gets wrong**: a relaxation reported infeasible before any incumbent is
   found is solved again with `MIPSLV.SAFEBND = SAFEALL` (integer variables relaxed, bound or infeasibility proven)
   before the model is declared infeasible; and a relaxation bound beyond the incumbent value by more than `CVATOL`

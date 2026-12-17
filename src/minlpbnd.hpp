@@ -671,7 +671,7 @@ public:
   bool reduce_model
     ( int const level, T* Xbnd=nullptr, double const* Pval=nullptr, std::ostream& os=std::cout );
 
-  //! @brief Reformulate the model by <a>level</a> -- 0: none; 1: lifting of polynomial subexpressions preserving factorization, then flattening of the linear, quadratic and polynomial functions; 2: as 1, with quadratization of the polynomial functions; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization. With options.SLIFT.NOAUXIL, the lifting introduces no auxiliary variable nor constraint: the polynomial subexpressions are written back in their monomials, so that a monomial written in several places is one node of the DAG, with the factors kept (levels 1, 2) or expanded (3, 4), and the quadratic and polynomial functions are not flattened after it. Then, unless <a>redcuts</a> is 0, search and append reduction constraints of order |<a>redcuts</a>|, with divisions if <a>redcuts</a> < 0: this sets options.SRED.ORDER and options.SRED.NODIV. options.TIMELIMIT is the time allowed for the whole, and holds the time left on return
+  //! @brief Reformulate the model by <a>level</a> -- -1 (or below): none, the model as it is read; 0: the polynomial subexpressions written back in their monomials, with their factors kept and without auxiliary variable nor constraint, so that a monomial written in several places is one node of the DAG, and the linear functions flattened -- level 1 with options.SLIFT.NOAUXIL, whatever that option holds; 1: lifting of polynomial subexpressions preserving factorization, then flattening of the linear, quadratic and polynomial functions; 2: as 1, with quadratization of the polynomial functions; 3: as 1, without preserving factorization and with lifting of divisions; 4: as 3, with quadratization. With options.SLIFT.NOAUXIL, the lifting of levels 1 to 4 introduces no auxiliary variable nor constraint either: the polynomial subexpressions are written back in their monomials, with the factors kept (levels 1, 2) or expanded (3, 4), and the quadratic and polynomial functions are not flattened after it. Then, unless <a>redcuts</a> is 0, search and append reduction constraints of order |<a>redcuts</a>|, with divisions if <a>redcuts</a> < 0: this sets options.SRED.ORDER and options.SRED.NODIV. options.TIMELIMIT is the time allowed for the whole, and holds the time left on return
   void reformulate_model
     ( int const level, int const redcuts=0, std::ostream& os=std::cout );
 
@@ -1043,9 +1043,13 @@ MINLPBND<T>::reformulate_model
   auto const tstart = stats.start();
   double const timelimit = options.TIMELIMIT;
 
-  // Lifting & quadratization & flattening
-  if( level >= 1 && level <= 4 ){
-    if( level == 1 || level == 2 ){
+  // Lifting & quadratization & flattening. Level 0 is level 1 without auxiliary variables
+  // (SLIFT.NOAUXIL, set for this call only): the model as it is written, in a single form
+  if( level >= 0 && level <= 4 ){
+    struct Restore{ bool& ref; bool const val; ~Restore(){ ref = val; } }
+      restore{ options.SLIFT.NOAUXIL, options.SLIFT.NOAUXIL };
+    if( level == 0 ) options.SLIFT.NOAUXIL = true;
+    if( level <= 2 ){
       options.SLIFT.LIFTDIV  = 0;
       options.SLIFT.LIFTIPOW = 0;
       options.SLIFT.KEEPFACT = 1;
@@ -1060,7 +1064,7 @@ MINLPBND<T>::reformulate_model
     if( level == 2 || level == 4 )
       quadratize_polynomial_functions( true, os );
     // Without auxiliary variables (SLIFT.NOAUXIL), the lifting has written the polynomial
-    // subexpressions back in their monomials, with their factors kept at levels 1 and 2 and
+    // subexpressions back in their monomials, with their factors kept at levels 0 to 2 and
     // expanded at levels 3 and 4: flattening the functions would expand the factors kept, which no
     // auxiliary variable stands for
     else if( !options.SLIFT.NOAUXIL ){

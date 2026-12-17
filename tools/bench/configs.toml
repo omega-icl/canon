@@ -66,20 +66,19 @@ baseline = "FSBB"
 [config.FSBB-reform1.keys]
 "REFORM" = 1
 
-# The model as it is written, made consistent: the polynomial subexpressions are rewritten in their monomials, with
-# their factors kept and without auxiliary variables nor lifting constraints (MINLPBND.SLIFT.NOAUXIL), so that a
-# monomial written in several places is one node of the DAG; the functions are not flattened
-[config.FSBB-reform1-noaux]
+# The model as it is read (REFORM = -1).  The default of FSBB and RSBB since campaign D (REFORM = 0) rewrites the
+# polynomial subexpressions in their monomials, with their factors kept and without auxiliary variables nor lifting
+# constraints, so that a monomial written in several places is one node of the DAG; the functions are not flattened.
+# That default was the configuration FSBB-reform1-noaux (REFORM = 1 with MINLPBND.SLIFT.NOAUXIL) of campaigns X to D
+[config.FSBB-asread]
 strategy = "FSBB"
 stage = 2
 baseline = "FSBB"
-[config.FSBB-reform1-noaux.keys]
-"REFORM" = 1
-[config.FSBB-reform1-noaux.set]
-"MINLPBND.SLIFT.NOAUXIL" = true
+[config.FSBB-asread.keys]
+"REFORM" = -1
 
-# The model expanded: as above with the factors of the polynomial subexpressions expanded (level 3), still without
-# auxiliary variables
+# The model expanded: as the default with the factors of the polynomial subexpressions expanded (level 3), still
+# without auxiliary variables
 [config.FSBB-reform3-noaux]
 strategy = "FSBB"
 stage = 2
@@ -131,7 +130,7 @@ baseline = "FSBB-reform3"
 "REDCUTS" = 0
 
 # With the monomials that the reduction constraints imply replaced by variables: the functions of the model are then
-# written again from their monomials, also on the model as it is written (reform0)
+# written again from their monomials, also on the default reformulation (reform0)
 [config.FSBB-redcuts-elim]
 strategy = "FSBB"
 stage = 2
@@ -445,18 +444,18 @@ baseline = "FSBB-reform1"
 [config.FSBB-scdrl3-reform1.set]
 "MINLPBND.SCMODPROP" = 3
 
-# Order 3 on the model rewritten without auxiliary variables (MINLPBND.SLIFT.NOAUXIL): the Chebyshev models follow
-# each function down to the model variables, as without reformulation, through the monomials in their single form
-[config.FSBB-scdrl3-reform1-noaux]
+# Order 3 on the model as it is read (REFORM = -1).  FSBB-scdrl3 is on the default reformulation, the model rewritten
+# without auxiliary variables: the Chebyshev models follow each function down to the model variables through the
+# monomials in their single form (it was the configuration FSBB-scdrl3-reform1-noaux of campaign Y)
+[config.FSBB-scdrl3-asread]
 strategy = "FSBB"
 stage = 2
 baseline = "FSBB-scdrl3"
-[config.FSBB-scdrl3-reform1-noaux.keys]
-"REFORM" = 1
+[config.FSBB-scdrl3-asread.keys]
+"REFORM" = -1
 "MINLPBND.RELAXMETH" = "DRL,SCDRL"
-[config.FSBB-scdrl3-reform1-noaux.set]
+[config.FSBB-scdrl3-asread.set]
 "MINLPBND.SCMODPROP" = 3
-"MINLPBND.SLIFT.NOAUXIL" = true
 
 [config.FSBB-scdrl5]
 strategy = "FSBB"
@@ -551,16 +550,15 @@ baseline = "RSBB"
 [config.RSBB-nolinpref.keys]
 "MINLPBND.ELIMLINPREF" = 0
 
-# The model rewritten without auxiliary variables (REFORM 1, MINLPBND.SLIFT.NOAUXIL), after the elimination: the
-# reformulation reaches the functions that are not held in the reduced-space operation
-[config.RSBB-reform1-noaux]
+# The model as it is read (REFORM = -1).  The default (REFORM = 0) rewrites it without auxiliary variables after
+# the elimination: the reformulation reaches the functions that are not held in the reduced-space operation.  That
+# default was the configuration RSBB-reform1-noaux of campaigns Y and D
+[config.RSBB-asread]
 strategy = "RSBB"
 stage = 2
 baseline = "RSBB"
-[config.RSBB-reform1-noaux.keys]
-"REFORM" = 1
-[config.RSBB-reform1-noaux.set]
-"MINLPBND.SLIFT.NOAUXIL" = true
+[config.RSBB-asread.keys]
+"REFORM" = -1
 
 # Branching variable from the violation of the results of the reduced-space operation, shared among the variables
 # they depend on nonlinearly (BCHVAR = VIOL; RSBB keeps RGREL by default)
@@ -649,14 +647,15 @@ classes = ["mi-quadratic", "mi-polynomial", "mi-general"]
 "MINLPBND.AUXINT" = 1
 
 # Local searches after each relaxation from the other solutions that the MIP solver keeps (MINLPBND.MIPPOOLSIZE),
-# up to 10 in all, each with its integer variables fixed at their rounded values
-[config.PWREF-pool10]
+# up to 10 in all, each with its integer variables fixed at their rounded values: the default of PWREF since
+# campaign D (where it was the configuration PWREF-pool10); here from the point of the relaxation only
+[config.PWREF-pool1]
 strategy = "PWREF"
 stage = 2
 baseline = "PWREF"
-[config.PWREF-pool10.keys]
+[config.PWREF-pool1.keys]
 "MAXITER" = 1000
-"MINLPBND.MIPPOOLSIZE" = 10
+"MINLPBND.MIPPOOLSIZE" = 1
 
 # Local searches after each relaxation from random starting points as well (PWRMSLOC > 0: MINLPSLV.MSLOC in all, from
 # the point of the relaxation, with its integer values, in a bounded box)
@@ -668,17 +667,15 @@ baseline = "PWREF"
 "MAXITER" = 1000
 "PWRMSLOC" = 1
 
-# The model rewritten without auxiliary variables (REFORM 1, MINLPBND.SLIFT.NOAUXIL), as FSBB-reform1-noaux: no
-# quadratisation, the breakpoints refine the operations of the model as it is written
-[config.PWREF-reform1-noaux]
+# The model rewritten without auxiliary variables (REFORM = 0, the default of FSBB and RSBB): no quadratisation, the
+# breakpoints refine the operations of the model as it is written (it was PWREF-reform1-noaux in campaign Z)
+[config.PWREF-reform0]
 strategy = "PWREF"
 stage = 2
 baseline = "PWREF"
-[config.PWREF-reform1-noaux.keys]
+[config.PWREF-reform0.keys]
 "MAXITER" = 1000
-"REFORM" = 1
-[config.PWREF-reform1-noaux.set]
-"MINLPBND.SLIFT.NOAUXIL" = true
+"REFORM" = 0
 
 [config.PWREF-redcuts0]
 strategy = "PWREF"

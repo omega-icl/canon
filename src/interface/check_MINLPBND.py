@@ -461,7 +461,7 @@ def main():
         B.set_dag( DAG ); B.set_decision( X, 0.1, 10., 0 ); B.set_objective( B.MIN, F1 + F2 - 2.*FT )
         B.add_constraint( B.EQ, x1*FT - F1 ); B.add_constraint( B.EQ, x2*FT - F2 ); B.add_constraint( B.EQ, x1*FT + x2*FT - FT )
       B.setup(); B.propagate_bounds(); n0 = len( B.functions )
-      B.reformulate_model( 0, redcuts )
+      B.reformulate_model( -1, redcuts )   # the model as it is written
       return ( len( B.functions ) - n0, B.options.SRED.ORDER, B.options.SRED.NODIV )
     check( red( 1, 0 )[0] == 0 and red( 1, 1 ) == ( 0, 1, True ) and red( 1, 2 ) == ( 1, 2, True ) and red( 1, -2 ) == ( 1, 2, False ),
            "model 1: none with redcuts 0 or 1, one reduction constraint at order 2, without (2) and with (-2) divisions" )
@@ -475,22 +475,24 @@ def main():
   # linear function with the bound 0; and x + y subject to sqr(x-y) >= 0.25, of minimum 0.5, has the
   # bound 0 as written and 0.25 with the constraint expanded. Then the reformulation without
   # auxiliary variables (SLIFT.NOAUXIL): the factors are kept at level 1, where the functions are not
-  # flattened, and expanded at level 3
+  # flattened, and expanded at level 3. Level 0 is level 1 without auxiliary variables whatever the
+  # option holds, which it leaves as it was; level -1 is the model as it is written
   if only is None:
     print( "\n=== FLATTENING AND THE RELAXATION" )
-    def flat( model, how=None, level=0, noaux=False ):
+    def flat( model, how=None, level=None, noaux=False ):
       B = MINLPBND(); setopt( B ); DAG = pymc.FFGraph()
       x, y = X = [ pymc.FFVar( DAG, n ) for n in ( "x", "y" ) ]
       B.set_dag( DAG ); B.set_decision( X, 0., 1., 0 )
       if model == 1:   B.set_objective( B.MIN, pymc.sqr( x - y ) )
       elif model == 2: B.set_objective( B.MIN, (x + y)*(x - y) - pymc.sqr( x ) + pymc.sqr( y ) + x )
+      elif model == 4: B.set_objective( B.MIN, x*y*x - pymc.sqr( x )*y + x )   # one monomial written in two forms
       else:            B.set_objective( B.MIN, x + y ); B.add_constraint( B.GE, pymc.sqr( x - y ) - 0.25 )
       B.options.SLIFT.NOAUXIL = noaux
       B.setup()
       if how is not None:
         how( B ); B.flatten_linear_functions( True ); B.flatten_quadratic_functions( True ); B.flatten_polynomial_functions( True )
-      if level: B.reformulate_model( level, 0 )
-      return ( bound( B, B.relax_model() ), len( B.variables ), B.problem_class )
+      if level is not None: B.reformulate_model( level, 0 )
+      return ( bound( B, B.relax_model() ), len( B.variables ), B.problem_class, B.options.SLIFT.NOAUXIL )
     updated, propagated = ( lambda B: B.update_bounds() ), ( lambda B: B.propagate_bounds() )
     s0, s1, s2 = flat( 1 ), flat( 1, updated ), flat( 1, propagated )
     check( near( s0[0], 0. ) and near( s1[0], -0.5 ) and near( s2[0], -0.5 ),
@@ -509,6 +511,14 @@ def main():
     m1, m3 = flat( 2, level=1, noaux=True ), flat( 2, level=3, noaux=True )
     check( m1[1] == 2 and near( m1[0], -0.75 ) and m3[1] == 2 and near( m3[0], 0. ),
            "terms that cancel, NOAUXIL: bound %g at level 1, factors kept; %g at level 3" % ( m1[0], m3[0] ) )
+    z1, z2, w1, w2 = flat( 1, level=0 ), flat( 2, level=0 ), flat( 1, level=-1 ), flat( 2, level=-1 )
+    check( z1[1] == 2 and near( z1[0], n1[0] ) and z2[1] == 2 and near( z2[0], m1[0] ) and z2[2] == m1[2] and not z1[3] and not z2[3],
+           "level 0: level 1 without auxiliary variables (bounds %g, %g), with SLIFT.NOAUXIL left off" % ( z1[0], z2[0] ) )
+    check( w1[:3] == s0[:3] and w2[:3] == c0[:3],
+           "level -1: the model as it is written (bounds %g, %g)" % ( w1[0], w2[0] ) )
+    r4, w4, z4 = flat( 4 ), flat( 4, level=-1 ), flat( 4, level=0 )
+    check( r4[2] == pymc.FFDep.TYPE.P and w4[2] == pymc.FFDep.TYPE.P and z4[2] == pymc.FFDep.TYPE.L and z4[1] == 2,
+           "x*y*x - sqr(x)*y + x: a polynomial model as written and at level -1, a linear one at level 0, where the two forms of the monomial are one" )
 
   # Refinement of the relaxation with breakpoints (refine_polrelax): number of breakpoints added,
   # bisection when the point of the relaxation is already a breakpoint, more breakpoints around the

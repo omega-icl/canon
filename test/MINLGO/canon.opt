@@ -5,7 +5,7 @@ GAMSEXPORT    = canon.gms
 PRESOLVE      = 1
 # Presolve wall-time limit in seconds
 PRETIMELIMIT  = 72e2
-# Reformulation level - 0: none; 1: lifting of polynomial subexpressions preserving factorization; 2: same as 1 plus quadratization; 3: same as 1 without preserving factorization; 4: same as 3 plus quadratization
+# Reformulation level - -1: none; 0: polynomial subexpressions rewritten in their monomials, without auxiliary variables; 1: lifting of polynomial subexpressions preserving factorization; 2: same as 1 plus quadratization; 3: same as 1 without preserving factorization; 4: same as 3 plus quadratization
 REFORM        = 2
 # Convergence absolute tolerance
 CVATOL        = 1e-5

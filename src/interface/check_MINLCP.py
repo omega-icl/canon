@@ -380,6 +380,8 @@ check( F.MINLPBND.ELIMGSBND == GF.MINLPBND.ELIMGSBND and R.MINLPBND.ELIMGSBND ==
        and F.MINLPBND.OBBTMAX == GF.MINLPBND.OBBTMAX, "bounder defaults of MINLGO's FSBB and RSBB" )
 check( F.INCLCHEB == 2 and not F.INCLRELAX and F.CTRBACKOFF == 0 and F.FEASTOL == 1e-5 and F.CVTOL == 1e-3
        and F.NODEMEAS == OPT.RELMEANLEN and F.BRANCHVAR == OPT.RGREL and F.SBPTHREADS == 1 and F.SBPMINDIAM == 1e-10, "defaults" )
+check( F.REFORM == -1 and R.REFORM == -1 and GF.REFORM == 0 and GR.REFORM == 0,
+       "defaults: the model as it is read (REFORM -1), not the rewriting of MINLGO's FSBB and RSBB (REFORM 0)" )
 F.set_mip_solver( solver )
 check( F.MINLPBND.MIPSLV.SOLVER == solver and F.MINLPPRE.MIPSLV.SOLVER == solver, "set_mip_solver" )
 F.CVTOL = 0.5; F.NODEMEAS = OPT.ABSMAXLEN; F.VARMEAS = OPT.USERVARS; F.VARSEL = {1}; F.INCLCHEB = 3; F.INCLRELAX = True
@@ -464,10 +466,13 @@ B.options.reset_search( presolve=False )
 B.options.MIPSLV.SOLVER = solver; B.options.DISPLEVEL = 0; B.options.MIPSLV.DISPLEVEL = 0
 build2( B ); B.setup()
 n0 = len( B.variables )
+B.reformulate_model( -1 )
+nm = len( B.variables )
 B.reformulate_model( 0 )
 n1 = len( B.variables )
 B.reformulate_model( 1 )
-check( n1 == n0 and len( B.variables ) > n0 and len( B.lifted_variables ) == len( B.variables ) - n0, "reformulate_model: level 0 leaves the model, level 1 lifts subexpressions" )
+check( nm == n0 and n1 == n0 and len( B.variables ) > n0 and len( B.lifted_variables ) == len( B.variables ) - n0,
+       "reformulate_model: level -1 leaves the model, level 0 adds no variable, level 1 lifts subexpressions" )
 
 print( "\nFailed checks:", nfail )
 sys.exit( nfail )

@@ -346,6 +346,9 @@ int main( int argc, char** argv )
   if( only < 0 || only == OPT::FSBB ){
     solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.SBBTHREADS = 2; }, " on 2 threads" );
     solve( probs[3], OPT::FSBB, []( GO& M ){ M.options.SBBTHREADS = 2; }, " on 2 threads" );
+    // The model as it is read (REFORM = -1; the default 0 rewrites it without auxiliary variables)
+    solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.REFORM = -1; }, " with REFORM = -1, the model as it is read" );
+    solve( probs[3], OPT::FSBB, []( GO& M ){ M.options.REFORM = -1; }, " with REFORM = -1, the model as it is read" );
     // Strong branching in the first levels of the tree: on every variable; at every depth on two
     // variables at most, with no bound tightening in the children bounded; on 2 threads
     solve( probs[0], OPT::FSBB, []( GO& M ){ M.options.STGBCHDEPTH = 3; }, " with strong branching" );
@@ -903,13 +906,16 @@ int main( int argc, char** argv )
     OPT O;
     MINLGO_CHECK( O.STRATEGY == OPT::FSBB && O.MAXITER == 0 && O.REFORM == 0 && !O.MINLPBND.POLIMG.ALLOW_QUAD
         && GO().options.STRATEGY == OPT::FSBB,
-           "defaults: strategy FSBB, no node limit, no reformulation, linear relaxations" );
+           "defaults: strategy FSBB, no node limit, the model rewritten without auxiliary variables (REFORM 0), linear relaxations" );
     OPT N( OPT::NCVX );
     MINLGO_CHECK( N.STRATEGY == OPT::NCVX && N.MAXITER == 1 && N.REFORM == 2 && N.MINLPBND.POLIMG.ALLOW_QUAD
         && !N.MINLPBND.POLIMG.ALLOW_NLIN.empty() && !N.MINLPPRE.POLIMG.ALLOW_QUAD,
            "NCVX: one iteration, quadratization, quadratic and nonlinear terms retained in the relaxations but not in presolve" );
     MINLGO_CHECK( O.REDCUTS == 1 && OPT( OPT::PWREF ).REDCUTS == 1 && OPT( OPT::RSBB ).REDCUTS == 0 && N.REDCUTS == 0,
            "defaults: reduction constraints of order 1 with FSBB and PWREF, none with NCVX and RSBB" );
+    MINLGO_CHECK( OPT( OPT::PWREF ).MINLPBND.MIPSLV.POOLSIZE == 10 && O.MINLPBND.MIPSLV.POOLSIZE == 1 && N.MINLPBND.MIPSLV.POOLSIZE == 1
+        && OPT( OPT::RSBB ).MINLPBND.MIPSLV.POOLSIZE == 1,
+           "defaults: local searches of PWREF from up to 10 solutions of a relaxation (MINLPBND.MIPSLV.POOLSIZE), 1 with the other strategies" );
     MINLGO_CHECK( O.MINLPBND.MIPSLV.SAFEBND == MIP::SAFELP && O.MINLPPRE.MIPSLV.SAFEBND == MIP::SAFELP && O.MINLPSLV.MIPSLV.SAFEBND == MIP::NOSAFE,
            "defaults: safe bounds SAFELP in the bounders, none in the local solver" );
     MINLGO_CHECK( O.MINLPSLV.NLPSLV.FEASREL == 1e-7 && O.MINLPBND.BKPTDELTA == 0. && O.MINLPBND.BKPTVARS == O.MINLPBND.ALLVARS

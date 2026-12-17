@@ -538,7 +538,7 @@ int main( int argc, char** argv )
       int const n0 = B.nF();
       std::ostringstream os;
       B.options.DISPLEVEL = 1;
-      B.reformulate_model( 0, redcuts, os );
+      B.reformulate_model( -1, redcuts, os );   // the model as it is written
       return RED{ (int)B.nF() - n0, B.options.SRED.ORDER, B.options.SRED.NODIV, os.str() };
     };
     auto shows = []( RED const& r, std::string const& what ){ return r.disp.find( what ) != std::string::npos; };
@@ -564,12 +564,14 @@ int main( int argc, char** argv )
   // linear function with the bound 0; and x + y subject to sqr(x-y) >= 0.25, of minimum 0.5, has the
   // bound 0 as written and 0.25 with the constraint expanded. Then the reformulation without
   // auxiliary variables (SLIFT.NOAUXIL): the factors are kept at level 1, where the functions are not
-  // flattened, and expanded at level 3
+  // flattened, and expanded at level 3. Level 0 is level 1 without auxiliary variables whatever the
+  // option holds, which it leaves as it was; level -1 is the model as it is written
   {
     std::cout << "\n=== FLATTENING AND THE RELAXATION" << std::endl;
-    struct FLAT { double lb; unsigned nX; mc::FFDep::TYPE cls; };
+    struct FLAT { double lb; unsigned nX; mc::FFDep::TYPE cls; bool noaux; };
     // how -- 0: as written; 1: flattened after an update of the bounds; 2: after a propagation;
-    // 11, 13: reformulation at levels 1 and 3; 21, 23: the same without auxiliary variables
+    // 11, 13: reformulation at levels 1 and 3; 21, 23: the same without auxiliary variables;
+    // 10: reformulation at level 0; 9: at level -1
     auto flat = [&]( int const model, int const how ){
       mc::FFGraph DAG; TB B; setopt( B );
       mc::FFVar x( &DAG ), y( &DAG );
@@ -577,6 +579,7 @@ int main( int argc, char** argv )
       switch( model ){
         case 1:  B.set_obj( mc::BASE_OPT::MIN, sqr( x - y ) ); break;
         case 2:  B.set_obj( mc::BASE_OPT::MIN, (x + y)*(x - y) - sqr( x ) + sqr( y ) + x ); break;
+        case 4:  B.set_obj( mc::BASE_OPT::MIN, x*y*x - sqr( x )*y + x ); break; // one monomial written in two forms
         default: B.set_obj( mc::BASE_OPT::MIN, x + y );
                  B.add_ctr( mc::BASE_OPT::GE, sqr( x - y ) - 0.25 ); break;
       }
@@ -587,9 +590,10 @@ int main( int argc, char** argv )
       if( how == 1 || how == 2 ){
         B.flatten_linear_functions( true ); B.flatten_quadratic_functions( true ); B.flatten_polynomial_functions( true );
       }
-      if( how > 10 ) B.reformulate_model( how % 10, 0 );
+      if( how >= 9 ) B.reformulate_model( how == 9? -1: how % 10, 0 );
       int const stat = B.relax_model();
-      return FLAT{ ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30, (unsigned)B.nX(), B.problem_class() };
+      return FLAT{ ( stat==0 || stat==1 )? B.relax_solver()->get_objective_bound(): -1e30, (unsigned)B.nX(), B.problem_class(),
+                   B.options.SLIFT.NOAUXIL };
     };
     auto near = []( double const a, double const b ){ return std::fabs( a - b ) < 1e-6; };
     try{
@@ -610,6 +614,14 @@ int main( int argc, char** argv )
       FLAT const m1 = flat( 2, 21 ), m3 = flat( 2, 23 );
       CHECK( m1.nX == 2 && near( m1.lb, -0.75 ) && m3.nX == 2 && near( m3.lb, 0 ),
              "terms that cancel, NOAUXIL: bound " << m1.lb << " at level 1, factors kept; " << m3.lb << " at level 3" );
+      FLAT const z1 = flat( 1, 10 ), z2 = flat( 2, 10 ), w1 = flat( 1, 9 ), w2 = flat( 2, 9 );
+      CHECK( z1.nX == 2 && near( z1.lb, n1.lb ) && z2.nX == 2 && near( z2.lb, m1.lb ) && z2.cls == m1.cls && !z1.noaux && !z2.noaux,
+             "level 0: level 1 without auxiliary variables (bounds " << z1.lb << ", " << z2.lb << "), with SLIFT.NOAUXIL left off" );
+      CHECK( near( w1.lb, s0.lb ) && w1.nX == s0.nX && w1.cls == s0.cls && near( w2.lb, c0.lb ) && w2.nX == c0.nX && w2.cls == c0.cls,
+             "level -1: the model as it is written (bounds " << w1.lb << ", " << w2.lb << ")" );
+      FLAT const r4 = flat( 4, 0 ), w4 = flat( 4, 9 ), z4 = flat( 4, 10 );
+      CHECK( r4.cls == mc::FFDep::P && w4.cls == mc::FFDep::P && z4.cls == mc::FFDep::L && z4.nX == 2,
+             "x*y*x - sqr(x)*y + x: a polynomial model as written and at level -1, a linear one at level 0, where the two forms of the monomial are one" );
     }
     catch( ... ){ ++nfail; std::cout << "  FAIL exception" << std::endl; }
   }
