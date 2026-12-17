@@ -37,13 +37,15 @@ operation of the graph, or discretised and its collocation equations made constr
 Several classes together
 ------------------------
 
-Neural networks optimised to global optimality, all the roots of a system of equations, the region where a function
-is close to its maximum, and the bifurcation points of dynamic systems.
+Neural networks optimised to global optimality, alone or as the surrogate of a process flowsheet under constraints,
+all the roots of a system of equations, the region where a function is close to its maximum, and the bifurcation
+points of dynamic systems.
 
 .. toctree::
    :maxdepth: 1
 
    notebooks/NeuralNet_optimization
+   notebooks/HDA_optimization
    notebooks/Peaks_ANN_analysis
    notebooks/Roots_identification
    notebooks/Bifurcation_analysis

@@ -665,9 +665,9 @@ restores the former behaviour is given where there is one.  The entries further 
   `MINLCP.solve` and `MIPSLV.solve` did.  In Jupyter, the display of the C++ code reached the notebook only when the
   call returned: the thread of the kernel that forwards it waited for the GIL.  Python functions in the model
   (`pymcpp.FFCustom`) take the GIL back when they are called.
-* **Notebooks** in `notebook/`: eight tutorials, one per class, and seven applications (dynamic optimisation with
-  CRONOS, neural networks, systems of equations, bifurcations of dynamic systems), replacing the version-4
-  notebooks of `src/interface`.
+* **Notebooks** in `notebook/`: eight tutorials, one per class, and eight applications (dynamic optimisation with
+  CRONOS, neural networks, a process flowsheet optimised through its network surrogates -- `HDA_optimization` --,
+  systems of equations, bifurcations of dynamic systems), replacing the version-4 notebooks of `src/interface`.
 * **Documentation on Read the Docs** (`docs/`, `.readthedocs.yaml`,
   [canon-mcpp.readthedocs.io](https://canon-mcpp.readthedocs.io/en/latest/)), as for MC++ and CRONOS: one site for
   the Python module -- a quickstart, the notebooks of `notebook/` with their stored outputs, the API reference
