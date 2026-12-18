@@ -1808,6 +1808,8 @@ MINLGO<T>::_optimize_pwr
         // relaxation refined by bisection, up to three times in a row
         if( !verified ){
           _Zrel = Zprev;
+          if( options.DISPLEVEL )
+            os << "# WARNING: THE MIP SOLVER FAILS ON THE RELAXATION (INFEASIBLE OR UNBOUNDED)" << std::endl;
           return _finalize( STATUS::FAILED, os );
         }
         _Zrel = Zprev;
@@ -1827,7 +1829,10 @@ MINLGO<T>::_optimize_pwr
         timeout = true;
         break;
       default:
+        // any other status, e.g. a numerical failure of the MIP solver: the previous bound is kept
         _Zrel = Zprev;
+        if( options.DISPLEVEL )
+          os << "# WARNING: THE MIP SOLVER FAILS ON THE RELAXATION (UNDEFINED STATUS)" << std::endl;
         return _finalize( STATUS::FAILED, os );
     }
     if( !relfail ) nrelfail = 0;
@@ -1935,9 +1940,8 @@ MINLGO<T>::_optimize_pwr
     // Apply domain contraction
     // Do NOT test for infeasibility here, because contraction problem may
     // become infeasible due to round-off in LP solver
-    auto tMIP = stats.start();
+    // (its time is added to that of the MIP solver in _reduce_bounds)
     _reduce_bounds( _Xbnd.data(), _Pval.data(), !_incumbent.x.empty()? &_Zinc: nullptr, false, false, nullptr, os );
-    stats.walltime_slvrel += stats.walltime( tMIP );
 #ifdef CANON__MINLGO_DEBUG
     std::cout << "Reduced bounds: x" << _nred << std::endl;
     for( auto const& Xi : _Xbnd ) std::cout << " " << Xi;
