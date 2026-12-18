@@ -1832,13 +1832,21 @@ const
   // An expression that is not a polynomial in these variables -- a division, a real power, a
   // parameter -- is not integer-valued as far as this test goes. Its class is checked first: the
   // sparse polynomials of MC++ take the real power of a polynomial for its power by the integer part
-  // of the exponent, without an exception
-  std::vector<FFDep> XD( _Xvar.size() );
+  // of the exponent, without an exception. The parameters are given to the dependency evaluation,
+  // so that an expression in a parameter is told apart without the evaluation failing: MC++ prints
+  // a message to std::cerr for a missing variable before it throws
+  std::vector<FFDep> XD( _Xvar.size() ), PD( _nP );
   for( unsigned i=0; i<_Xvar.size(); ++i ) XD[i].indep( _Xvar[i].id().second );
+  for( unsigned i=0; i<_nP; ++i ) PD[i].indep( _Pvar[i].id().second );
   FFDep D;
-  try{ _dag->eval( 1, &expr, &D, _Xvar.size(), _Xvar.data(), XD.data() ); }
+  try{
+    if( _nP ) _dag->eval( 1, &expr, &D, _Xvar.size(), _Xvar.data(), XD.data(), _nP, _Pvar.data(), PD.data() );
+    else      _dag->eval( 1, &expr, &D, _Xvar.size(), _Xvar.data(), XD.data() );
+  }
   catch(...){ return false; }
   if( D.worst() > FFDep::P ) return false;
+  for( unsigned i=0; i<_nP; ++i )
+    if( D.dep().count( _Pvar[i].id().second ) ) return false;
   t_ffpoly P;
   try{ _dag->eval( 1, &expr, &P, _Xvar.size(), _Xvar.data(), SPX.data() ); }
   catch(...){ return false; }

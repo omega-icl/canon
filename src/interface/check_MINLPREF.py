@@ -515,6 +515,34 @@ def main():
   check( MINLPREF().options.AUXINT is False and len( t0 ) == len( t1 ) and not any( t0 ) and 0 < sum( t1 ) < len( t1 ) and integral,
          "AUXINT: %d of %d auxiliary variables integer (none by default), integer at the integer points" % ( sum( t1 ), len( t1 ) ) )
 
+  # AUXINT with a parameter p: an auxiliary variable in p is continuous, whatever p, and the test tells it apart
+  # without evaluating it -- the evaluation without p failed, and MC++ printed "Subgraph evaluation failed --
+  # missing variable p" to the error stream (seen with NCVX, where AUXINT is on by default)
+  def auxint_param():
+    M = MINLPREF(); M.options.DISPLEVEL = 0; DAG = pymc.FFGraph()
+    x, y = X = [ pymc.FFVar( DAG, n ) for n in "xy" ]; p = pymc.FFVar( DAG, "p" )
+    M.set_dag( DAG ); M.set_decision( X, 0., 3., 1 ); M.add_parameter( [ p ] )
+    M.set_objective( M.MIN, pymc.sqr( x + 2.*y )*x + pymc.sqr( x - p )*y )
+    M.options.AUXINT = True; M.setup()
+    M.lift_polynomial_subexpressions( True ); M.flatten_linear_functions( True ); M.quadratize_polynomial_functions( True )
+    V, L, typ = M.variables, M.lifted_variables, M.variable_types
+    # an auxiliary variable is in p where its value at x = 1, y = 2 changes with p
+    va, vb = [ 1., 2. ], [ 1., 2. ]
+    for i in range( 2, len( V ) ):
+      va.append( M.dag().eval( [ L[i] ], V[:i] + [ p ], va + [ .5 ] )[0] )
+      vb.append( M.dag().eval( [ L[i] ], V[:i] + [ p ], vb + [ 1.5 ] )[0] )
+    inp = [ va[i] != vb[i] for i in range( 2, len( V ) ) ]
+    return typ[2:], inp
+  err = tempfile.TemporaryFile( mode="w+b" ); sys.stderr.flush(); saved = os.dup( 2 ); os.dup2( err.fileno(), 2 )
+  try:
+    typp, inp = auxint_param()
+  finally:
+    os.dup2( saved, 2 ); os.close( saved )
+  err.seek( 0 ); printed = err.read().decode( errors="replace" ).strip()
+  check( not printed and 0 < sum( typp ) and any( inp ) and not any( t and q for t, q in zip( typp, inp ) ),
+         "AUXINT with a parameter: %d of %d auxiliary variables integer, those in p continuous, nothing printed%s"
+         % ( sum( typp ), len( typp ), "" if not printed else " (printed: " + printed.splitlines()[0] + ")" ) )
+
   # Flattening with a parameter p: a function that is not a polynomial in p is left as it is. Its class takes p
   # for a constant, and MC++ 5.2.1 expanded the real power of p by the integer part of its exponent, so that
   # pow(p,0.3)*x was flattened to x and pow(p,2.5)*x to p^2*x; p^2*x + y*x is expanded

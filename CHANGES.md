@@ -191,7 +191,8 @@ restores the former behaviour is given where there is one.  The entries further 
   polynomial with integer coefficients in integer variables, so that a MIP solver may linearise their products
   exactly, as Gurobi does for binary variables.  On by default in `MINLGO` with `NCVX`, which solves
   `autocorr_bern20-15` of MINLPLib faster with it and loses no model of the benchmark; off elsewhere.
-  `MINLPREF::variable_types` gives the types of the variables of the reformulated model.
+  `MINLPREF::variable_types` gives the types of the variables of the reformulated model.  An auxiliary variable in a
+  parameter is continuous.
 * **Refinement with breakpoints** (`MINLPBND::refine_polrelax`, strategy `PWREF`): the monomials of DRLQ and SCQ and
   the variables they are in take breakpoints with `BKPTVARS = ALLVARS` (default); they took none, and the bound of
   these methods did not move.  The cuts at the breakpoints are added to those of the outer approximation of a
