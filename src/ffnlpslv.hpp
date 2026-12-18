@@ -637,6 +637,10 @@ private:
     }
 };
 
+//! @brief The message of mc::NLPMAP::Exceptions in the record of the evaluations that fail inside an NLP solver
+//! (mc::NLPEVALERR): an FFNLPSLV operation in the model of an NLP throws it where its NLP has no solution
+inline bool const NLPMAP_EVALERR_TRANSLATOR = NLPEVALERR::add_translator<NLPMAP::Exceptions>();
+
 inline
 NLPMAP::NLPMAP
 ( NLPSLV* nlp, int const policy )

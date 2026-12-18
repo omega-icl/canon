@@ -147,7 +147,9 @@ restores the former behaviour is given where there is one.  The entries further 
   `GRADMETH`, a failed integration or a function outside its domain ended the solve with `EXIT 60` of SNOPT or an
   aborted IPOPT and no word of the cause.  The number of such evaluations in the last solve and the message of the
   first are kept: `FFODESLV` of CRONOS 5.3.1, which has no evaluation in `BADType<double>`, is named with
-  `GRADMETH = BAD`.
+  `GRADMETH = BAD`.  The messages of the exceptions that are not derived from `std::exception` are read for the
+  classes registered with `NLPEVALERR::add_translator`: `NLPMAP::Exceptions`, which the operation `FFNLPSLV` throws
+  where its NLP has no solution, with the status of its solver, and `NLPSLV::Exceptions`.
 
 ### Local optimisation and sensitivity: MINLPSLV, NLPSENS, FFNLPSLV
 

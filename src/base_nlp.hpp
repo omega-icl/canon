@@ -7,9 +7,11 @@
 #define CANON__BASE_NLP_HPP
 
 #include <assert.h>
+#include <algorithm>
 #include <exception>
 #include <string>
 #include <typeinfo>
+#include <vector>
 #if defined(__GNUG__)
  #include <cxxabi.h>
  #include <cstdlib>
@@ -29,6 +31,11 @@ namespace mc
 //! its domain. The solver cannot let them through: its callback
 //! reports the point as undefined and the search goes on or stops.
 //! The record keeps their number and the message of the first one.
+//! The message is that of a std::exception, of mc::FFBase::Exceptions,
+//! or of an exception class registered with add_translator -- those of
+//! the classes whose evaluation may throw from the DAG, such as
+//! mc::NLPMAP::Exceptions of the operation mc::FFNLPSLV --, else the
+//! name of the type of the exception.
 ////////////////////////////////////////////////////////////////////////
 struct NLPEVALERR
 {
@@ -55,16 +62,56 @@ struct NLPEVALERR
     {
       try{
         if( count++ ) return;
-        try{ throw; }
-        catch( std::exception const& e ){ first = e.what(); }
-        catch( FFBase::Exceptions& e ){ first = "mc::FFBase::Exceptions: " + e.what(); }
-        catch(...){ first = "exception of type " + _type(); }
+        std::exception_ptr const ep = std::current_exception();
+        bool known = false;
+        for( auto const& tr : _translators() )
+          if( ( known = tr( ep, first ) ) ) break;
+        if( !known ){
+          try{ throw; }
+          catch( std::exception const& e ){ first = e.what(); }
+          catch( FFBase::Exceptions& e ){ first = "mc::FFBase::Exceptions: " + e.what(); }
+          catch(...){ first = "exception of type " + _type(); }
+        }
         while( !first.empty() && ( first.back() == '\n' || first.back() == ' ' ) ) first.pop_back();
       }
       catch(...){}
     }
 
+  //! @brief Register the exception class E, whose member function what() const returns the message as a
+  //!        std::string (the classes of exceptions of MC++ and CANON are not derived from std::exception).
+  //!        Returns true, so that a header registers its class with an inline variable at namespace scope
+  template <typename E>
+  static bool add_translator
+    ()
+    {
+      auto& tr = _translators();
+      if( std::find( tr.begin(), tr.end(), &_translate<E> ) == tr.end() ) tr.push_back( &_translate<E> );
+      return true;
+    }
+
  private:
+  //! @brief Type of a translator: writes the message of the exception in @p ep and returns true if it is of its class
+  typedef bool (*t_translator)( std::exception_ptr const& ep, std::string& msg );
+
+  //! @brief Translators of the registered classes of exceptions
+  static std::vector<t_translator>& _translators
+    ()
+    {
+      static std::vector<t_translator> tr;
+      return tr;
+    }
+
+  //! @brief Translator of the class E
+  template <typename E>
+  static bool _translate
+    ( std::exception_ptr const& ep, std::string& msg )
+    {
+      try{ std::rethrow_exception( ep ); }
+      catch( E const& e ){ msg = e.what(); return true; }
+      catch(...){}
+      return false;
+    }
+
   //! @brief Name of the type of the exception being handled
   static std::string _type
     ()

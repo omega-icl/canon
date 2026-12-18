@@ -248,6 +248,29 @@ def test( solver ):
   Ys = Ops( P, Ns, FFNLPSLV.SHALLOW )
   check( Ops.NLP is Ns and nearv( OUT.eval( Ys, Q, q ), halfspace_sol( p ) ), "policy SHALLOW: the solver given, same values" )
 
+  # An operation whose NLP has no solution, in the model of an NLP: the outer solver is told that the point is
+  # undefined, and its record of the evaluations that failed holds the message of mc::NLPMAP::Exceptions
+  # (NLPSLV.evaluation_errors) -- the name of the type of the exception before it was registered
+  Di = pymc.FFGraph()
+  Xi, Pi = pymc.FFVar( Di, "X" ), pymc.FFVar( Di, "P" )
+  Ni = NLPSLV()
+  Ni.set_dag( Di ); Ni.add_parameter( [Pi] ); Ni.add_decision( [Xi], [-5.], [1.] )
+  Ni.set_objective( Ni.MIN, Xi ); Ni.add_constraint( Ni.GE, Xi-Pi )            # x >= p: infeasible for p > 1
+  configure( Ni, solver ); Ni.setup()
+  Do = pymc.FFGraph()
+  Qo = pymc.FFVar( Do, "Q" )
+  Opo = FFNLPSLV()
+  Yo = Opo( [Qo], Ni )
+  No = NLPSLV()
+  No.set_dag( Do ); No.add_decision( [Qo], [0.], [3.] )
+  No.set_objective( No.MIN, (Qo-2.)*(Qo-2.) + Yo[0] )
+  configure( No, solver ); No.setup()
+  No.solve( [2.5] )
+  n, msg = No.evaluation_errors
+  print( "        outer status", No.status.name, "evaluation errors", n, ":", msg[:100] )
+  check( n > 0 and "NLPMAP::Exceptions" in msg and "No solution of the NLP" in msg,
+         "an NLP without solution in the model of an NLP: the evaluation errors of the outer solve name NLPMAP::Exceptions" )
+
 # Options of NLPSLV for FFNLPSLV, and of its sensitivity analysis
 O = NLPSLV.Options()
 check( not O.TANGENT and not O.ADJOINT and O.NSAM == 0 and not O.WARMSTART and O.CACHESIZE == 16,

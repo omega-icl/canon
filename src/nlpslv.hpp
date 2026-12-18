@@ -766,6 +766,10 @@ private:
     { _torch_unsupported( "cost_correction" ); }
 };
 
+//! @brief The message of mc::NLPSLV::Exceptions in the record of the evaluations that fail inside an NLP solver
+//! (mc::NLPEVALERR)
+inline bool const NLPSLV_EVALERR_TRANSLATOR = NLPEVALERR::add_translator<NLPSLV::Exceptions>();
+
 ////////////////////////////////////////////////////////////////////////
 
 template <typename R, typename F>
