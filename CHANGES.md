@@ -344,9 +344,10 @@ restores the former behaviour is given where there is one.  The entries further 
   refuses one of another major.minor than the MC++ headers it was compiled against.
 * **The display of a search reaches a notebook as it runs**: the solves of `MINLGO`, `MINLPSLV`, `NLPSLV` and
   `MINLPBND` release the GIL of Python while they run, as those of `MINLCP` and `MIPSLV` did.
-* **Notebooks** in `notebook/`: eight tutorials, one per class, and eight applications (dynamic optimisation with
-  CRONOS, neural networks, a process flowsheet optimised through its network surrogates, systems of equations,
-  bifurcations of dynamic systems), replacing the version-4 notebooks of `src/interface`.
+* **Notebooks** in `notebook/`: eight tutorials, one per class, and nine applications (dynamic optimisation with
+  CRONOS, neural networks, a process flowsheet optimised through its network surrogates, a robust optimisation
+  problem whose worst cases are nonlinear programs embedded in the upper-level one with `FFNLPSLV`, systems of
+  equations, bifurcations of dynamic systems), replacing the version-4 notebooks of `src/interface`.
 * **Documentation on Read the Docs** (`docs/`,
   [canon-mcpp.readthedocs.io](https://canon-mcpp.readthedocs.io/en/latest/)), as for MC++ and CRONOS: one site for
   the Python module -- a quickstart, the notebooks with their stored outputs, the API reference generated from the

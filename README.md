@@ -56,9 +56,10 @@ The tutorials and applications in `notebook/` (Jupyter notebooks; see [notebook/
 `NLPSLV_tutorial`, `MINLPSLV_tutorial`, `MINLPBND_tutorial`, `MINLGO_tutorial`, `MINLGO_elimination_tutorial`,
 `MINLCP_tutorial`, `MINLCP_integer_tutorial` and `Reader_tutorial` introduce one class each;
 `Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` optimise dynamic systems simulated by
-CRONOS; `NeuralNet_optimization`, `Peaks_ANN_analysis`, `Roots_identification` and `Bifurcation_analysis` combine
-several classes on neural networks, systems of equations and the bifurcations of dynamic systems.  They are also
-rendered in the documentation (below).
+CRONOS; `NeuralNet_optimization`, `HDA_optimization`, `Robust_optimization`, `Peaks_ANN_analysis`,
+`Roots_identification` and `Bifurcation_analysis` combine several classes on neural networks, a process flowsheet,
+robust optimisation with nonlinear programs inside a nonlinear program, systems of equations and the bifurcations of
+dynamic systems.  They are also rendered in the documentation (below).
 
 ## Configuration
 

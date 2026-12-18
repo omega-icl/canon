@@ -34,6 +34,7 @@ The applications combine several classes:
 | `HDA_optimization` | the same for a constrained problem: the cost of the HDA process (toluene hydrodealkylation) minimized subject to flow, purity and loss constraints, through a ReLU or Kolmogorov-Arnold surrogate with 7 inputs and 4 outputs; the optimum checked with the other surrogates; the encodings of the network, exact or relaxed |
 | `Peaks_ANN_analysis` | a network trained with `NLPSLV`, its global maximum found with `MINLGO`, and the region where it is close to that maximum enclosed with `MINLCP`; `ann_peaks.py` is the same as a script |
 | `Roots_identification` | all the roots of a system of eight nonlinear equations, enclosed with `MINLCP` |
+| `Robust_optimization` | a min-max problem whose three constraints must hold for the worst case of a perturbation within a ball (Houska, 2011): each worst case is a nonlinear program solved by `NLPSLV` and embedded in the upper-level problem as an `FFNLPSLV` operation, with its derivatives from a sensitivity analysis, and the upper-level problem solved by `NLPSLV` too; compared with a discretized semi-infinite program |
 | `Bifurcation_analysis` | the bifurcation points of dynamic systems enclosed with `MINLCP`: the equilibrium branches of a food chain in a chemostat and of an anaerobic digester (AM2), their steady-state bifurcations from the determinant of the Jacobian as one `FFDet` operation, a Hopf bifurcation from the Routh-Hurwitz condition, and the determinant written as `FFDet` |
 
 The solvers are selected at run time among those that the build of `canon` holds (`canon.build_info()`), by
@@ -61,6 +62,8 @@ to add up to that of the declared box.
 `FFDet` leaves out the zero entries of the matrix). With HiGHS, it needs the treatment of the small coefficients of
 a cut as corrected on 10 December 2026: before, HiGHS discarded them and a bifurcation point of the digester was
 lost.
+
+`Robust_optimization` needs an NLP solver for general constraints in `canon` (IPOPT, SNOPT or SLSQP), and `matplotlib`.
 
 `MINLPSLV_tutorial` needs a MIP solver for the outer approximation, and the GAMS reader for its last cell.
 `Reader_tutorial` needs the reader of `.nl` files (AMPL MP), and the AMPL executable for a `.mod` file.

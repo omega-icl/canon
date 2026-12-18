@@ -38,7 +38,8 @@ Several classes together
 ------------------------
 
 Neural networks optimised to global optimality, alone or as the surrogate of a process flowsheet under constraints,
-all the roots of a system of equations, the region where a function is close to its maximum, and the bifurcation
+a robust optimisation problem whose worst cases are nonlinear programs embedded in the upper-level one, all the roots
+of a system of equations, the region where a function is close to its maximum, and the bifurcation
 points of dynamic systems.
 
 .. toctree::
@@ -46,6 +47,7 @@ points of dynamic systems.
 
    notebooks/NeuralNet_optimization
    notebooks/HDA_optimization
+   notebooks/Robust_optimization
    notebooks/Peaks_ANN_analysis
    notebooks/Roots_identification
    notebooks/Bifurcation_analysis
