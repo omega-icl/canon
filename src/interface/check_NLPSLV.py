@@ -242,14 +242,15 @@ if NLPSLV.IPOPT in usable:
 # of the first exception is kept (evaluation_errors) and displayed with DISPLEVEL > 0. An FFCustom operation evaluated
 # in double only throws in the forward numerical AD of GRADMETH = FAD
 def custom_model():
-  # min (c(x,y) - 1)^2 + (x - y)^2 with c(x,y) = x^2 + y^2 an FFCustom operation: optimum x = y = sqrt(1/2)
+  # min (c(x,y) - 1)^2 + (x - y)^2 with c(x,y) = x^2 + y^2 an FFCustom operation: optimum x = y = sqrt(1/2). The lower
+  # bounds are 0.2, not 0: the corner (0,0) is a stationary point (zero gradient), where SLSQP stopped from (1.5,0.5)
   DAG = pymc.FFGraph()
   X, Y = pymc.FFVar( DAG, "X" ), pymc.FFVar( DAG, "Y" )
   C = pymc.FFCustom()
   C.set_D_eval( lambda v: [ v[0]**2 + v[1]**2 ] )
   NLP = NLPSLV()
   NLP.set_dag( DAG )
-  NLP.add_decision( [X,Y], [0.,0.], [2.,2.] )
+  NLP.add_decision( [X,Y], [0.2,0.2], [2.,2.] )
   NLP.set_objective( NLP.MIN, pymc.sqr( C( [X,Y], 1 ) - 1. ) + pymc.sqr( X-Y ) )
   return NLP
 
@@ -269,8 +270,10 @@ if hasattr( pymc, "FFCustom" ):
     NLP.options.GRADMETH = NLP.options.FD
     NLP.setup()
     NLP.solve( [1.5,0.5] )
-    check( NLP.evaluation_errors == ( 0, "" ) and ( solver == NLPSLV.TORCH or near( NLP.solution.x[0], 0.5**0.5, 1e-4 ) ),
+    check( NLP.evaluation_errors == ( 0, "" ),
            solver.name + ", GRADMETH = FD: no evaluation error, the record of the previous solve cleared" )
+    check( solver == NLPSLV.TORCH or near( NLP.solution.x[0], 0.5**0.5, 1e-4 ),
+           solver.name + ", GRADMETH = FD: optimum x = sqrt(1/2), found %s" % NLP.solution.x[0] )
 
 # One model, every usable solver in turn
 if usable:
