@@ -224,6 +224,8 @@ struct WORKER_TORCH
   // Solution
   //--------------------------------------------------------------------
   SOLUTION_OPT        solution;
+  //! @brief Evaluations of the model that threw in the callbacks of the solver
+  NLPEVALERR          evalerr;
 
   //--------------------------------------------------------------------
   // Public interface
@@ -491,6 +493,15 @@ public:
   bool is_feasible( double const& CTRTOL, double const* x, double const* p=nullptr );
   bool is_feasible( double const& CTRTOL );
 
+  //! @brief Evaluations of the model that threw in the callbacks of the last solve, over its workers: their number
+  //!        and the message of the first one (see mc::NLPEVALERR)
+  NLPEVALERR evaluation_errors() const
+    {
+      NLPEVALERR err;
+      for( auto const& th : _worker ) err.merge( th->evalerr );
+      return err;
+    }
+
   SOLUTION_OPT const& solution() const { return _solution; }
 
   STATUS get_status() const { return get_status(_solution.stat); }
@@ -674,7 +685,7 @@ WORKER_TORCH::_eval_objective( int nX, int ObjRow, double const* x_ptr )
     else   dag.eval( op_f, dwk, 1, &Fvar[ObjRow], &Fobj,
                      nX, Xvar.data(), x_ptr );
     return true;
-  } catch(...){ return false; }
+  } catch(...){ evalerr.record(); return false; }
 }
 
 // =====================================================================
@@ -773,7 +784,7 @@ WORKER_TORCH::_eval_gradient( int nX, int ObjRow, double const* x_ptr )
       default:
         throw NLPSLV_TORCH::Exceptions(NLPSLV_TORCH::Exceptions::INTERN);
     }
-  } catch(...){ return {}; }
+  } catch(...){ evalerr.record(); return {}; }
   return grad;
 }
 
@@ -1193,7 +1204,11 @@ NLPSLV_TORCH::_set_options( WORKER_TORCH* th )
 
 inline void
 NLPSLV_TORCH::_resize_workers( int noth )
-{ while( (int)_worker.size()<noth ) _worker.push_back(new WORKER_TORCH); }
+{
+  while( (int)_worker.size()<noth ) _worker.push_back(new WORKER_TORCH);
+  // a new solve: the record of the evaluations that threw starts again
+  for( auto && th : _worker ) th->evalerr.reset();
+}
 
 // =====================================================================
 //  solve (single-point)

@@ -238,6 +238,40 @@ if NLPSLV.IPOPT in usable:
   check( NLP.status == NLPSLV.ABORTED and not NLP.is_feasible( 1e-8 ),
          "x+y = 2 twice, x*y = 1, x^2+y^2 = 2: 3 independent equalities in 2 variables, refused, status " + NLP.status.name )
 
+# Evaluations of the model that throw inside a solver: the solver is told that the point is undefined, and the message
+# of the first exception is kept (evaluation_errors) and displayed with DISPLEVEL > 0. An FFCustom operation evaluated
+# in double only throws in the forward numerical AD of GRADMETH = FAD
+def custom_model():
+  # min (c(x,y) - 1)^2 + (x - y)^2 with c(x,y) = x^2 + y^2 an FFCustom operation: optimum x = y = sqrt(1/2)
+  DAG = pymc.FFGraph()
+  X, Y = pymc.FFVar( DAG, "X" ), pymc.FFVar( DAG, "Y" )
+  C = pymc.FFCustom()
+  C.set_D_eval( lambda v: [ v[0]**2 + v[1]**2 ] )
+  NLP = NLPSLV()
+  NLP.set_dag( DAG )
+  NLP.add_decision( [X,Y], [0.,0.], [2.,2.] )
+  NLP.set_objective( NLP.MIN, pymc.sqr( C( [X,Y], 1 ) - 1. ) + pymc.sqr( X-Y ) )
+  return NLP
+
+if hasattr( pymc, "FFCustom" ):
+  print( "Evaluation errors in the solvers" )
+  NLP = custom_model()
+  check( NLP.evaluation_errors == ( 0, "" ), "no setup: no evaluation error" )
+  for solver in usable:
+    configure( NLP, solver )
+    NLP.options.GRADMETH = NLP.options.FAD
+    NLP.setup()
+    NLP.solve( [1.5,0.5] )
+    n, msg = NLP.evaluation_errors
+    print( "  ", solver.name, "status", NLP.status.name, "evaluation errors", n, ":", msg )
+    check( NLP.status != NLPSLV.SUCCESSFUL and n > 0 and "FFCustom" in msg and "No evaluation method" in msg,
+           solver.name + ", GRADMETH = FAD on an FFCustom operation evaluated in double only: the evaluation errors are counted, with the message of the first" )
+    NLP.options.GRADMETH = NLP.options.FD
+    NLP.setup()
+    NLP.solve( [1.5,0.5] )
+    check( NLP.evaluation_errors == ( 0, "" ) and ( solver == NLPSLV.TORCH or near( NLP.solution.x[0], 0.5**0.5, 1e-4 ) ),
+           solver.name + ", GRADMETH = FD: no evaluation error, the record of the previous solve cleared" )
+
 # One model, every usable solver in turn
 if usable:
   NLP = constrained_model()

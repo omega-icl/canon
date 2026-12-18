@@ -7,12 +7,82 @@
 #define CANON__BASE_NLP_HPP
 
 #include <assert.h>
+#include <exception>
+#include <string>
+#include <typeinfo>
+#if defined(__GNUG__)
+ #include <cxxabi.h>
+ #include <cstdlib>
+#endif
 #include "ffunc.hpp"
 #include "base_opt.hpp"
 
 
 namespace mc
 {
+//! @brief C++ structure recording the evaluations of a model that failed inside an NLP solver
+////////////////////////////////////////////////////////////////////////
+//! mc::NLPEVALERR records the exceptions that the evaluation of the
+//! model throws inside the callbacks of an NLP solver -- an operation
+//! of the DAG without an evaluation in the arithmetic of the
+//! derivative method, an integration that fails, a function outside
+//! its domain. The solver cannot let them through: its callback
+//! reports the point as undefined and the search goes on or stops.
+//! The record keeps their number and the message of the first one.
+////////////////////////////////////////////////////////////////////////
+struct NLPEVALERR
+{
+  //! @brief Number of evaluations that threw
+  size_t      count = 0;
+  //! @brief Message of the first exception
+  std::string first;
+
+  //! @brief Reset the record
+  void reset
+    ()
+    { count = 0; first.clear(); }
+
+  //! @brief Add the record of another worker
+  void merge
+    ( NLPEVALERR const& other )
+    { if( !count ) first = other.first;
+      count += other.count; }
+
+  //! @brief Record the exception being handled: to be called in a catch block
+  void record
+    ()
+    noexcept
+    {
+      try{
+        if( count++ ) return;
+        try{ throw; }
+        catch( std::exception const& e ){ first = e.what(); }
+        catch( FFBase::Exceptions& e ){ first = "mc::FFBase::Exceptions: " + e.what(); }
+        catch(...){ first = "exception of type " + _type(); }
+        while( !first.empty() && ( first.back() == '\n' || first.back() == ' ' ) ) first.pop_back();
+      }
+      catch(...){}
+    }
+
+ private:
+  //! @brief Name of the type of the exception being handled
+  static std::string _type
+    ()
+    {
+#if defined(__GNUG__)
+      std::type_info const* ti = abi::__cxa_current_exception_type();
+      if( !ti ) return "unknown";
+      int status = 0;
+      char* name = abi::__cxa_demangle( ti->name(), nullptr, nullptr, &status );
+      std::string const type = ( !status && name? name: ti->name() );
+      std::free( name );
+      return type;
+#else
+      return "unknown";
+#endif
+    }
+};
+
 //! @brief C++ base class for the definition of nonlinear programs
 ////////////////////////////////////////////////////////////////////////
 //! mc::BASE_NLP is a C++ base class for definition of the variables,

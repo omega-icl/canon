@@ -605,7 +605,29 @@ public:
     ()
     const;
 
+  //! @brief Evaluations of the model that threw inside the solver during the last solve: their number and the message
+  //!        of the first exception (see mc::NLPEVALERR). The solver is told that the model is undefined at such a
+  //!        point and backtracks or stops -- "undefined function" for SNOPT, an aborted solve for IPOPT --, and the
+  //!        exception is not passed on: this is where its message is found, e.g. the name of an operation of the DAG
+  //!        without an evaluation in the arithmetic of options.GRADMETH. Displayed after a solve with DISPLEVEL > 0
+  NLPEVALERR evaluation_errors
+    ()
+    const;
+
 private:
+
+  //! @brief Display the evaluations of the model that threw during the last solve, with options.DISPLEVEL > 0
+  void _display_evalerr
+    ()
+    const
+    {
+      if( options.DISPLEVEL < 1 ) return;
+      NLPEVALERR const err = evaluation_errors();
+      if( !err.count ) return;
+      std::cout << "#  " << name( static_cast<SOLVER_TYPE>( _active ) ) << ": " << err.count
+                << ( err.count > 1? " evaluations": " evaluation" ) << " of the model failed in the solver"
+                << ( err.count > 1? " -- first: ": ": " ) << err.first << std::endl;
+    }
 
   //! @brief Solver set up (-1: none)
   int _active;
@@ -978,7 +1000,9 @@ NLPSLV::solve
       Xini = ModelReader::_varini.data();
     }
   }
-  return _apply<int>( [&]( auto& s ){ return _solve( s, Xini, Xlow, Xupp, Pval, warm ); } );
+  int const stat = _apply<int>( [&]( auto& s ){ return _solve( s, Xini, Xlow, Xupp, Pval, warm ); } );
+  _display_evalerr();
+  return stat;
 }
 
 template <typename T>
@@ -1006,7 +1030,9 @@ NLPSLV::solve
   _check_setup();
 #ifdef CANON__USE_SOBOL
   _set_options();
-  return _apply<int>( [&]( auto& s ){ return s.solve( static_cast<unsigned>( NSAM ), Xlow, Xupp, Pval, logscal, disp ); } );
+  int const stat = _apply<int>( [&]( auto& s ){ return s.solve( static_cast<unsigned>( NSAM ), Xlow, Xupp, Pval, logscal, disp ); } );
+  _display_evalerr();
+  return stat;
 #else
   throw Exceptions( Exceptions::UNSUPPORTED, "multistart solve (rebuild with CANON__USE_SOBOL)" );
 #endif
@@ -1160,6 +1186,16 @@ const
 {
   if( _active < 0 || solution().stat == -999 ) return ABORTED;
   return _apply<STATUS>( [&]( auto& s ){ return static_cast<STATUS>( static_cast<int>( s.get_status() ) ); }, false );
+}
+
+inline
+NLPEVALERR
+NLPSLV::evaluation_errors
+()
+const
+{
+  if( _active < 0 ) return NLPEVALERR();
+  return _apply<NLPEVALERR>( [&]( auto& s ){ return s.evaluation_errors(); }, false );
 }
 
 } // end namespace mc

@@ -140,6 +140,14 @@ restores the former behaviour is given where there is one.  The entries further 
   free variables, which redundant linear equalities make -- every local search of `MINLGO` failed at once on
   `wastewater05m2` of MINLPLib (140 equalities in 134 variables).  The linear equalities that depend on the others
   are then given to Ipopt as ranges of half-width `FEASTOL/2`.
+* **Evaluations of the model that fail inside an NLP solver are reported** (`NLPSLV::evaluation_errors`, new;
+  `evaluation_errors` in Python, and a line of display after a solve with `DISPLEVEL > 0`): the callbacks of SNOPT,
+  IPOPT, SLSQP and `NLPSLV_TORCH` caught every exception of the evaluation of the model and only told the solver
+  that the point was undefined, so that an operation of the DAG without an evaluation in the arithmetic of
+  `GRADMETH`, a failed integration or a function outside its domain ended the solve with `EXIT 60` of SNOPT or an
+  aborted IPOPT and no word of the cause.  The number of such evaluations in the last solve and the message of the
+  first are kept: `FFODESLV` of CRONOS 5.3.1, which has no evaluation in `BADType<double>`, is named with
+  `GRADMETH = BAD`.
 
 ### Local optimisation and sensitivity: MINLPSLV, NLPSENS, FFNLPSLV
 

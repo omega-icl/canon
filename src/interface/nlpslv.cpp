@@ -166,6 +166,11 @@ pyNLPSLV
    []( NLPSLV const& self ){ return self.get_status(); },
    "status of optimization model solution"
  )
+ .def_property_readonly(
+   "evaluation_errors",
+   []( NLPSLV const& self ){ auto const err = self.evaluation_errors(); return py::make_tuple( err.count, err.first ); },
+   "evaluations of the model that threw inside the solver during the last solve, as (number, message of the first exception): the solver is told that the model is undefined at such a point and backtracks or stops ('undefined function' for SNOPT, an aborted solve for IPOPT), and the exception is not passed on -- e.g. an operation of the DAG without an evaluation in the arithmetic of options.GRADMETH; (0, '') if none; also displayed after a solve with DISPLEVEL > 0"
+ )
 ;
 
 // Options common to all the solvers, and options of each solver available in this build

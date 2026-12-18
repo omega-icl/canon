@@ -346,6 +346,8 @@ struct WORKER_SNOPT
   double              tMAX;
   //! @brief Structure holding solution information
   SOLUTION_OPT        solution;
+  //! @brief Evaluations of the model that threw in the callbacks of the solver
+  NLPEVALERR          evalerr;
 
   //! @brief Function updating NLP bounds and parameters
   void update
@@ -813,6 +815,15 @@ public:
   double cost_correction
     ( double const* x, double const* ux, double const* uf, double const* p=nullptr );
 
+  //! @brief Evaluations of the model that threw in the callbacks of the last solve, over its workers: their number
+  //!        and the message of the first one (see mc::NLPEVALERR)
+  NLPEVALERR evaluation_errors() const
+    {
+      NLPEVALERR err;
+      for( auto const& th : _worker ) err.merge( th->evalerr );
+      return err;
+    }
+
   //! @brief Get solution info
   SOLUTION_OPT const& solution() const
     {
@@ -1158,6 +1169,7 @@ WORKER_SNOPT::callback
     }
   }
   catch(...){
+    evalerr.record();
     *Status = -1;
   }
 }
@@ -2271,6 +2283,8 @@ NLPSLV_SNOPT::_resize_workers
 {
   while( (int)_worker.size() < noth )
     _worker.push_back( new WORKER_SNOPT );
+  // a new solve: the record of the evaluations that threw starts again
+  for( auto && th : _worker ) th->evalerr.reset();
 }
 
 template <typename T>
