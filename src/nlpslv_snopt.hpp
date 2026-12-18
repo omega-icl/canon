@@ -1032,14 +1032,25 @@ WORKER_SNOPT::finalize
   size_t nF = Fvar.size();
   //size_t nA = Aval.size();
   solution.f.assign( nF, 0. );
-  if( nP )
-    //dag.eval( op_F, dwk, Gndx, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data(),
-    //          nP, Pvar.data(), solution.p.data() );
-    dag.eval( dwk, nF, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data(),
-              nP, Pvar.data(), solution.p.data() );
-  else
-    //dag.eval( op_F, dwk, Gndx, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data() );  
-    dag.eval( dwk, nF, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data() );
+  // The functions at the point returned. They may be undefined there -- SNOPT stops at a point where the model
+  // throws, e.g. its starting point -- in which case the exception is recorded with those of the solve
+  // (evalerr), not passed on, and the solution is left empty with the status of the solver, as when
+  // Ipopt stops without a point
+  try{
+    if( nP )
+      //dag.eval( op_F, dwk, Gndx, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data(),
+      //          nP, Pvar.data(), solution.p.data() );
+      dag.eval( dwk, nF, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data(),
+                nP, Pvar.data(), solution.p.data() );
+    else
+      //dag.eval( op_F, dwk, Gndx, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data() );
+      dag.eval( dwk, nF, Fvar.data(), solution.f.data(), nX, Xvar.data(), solution.x.data() );
+  }
+  catch(...){
+    evalerr.record();
+    solution.reset( stat );
+    return;
+  }
   //for( size_t iA=0; iA<nA; iA++ )
   //  solution.f[iAfun[iA]] += Aval[iA] * solution.x[jAvar[iA]];
 
@@ -1180,6 +1191,8 @@ WORKER_SNOPT::feasible
 ( double const CTRTOL, int const nP, int const nX, int const nF, int const ObjRow,
   int const nA )
 {
+  // No point: the model is undefined at the point that the solver returned (see finalize)
+  if( solution.x.size() < (size_t)nX || ( nP && solution.p.size() < (size_t)nP ) ) return false;
   double maxinfeas = 0.;
   for( int i=0; i<nX; i++ ){
 #ifdef CANON__NLPSLV_SNOPT_DEBUG

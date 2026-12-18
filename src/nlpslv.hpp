@@ -609,7 +609,10 @@ public:
   //!        of the first exception (see mc::NLPEVALERR). The solver is told that the model is undefined at such a
   //!        point and backtracks or stops -- "undefined function" for SNOPT, an aborted solve for IPOPT --, and the
   //!        exception is not passed on: this is where its message is found, e.g. the name of an operation of the DAG
-  //!        without an evaluation in the arithmetic of options.GRADMETH. Displayed after a solve with DISPLEVEL > 0
+  //!        without an evaluation in the arithmetic of options.GRADMETH. Displayed after a solve with DISPLEVEL > 0.
+  //!        The evaluation of the functions at the point returned is recorded likewise if it throws -- the solver
+  //!        stopped where the model is undefined, e.g. at its starting point: the solution is then empty, with the
+  //!        status of the solver
   NLPEVALERR evaluation_errors
     ()
     const;

@@ -149,7 +149,10 @@ restores the former behaviour is given where there is one.  The entries further 
   first are kept: `FFODESLV` of CRONOS 5.3.1, which has no evaluation in `BADType<double>`, is named with
   `GRADMETH = BAD`.  The messages of the exceptions that are not derived from `std::exception` are read for the
   classes registered with `NLPEVALERR::add_translator`: `NLPMAP::Exceptions`, which the operation `FFNLPSLV` throws
-  where its NLP has no solution, with the status of its solver, and `NLPSLV::Exceptions`.
+  where its NLP has no solution, with the status of its solver, and `NLPSLV::Exceptions`.  The evaluation of the
+  functions at the point that SNOPT or SLSQP returns is recorded likewise where it throws -- a solver stopped at
+  its starting point, where the model is undefined --, and the solution is then empty, with the status of the
+  solver, as when IPOPT stops without a point.
 
 ### Local optimisation and sensitivity: MINLPSLV, NLPSENS, FFNLPSLV
 
