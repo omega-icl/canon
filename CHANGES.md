@@ -1,6 +1,6 @@
 # Changes
 
-## 5.0.0 (unreleased)
+## 5.0.0 (2026-12-18)
 
 The first release of CANON 5, after 4.1 (2025): built on MC++ 5 (`pymcpp`) and the header `ffblock.hpp` of CRONOS,
 with a version line of its own, not in step with theirs.  MIP and NLP solvers selected at run time -- Gurobi and
@@ -390,9 +390,10 @@ restores the former behaviour is given where there is one.  The entries further 
   timings of `AEBND` read `mc::wallclock()`, not the POSIX clocks; the type of the member `MINLPPRE` in the options
   of `MINLGO` and `MINLCP` is written `mc::MINLPBND<T>::Options`, which Clang requires; warnings of Clang and MSVC
   removed.
-* **Built against MC++ 5.2.1** (`MCPP_REF`, `pymcpp~=5.2.1`) and the `ffblock.hpp` of CRONOS 5.3.1 (`CRONOS_REF`),
-  both on PyPI: the elimination with `ELIMGSBND` relies on the Boost intervals of MC++ 5.2.1, which refuse a range
-  outside the domain of a function.
+* **Built against MC++ 5.2.2** (`MCPP_REF`, `pymcpp~=5.2.2`) and the `ffblock.hpp` of CRONOS 5.3.1 (`CRONOS_REF`),
+  both on PyPI: the elimination with `ELIMGSBND` relies on the Boost intervals of MC++ 5.2.1 and later, which refuse
+  a range outside the domain of a function; the dense networks of type `"ANN"` (`HDA_optimization`) are read by MC++
+  5.2.2 and later.
 * **Removed**: the version-4 drivers that used CRONOS 4 or MC++ 4 (`test/DOSEQSLV`, `test/CAMbD`), the exports of
   the version-4 notebooks, the ASL headers of the former `.nl` reader, the system-wide guide to the Make setup.
 

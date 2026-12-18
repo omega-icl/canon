@@ -43,7 +43,8 @@ default the first ones available.
 `Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` need `cronos` 5.3.0 or later
 (`pip install cronos-mcpp`): the interface of `FFModel`, `ODESLV` and `FFODESLV`, the adjoint sensitivities, and, for
 the last section of `Batch_optimization`, `OCFESLV`, `FFOCFERES` and `set_model` in Python with the derivatives of
-the `FFOCFERES` outputs, all as corrected on 1 December 2026.
+the `FFOCFERES` outputs, all as corrected on 1 December 2026.  With `OCP.options.GRADMETH = OCP.options.BAD`, they need
+`cronos` 5.3.2 or later, where `FFODESLV` is evaluated in the reverse mode of numerical AD.
 
 `NeuralNet_optimization`, `HDA_optimization`, `Peaks_ANN_analysis` and `Roots_identification` need a MIP solver in
 `canon` (HiGHS, Gurobi or CPLEX). The first three need pymcpp 5.2.0 or later; `NeuralNet_optimization` reads a
