@@ -10,6 +10,11 @@ uv run --with jupyter jupyter lab
 The notebooks import `pymcpp` and `canon`, and those on dynamic optimization `cronos` too: the modules must be on
 the Python path, or linked in this folder.
 
+`Colab_installation_check` installs `canon-mcpp` from PyPI on Google Colab
+([open it in Colab](https://colab.research.google.com/github/omega-icl/canon/blob/5.x/notebook/Colab_installation_check.ipynb))
+and shows how to use it with Gurobi and CPLEX (from `gurobipy` and `cplex`), with GAMS and AMPL models (from
+`gamspy_base` and `amplpy`), and with Ipopt and the HSL linear solvers (from a Coin-HSL library of your own).
+
 The tutorials introduce one class each:
 
 | notebook | what it shows |
@@ -68,3 +73,6 @@ lost.
 
 `MINLPSLV_tutorial` needs a MIP solver for the outer approximation, and the GAMS reader for its last cell.
 `Reader_tutorial` needs the reader of `.nl` files (AMPL MP), and the AMPL executable for a `.mod` file.
+
+`Colab_installation_check` installs everything else it needs, except a Gurobi licence (a WLS licence in Colab's
+secrets) and the Coin-HSL library, without which their sections are skipped.
