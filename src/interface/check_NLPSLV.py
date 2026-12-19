@@ -9,6 +9,7 @@ import sys
 # The directories of CANON_PYPATH (set by `make check`: the build directory of canon, then that of pymcpp) come first
 # on the module search path -- ahead of the directory of this script, where a module of the Make setup may sit
 import os
+import subprocess
 sys.path[:0] = [ d for d in os.environ.get( "CANON_PYPATH", "" ).split( os.pathsep ) if d ]
 
 try:
@@ -92,6 +93,16 @@ if NLPSLV.available( NLPSLV.IPOPT ):
   NLP.options.IPOPT.HSLLIB  = "/nonexistent/libhsl_canon_check.so"
   check( NLP.options.IPOPT.linear_solver() == OPT.MUMPS and NLP.options.IPOPT.HSLLIB.endswith( "check.so" ),
          "options.IPOPT.linear_solver() gives a solver named explicitly; HSLLIB set" )
+  # HSL_MA97 that cannot be loaded: Ipopt crashes on it, so CANON looks it up first (Ipopt 3.14 or later) -- tried
+  # in a process of its own, which a crash would end without stopping this script
+  probe = ( "import sys; sys.path[:0] = %r\nimport canon\n"
+            "OPT = canon.NLPSLV.OptionsIPOPT\nlib = '/nonexistent/libhsl_canon_check.so'\n"
+            "print( OPT.linear_solver_available( OPT.MA27, lib ),\n"
+            "       OPT.linear_solver_available( OPT.MA97, lib ) )\n" ) % sys.path
+  run = subprocess.run( [ sys.executable, "-c", probe ], capture_output=True, text=True )
+  out = run.stdout.split()
+  check( run.returncode == 0 and len( out ) == 2 and ( out[0] == "True" or out[1] == "False" ),
+         "MA97 from a library that does not exist: not available, no crash (exit code %d)" % run.returncode )
 
 usable = []
 for solver in all_solvers:

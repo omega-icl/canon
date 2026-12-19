@@ -309,7 +309,7 @@ pyMIPSLV
    "unavailable_reason",
    []( MIPSLV::SOLVER_TYPE const& slv ){ return MIPSLV::unavailable_reason( slv ); },
    py::arg("solver"),
-   "why a solver cannot be used: not compiled in, or -- GUROBI, CPLEX -- no library found (the places looked at), or for GUROBI no licence"
+   "why a solver cannot be used: not compiled in, or -- GUROBI, CPLEX -- no library found (the places looked at), or for GUROBI no licence; empty for a solver that can be used"
  )
  .def_static(
    "available_solvers",

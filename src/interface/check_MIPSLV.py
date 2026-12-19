@@ -508,6 +508,8 @@ for n in names:
 available = MIPSLV.available_solvers()
 print( "Solvers:", "  ".join( s.name + ( " [off]" if not MIPSLV.available( s ) else " [on]" if not names or s.name in names else " [on, not tested]" ) for s in all_solvers ) )
 check( available == [ s for s in all_solvers if MIPSLV.available( s ) ], "available_solvers() consistent with available()" )
+check( all( ( MIPSLV.unavailable_reason( s ) == "" ) == MIPSLV.available( s ) for s in all_solvers ),
+       "unavailable_reason() empty exactly for the available solvers" )
 check( MIPSLV.Options().SOLVER == default_solver(),
        "default solver " + default_solver().name + ": the first available"
        + ( ", the Community Edition of CPLEX after HIGHS" if canon.build_info().get( "cplex", {} ).get( "community" ) else "" ) )

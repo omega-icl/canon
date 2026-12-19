@@ -108,6 +108,10 @@ IPOPT calls MUMPS under a mutex since version 3.14, so that solves on several th
 #include <utility>
 #include "coin-or/IpTNLP.hpp"
 #include "coin-or/IpIpoptApplication.hpp"
+#if IPOPT_VERSION_MAJOR > 3 || ( IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR >= 14 )
+  #include "coin-or/IpLinearSolvers.h"
+  #include "coin-or/IpLibraryLoader.hpp"
+#endif
 
 #include "ffdep.hpp"
 #include "base_nlp.hpp"
@@ -894,7 +898,7 @@ public:
       return "";
     }
 
-  //! @brief Whether Ipopt can use the linear solver <a>solver</a> -- compiled in, or loaded from the library of HSL routines (see hsl_library). Tested by solving a one-variable problem with it, once per process for each solver and library; AUTO is always available. With Ipopt 3.11, testing MA97 without the HSL routines aborts the program
+  //! @brief Whether Ipopt can use the linear solver <a>solver</a> -- compiled in, or loaded from the library of HSL routines (see hsl_library). Tested by solving a one-variable problem with it, once per process for each solver and library; AUTO is always available. HSL_MA97 is first looked up in the library, as Ipopt crashes on it when it cannot load it (Ipopt 3.14 or later). With Ipopt 3.11, testing MA97 without the HSL routines aborts the program
   static bool linear_solver_available
     ( Options::LINEAR_SOLVER const solver, std::string const& HSLLIB="" );
 
@@ -963,6 +967,10 @@ protected:
   //! @brief Add function gradient to storage
   bool _add_gradient
     ( unsigned const ndx );
+
+  //! @brief Whether nothing keeps Ipopt from loading the routines of the linear solver <a>solver</a> from the library <a>lib</a> (empty: the default of Ipopt): false only for HSL_MA97, when Ipopt 3.14 or later would load it at run time and the library cannot be opened or lacks one of its routines -- looked up by Ipopt's own loader, under the names Ipopt uses. Ipopt (to 3.14.20 at least) calls ma97_finalise in the destructor of its interface to HSL_MA97 whether it could load it or not, and the program crashes when it could not; the other HSL solvers fail cleanly
+  static bool _hsl_loadable
+    ( Options::LINEAR_SOLVER const solver, std::string const& lib );
 
   //! @brief Set IPOPT options -- returns false if Ipopt rejects one (e.g. a linear solver missing from the build)
   bool _set_options
@@ -1891,6 +1899,9 @@ NLPSLV_IPOPT::linear_solver_available
   auto const key = std::make_pair( (int)solver, lib );
   if( auto it = known.find( key ); it != known.end() ) return it->second;
 
+  // HSL_MA97 is not handed to Ipopt if its routines cannot be loaded: Ipopt would crash (see _hsl_loadable)
+  if( !_hsl_loadable( solver, lib ) ) return known[key] = false;
+
   bool ok = false;
   try{
     // no console output; no option file (ipopt.opt could name another linear solver)
@@ -1919,6 +1930,34 @@ NLPSLV_IPOPT::linear_solver_available
 
 inline
 bool
+NLPSLV_IPOPT::_hsl_loadable
+( Options::LINEAR_SOLVER const solver, std::string const& lib )
+{
+#if IPOPT_VERSION_MAJOR > 3 || ( IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR >= 14 )
+  if( solver != Options::MA97 ) return true;
+  // compiled in, or not loadable by this build at all (Ipopt then rejects the option value): nothing to look up
+  if( IpoptGetAvailableLinearSolvers( 1 ) & IPOPTLINEARSOLVER_MA97 ) return true;
+  if( !( IpoptGetAvailableLinearSolvers( 0 ) & IPOPTLINEARSOLVER_MA97 ) ) return true;
+  try{
+    // the routines that Ipopt's interface to HSL_MA97 loads (double precision), from the library it would open
+    Ipopt::SmartPtr<Ipopt::LibraryLoader> loader
+      = new Ipopt::LibraryLoader( !lib.empty()? lib: std::string( "libhsl." IPOPT_SHAREDLIBEXT ) );
+    for( char const* routine : { "ma97_default_control_d", "ma97_analyse_d", "ma97_factor_d", "ma97_factor_solve_d",
+                                 "ma97_solve_d", "ma97_finalise_d", "ma97_free_akeep_d" } )
+      if( !loader->loadSymbol( routine ) ) return false;
+    return true;
+  }
+  catch(...){
+    return false;
+  }
+#else
+  (void)solver; (void)lib;
+  return true;
+#endif
+}
+
+inline
+bool
 NLPSLV_IPOPT::_set_options
 ( Ipopt::SmartPtr<Ipopt::IpoptApplication> & IpoptApp )
 {
@@ -1940,14 +1979,19 @@ NLPSLV_IPOPT::_set_options
   }
   // The linear solver must be available in the Ipopt build: an unknown value is
   // rejected by Ipopt (which would otherwise keep its default linear solver). AUTO is replaced
-  // by the first solver that can be used among MA57, MA27 and MUMPS
+  // by the first solver that can be used among MA57, MA27 and MUMPS. HSL_MA97 is refused here
+  // when its routines cannot be loaded, as Ipopt would crash on it (see _hsl_loadable)
   Options::LINEAR_SOLVER const linmeth = linear_solver( options );
-  bool const ok = IpoptApp->Options()->SetStringValue( "linear_solver", linear_solver_name( linmeth ) );
+  std::string const lib = hsl_library( options.HSLLIB );
+  bool const ok = _hsl_loadable( linmeth, lib )
+    && IpoptApp->Options()->SetStringValue( "linear_solver", linear_solver_name( linmeth ) );
   // The library of HSL routines to load at run time, if one is named: the option "hsllib" exists
   // from Ipopt 3.14 only, and only in a build with the linear solver loader -- not an error
   // otherwise, where the HSL routines are compiled in or cannot be had
-  if( std::string const lib = hsl_library( options.HSLLIB ); !lib.empty() )
+  if( !lib.empty() )
     IpoptApp->Options()->SetStringValue( "hsllib", lib );
+  // No banner of Ipopt: its output is the iteration log alone, at the display level asked
+  IpoptApp->Options()->SetStringValue( "sb", "yes" );
   // Second-order test only when the Hessian is provided (EXACT): with LBFGS, eval_h is not
   // implemented (empty structure) and every second derivative would be reported as wrong
   IpoptApp->Options()->SetStringValue( "derivative_test", !options.GRADCHECK? "none":

@@ -1,5 +1,21 @@
 # Changes
 
+## Unreleased
+
+### Fixes
+
+* **HSL_MA97 that cannot be loaded no longer crashes the program.**  With an Ipopt that loads the HSL routines at
+  run time (3.14 or later, as in the wheels), `LINMETH = MA97` and `linear_solver_available(MA97)` crashed the
+  program when the library named by `HSLLIB` or `CANON_HSLLIB` -- or Ipopt's default `libhsl` -- could not be opened
+  or did not hold HSL_MA97: Ipopt calls `ma97_finalise` in the destructor of its MA97 interface whether it could
+  load it or not (to 3.14.20 at least).  `NLPSLV_IPOPT` now looks the routines up in the library first, with Ipopt's
+  own loader, and treats MA97 as the other HSL solvers: not available, and a solve that returns `Invalid_Option`
+  with an empty solution.
+* **`MIPSLV.unavailable_reason`** returned "not compiled in" for a solver that can be used; it is now empty for
+  those.
+* **No Ipopt banner**: every Ipopt solve sets Ipopt's option `sb`, so that the banner of Ipopt no longer appears
+  between the lines of CANON's output, whatever the display level.
+
 ## 5.0.0 (2026-12-18)
 
 The first release of CANON 5, after 4.1 (2025): built on MC++ 5 (`pymcpp`) and the header `ffblock.hpp` of CRONOS,

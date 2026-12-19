@@ -7,6 +7,8 @@
 
 # CANON: Complete-Search Algorithms for Nonlinear Optimisation on Factorable-Function DAGs
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/omega-icl/canon/blob/5.x/notebook/Colab_installation_check.ipynb)
+
 CANON is a header-only C++ library for the local and global optimisation of nonlinear and mixed-integer nonlinear
 programs (NLP, MINLP), and for the enclosure of the feasible sets of such models by complete search.  It is written
 in C++ for execution speed, with Python binders in the module `canon` through
@@ -59,7 +61,9 @@ The tutorials and applications in `notebook/` (Jupyter notebooks; see [notebook/
 CRONOS; `NeuralNet_optimization`, `HDA_optimization`, `Robust_optimization`, `Peaks_ANN_analysis`,
 `Roots_identification` and `Bifurcation_analysis` combine several classes on neural networks, a process flowsheet,
 robust optimisation with nonlinear programs inside a nonlinear program, systems of equations and the bifurcations of
-dynamic systems.  They are also rendered in the documentation (below).
+dynamic systems.  They are also rendered in the documentation (below).  `Colab_installation_check` installs
+`canon-mcpp` from PyPI on Google Colab -- open it with the badge at the top -- and shows its use with Gurobi, CPLEX,
+GAMS, AMPL and the HSL linear solvers of Ipopt.
 
 ## Configuration
 

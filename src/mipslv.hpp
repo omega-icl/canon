@@ -470,10 +470,11 @@ public:
     }
 
   //! @brief Why a solver cannot be used: not compiled in, or -- GUROBI, CPLEX -- no library found, or for GUROBI no
-  //!        licence found
+  //!        licence found; empty for a solver that can be used
   static std::string unavailable_reason
     ( SOLVER_TYPE const slv )
     {
+      if( available( slv ) ) return "";
       std::string why;
 #ifdef CANON__USE_GUROBI
       if( slv == GUROBI && !grb::usable( &why ) ) return name( slv ) + ": " + why;

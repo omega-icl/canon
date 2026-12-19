@@ -2,7 +2,9 @@
   <img src="https://raw.githubusercontent.com/omega-icl/canon/5.x/docs/images/canon-logo-256.png" alt="CANON logo" width="256">
 </p>
 
-# canon-mcpp: complete-search algorithms for nonlinear and mixed-integer nonlinear optimization in Python
+# CANON: Complete-Search Algorithms for Nonlinear Optimisation on Factorable-Function DAGs
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/omega-icl/canon/blob/5.x/notebook/Colab_installation_check.ipynb)
 
 `canon-mcpp` is the Python distribution of [CANON](https://github.com/omega-icl/canon), and imports as `canon`.  It
 solves nonlinear and mixed-integer nonlinear programs (NLP, MINLP) locally and globally, and encloses the feasible set
@@ -120,7 +122,9 @@ also [rendered in the documentation](https://canon-mcpp.readthedocs.io/en/latest
 `MINLCP_tutorial`, `MINLCP_integer_tutorial` and `Reader_tutorial` introduce one class each;
 `Semibatch_optimization`, `Semibatch2_optimization` and `Batch_optimization` optimize dynamic systems simulated by
 [CRONOS](https://pypi.org/project/cronos-mcpp/); the others combine several classes on neural networks, systems of
-equations and the bifurcations of dynamic systems.
+equations and the bifurcations of dynamic systems.  `Colab_installation_check` installs `canon-mcpp` on Google Colab --
+open it with the badge at the top -- and shows its use with Gurobi, CPLEX, GAMS, AMPL and the HSL linear solvers of
+Ipopt.
 
 ## Documentation and source
 

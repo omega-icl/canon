@@ -1008,6 +1008,11 @@ int main( int argc, char* argv[] )
     std::cout << "  " << MIP::name( (SLV)s ) << ( !MIP::available( (SLV)s )? " [off]": select[s]? " [on]": " [on, not tested]" );
   std::cout << std::endl;
 
+  bool reasons = true;
+  for( int s = MIP::GUROBI; s <= MIP::HIGHS; s++ )
+    if( MIP::unavailable_reason( (SLV)s ).empty() != MIP::available( (SLV)s ) ) reasons = false;
+  check( reasons, "unavailable_reason empty exactly for the available solvers" );
+
   SLV const dflt = MIP::Options().SOLVER;
   check( MIP::available( dflt ) || ( !MIP::available( MIP::GUROBI ) && !MIP::available( MIP::CPLEX ) && !MIP::available( MIP::HIGHS ) ),
          "default solver " + MIP::name( dflt ) + ( MIP::available( dflt )? " is compiled in": ": no solver is compiled in" ) );

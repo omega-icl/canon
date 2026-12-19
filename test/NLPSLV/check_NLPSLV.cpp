@@ -732,9 +732,19 @@ int main( int argc, char** argv )
     double x0[2] = { 1., 1. };
     int const lin0 = P.options.IPOPT.LINMETH;
     unsigned ntested = 0;
-    // MA27, MA57, MA77, MA86: Ipopt 3.11 aborts the program when it cannot load MA97, and does not
-    // accept PARDISO, WSMP, PARDISOMKL or SPRAL as options unless they are in the build
-    for( int l = 0; l < 4; l++ ){
+    // MA27, MA57, MA77, MA86, and MA97 with Ipopt 3.14 or later, where it is looked up in the library
+    // before Ipopt gets it (Ipopt crashes on it when it cannot load it, and 3.11 aborts the program);
+    // PARDISO, WSMP, PARDISOMKL and SPRAL are not accepted as options unless they are in the build
+#if IPOPT_VERSION_MAJOR > 3 || ( IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR >= 14 )
+    int const nhsl = 5;
+    std::string const nolib = "/nonexistent/libhsl_canon_check.so";
+    check( mc::NLPSLV_IPOPT::linear_solver_available( mc::NLPSLV_IPOPT::Options::MA27, nolib )
+           || !mc::NLPSLV_IPOPT::linear_solver_available( mc::NLPSLV_IPOPT::Options::MA97, nolib ),
+           "MA97 from a library that does not exist: not available unless compiled in, no crash" );
+#else
+    int const nhsl = 4;
+#endif
+    for( int l = 0; l < nhsl; l++ ){
       // a point first, with the linear solver of the other tests if it can be used
       P.options.IPOPT.LINMETH = (mc::NLPSLV_IPOPT::Options::LINEAR_SOLVER)lin0;
       if( ipopt_usable ) P.solve( x0 );
