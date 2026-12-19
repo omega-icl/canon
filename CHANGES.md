@@ -26,6 +26,10 @@
 * **GAMS licence**: the documentation said that a free GAMSPy licence lifts the limits of the GAMS demo licence.  It
   does not: CANON runs GAMS itself, with the licence that GAMS finds, and GAMS accepts a GAMSPy licence only in the
   runs that GAMSPy starts.  A GAMS licence lifts them.
+* **AMPL licence**: the documentation gave AMPL's Community Edition as enough to read `.mod` files.  It refuses
+  the command `write` ("AMPL CE does not allow write commands except during trials"), by which AMPL hands CANON the
+  model as a `.nl` file: another licence is needed.  The notebook takes its UUID from the Colab secret
+  `AMPL_LICENSE_UUID`.
 * The PyPI description has the title of the README.
 
 ## 5.0.0 (2026-12-18)

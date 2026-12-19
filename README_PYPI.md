@@ -74,7 +74,9 @@ models; a GAMSPy licence does not lift it, since CANON runs GAMS itself and GAMS
 runs that GAMSPy starts, but a GAMS licence does -- placed where GAMS looks for one before its system directory
 (`~/.local/share/GAMS/gamslice.txt` under Linux; `gamsgetkey <access code> -o <file>`, a tool of `gamspy_base`, writes
 it from an access code), or with a GAMS installation that `GAMS_EXE` names.  The notebook `Colab_installation_check`
-installs one from a Colab secret.
+installs one from a Colab secret.  AMPL's Community Edition, the licence that AMPL provides on Colab, refuses the
+command `write`, by which AMPL hands CANON a `.mod` model as a `.nl` file: reading `.mod` files needs another
+licence.
 `canon.build_info()["gams"]` and `["ampl"]` tell which executable a read would call.  A `.gms` file is read through
 an AMPL `.nl` file that GAMS writes, so that nothing of GAMS is loaded into Python;
 `canon.GAMSIO.options.ROUTE = canon.GAMSIO.API` reads it through the GAMS libraries instead, which translate a few

@@ -77,4 +77,6 @@ lost.
 `Colab_installation_check` installs everything else it needs, except a Gurobi licence (the `gurobi.lic` of a WLS
 licence, in the Colab secret `GUROBI_LICENSE`) and the Coin-HSL library, without which their sections are skipped.
 GAMS runs there with the demo licence of `gamspy_base`, or with a GAMS licence whose access code is in the Colab
-secret `GAMS_ACCESS_CODE` (not a GAMSPy licence, which GAMS refuses outside GAMSPy).
+secret `GAMS_ACCESS_CODE` (not a GAMSPy licence, which GAMS refuses outside GAMSPy). Its `.mod` file is read only
+with an AMPL licence other than the Community Edition, which refuses the command `write`: the UUID of such a licence
+goes in the Colab secret `AMPL_LICENSE_UUID`.
