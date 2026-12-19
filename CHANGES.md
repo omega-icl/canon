@@ -16,6 +16,18 @@
 * **No Ipopt banner**: every Ipopt solve sets Ipopt's option `sb`, so that the banner of Ipopt no longer appears
   between the lines of CANON's output, whatever the display level.
 
+### Notebooks and documentation
+
+* **`Colab_installation_check`** (new, with an "Open in Colab" badge in the READMEs): installs `canon-mcpp` from
+  PyPI on Google Colab and shows its use with Gurobi and CPLEX, with GAMS and AMPL models, and with the HSL linear
+  solvers of Ipopt.  The Gurobi WLS licence comes from one Colab secret, `GUROBI_LICENSE`, holding the content of
+  `gurobi.lic` -- as README_PYPI.md and INSTALL.md now show too --, and a GAMS licence, optionally, from the access
+  code in the secret `GAMS_ACCESS_CODE`, installed if GAMS accepts it.
+* **GAMS licence**: the documentation said that a free GAMSPy licence lifts the limits of the GAMS demo licence.  It
+  does not: CANON runs GAMS itself, with the licence that GAMS finds, and GAMS accepts a GAMSPy licence only in the
+  runs that GAMSPy starts.  A GAMS licence lifts them.
+* The PyPI description has the title of the README.
+
 ## 5.0.0 (2026-12-18)
 
 The first release of CANON 5, after 4.1 (2025): built on MC++ 5 (`pymcpp`) and the header `ffblock.hpp` of CRONOS,

@@ -74,5 +74,7 @@ lost.
 `MINLPSLV_tutorial` needs a MIP solver for the outer approximation, and the GAMS reader for its last cell.
 `Reader_tutorial` needs the reader of `.nl` files (AMPL MP), and the AMPL executable for a `.mod` file.
 
-`Colab_installation_check` installs everything else it needs, except a Gurobi licence (a WLS licence in Colab's
-secrets) and the Coin-HSL library, without which their sections are skipped.
+`Colab_installation_check` installs everything else it needs, except a Gurobi licence (the `gurobi.lic` of a WLS
+licence, in the Colab secret `GUROBI_LICENSE`) and the Coin-HSL library, without which their sections are skipped.
+GAMS runs there with the demo licence of `gamspy_base`, or with a GAMS licence whose access code is in the Colab
+secret `GAMS_ACCESS_CODE` (not a GAMSPy licence, which GAMS refuses outside GAMSPy).

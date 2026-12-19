@@ -54,6 +54,10 @@ docs/notes/
 /wheelhouse/
 *.egg-info/
 
+# Licence files (Gurobi WLS, GAMS), which hold credentials: never committed
+*.lic
+gamslice.txt
+
 # Python and Jupyter
 __pycache__/
 *.pyc

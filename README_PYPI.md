@@ -42,14 +42,16 @@ pip install cplex             # or: pip install canon-mcpp[cplex]
 * **Gurobi needs a licence of its own** -- academic, Web License Service (WLS), licence server, or a full
   installation (`GUROBI_HOME`).  The size-limited licence that comes with `gurobipy` from pip works from gurobipy only:
   without another one, Gurobi is reported unavailable and HiGHS is used.  On Google Colab, a WLS licence can be kept
-  in the notebook's secrets and written to a licence file before `import canon`:
+  in one of the notebook's secrets, `GUROBI_LICENSE` here, holding the content of its `gurobi.lic`, and written to a
+  licence file before `import canon` -- as the notebook `Colab_installation_check` does:
 
   ```python
-  import os, pathlib
+  import os, pathlib, re
   from google.colab import userdata
+  text = userdata.get("GUROBI_LICENSE")    # the content of gurobi.lic
+  entries = re.findall(r"(WLSACCESSID|WLSSECRET|LICENSEID)=([0-9a-fA-F-]+)", text)
   lic = pathlib.Path("/content/gurobi.lic")
-  lic.write_text("WLSACCESSID={}\nWLSSECRET={}\nLICENSEID={}\n".format(
-      userdata.get("WLSACCESSID"), userdata.get("WLSSECRET"), userdata.get("LICENSEID")))
+  lic.write_text("".join("%s=%s\n" % entry for entry in entries))
   os.environ["GRB_LICENSE_FILE"] = str(lic)
   import canon
   ```
@@ -67,7 +69,12 @@ themselves, called at run time: CANON looks for `gams` and `ampl` in the environ
 `AMPL_EXE`, then in the Python packages that carry them -- `gamspy_base` (installed with
 [GAMSPy](https://pypi.org/project/gamspy/)) and `ampl_module_base` (installed by
 [amplpy](https://pypi.org/project/amplpy/)'s `python -m amplpy.modules install base`) --, then in the `PATH`.  Their
-own licences apply: the GAMS demo licence limits the size of the models, which a free GAMSPy licence lifts;
+own licences apply.  The `gams` of `gamspy_base` comes with the GAMS demo licence, which limits the size of the
+models; a GAMSPy licence does not lift it, since CANON runs GAMS itself and GAMS accepts a GAMSPy licence only in the
+runs that GAMSPy starts, but a GAMS licence does -- placed where GAMS looks for one before its system directory
+(`~/.local/share/GAMS/gamslice.txt` under Linux; `gamsgetkey <access code> -o <file>`, a tool of `gamspy_base`, writes
+it from an access code), or with a GAMS installation that `GAMS_EXE` names.  The notebook `Colab_installation_check`
+installs one from a Colab secret.
 `canon.build_info()["gams"]` and `["ampl"]` tell which executable a read would call.  A `.gms` file is read through
 an AMPL `.nl` file that GAMS writes, so that nothing of GAMS is loaded into Python;
 `canon.GAMSIO.options.ROUTE = canon.GAMSIO.API` reads it through the GAMS libraries instead, which translate a few
