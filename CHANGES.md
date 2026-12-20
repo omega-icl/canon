@@ -11,6 +11,9 @@
   load it or not (to 3.14.20 at least).  `NLPSLV_IPOPT` now looks the routines up in the library first, with Ipopt's
   own loader, and treats MA97 as the other HSL solvers: not available, and a solve that returns `Invalid_Option`
   with an empty solution.
+* **HSL_MA77 reported as unavailable**: `linear_solver_available(MA77)` returned false for a library that holds
+  HSL_MA77 (Coin-HSL 2024.05.15): it tested each solver on a problem in one variable, whose 1x1 linear system MA77
+  rejects (error -32 of `MA77_input_reals`), while it solves larger ones.  The test problem now has two variables.
 * **`MIPSLV.unavailable_reason`** returned "not compiled in" for a solver that can be used; it is now empty for
   those.
 * **No Ipopt banner**: every Ipopt solve sets Ipopt's option `sb`, so that the banner of Ipopt no longer appears

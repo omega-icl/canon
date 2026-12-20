@@ -80,7 +80,7 @@ Regarding options, the output level, maximum number of iterations, tolerance, ma
 
 \section sec_NLPSLV_IPOPT_linear Which Linear Solver does IPOPT use?
 
-The linear solver of IPOPT is set by the option mc::NLPSLV_IPOPT::Options::LINMETH. Its default, <a>AUTO</a>, takes the first solver that can be used among MA57, MA27 and MUMPS, in that order: the HSL solvers are preferred, and MUMPS, which every open-source build of IPOPT holds, is the fallback. Whether a solver can be used is tested once per process by solving a one-variable problem with it (mc::NLPSLV_IPOPT::linear_solver_available); mc::NLPSLV_IPOPT::default_linear_solver returns the solver that <a>AUTO</a> stands for, and mc::NLPSLV_IPOPT::linear_solver the one an object uses with its current options.
+The linear solver of IPOPT is set by the option mc::NLPSLV_IPOPT::Options::LINMETH. Its default, <a>AUTO</a>, takes the first solver that can be used among MA57, MA27 and MUMPS, in that order: the HSL solvers are preferred, and MUMPS, which every open-source build of IPOPT holds, is the fallback. Whether a solver can be used is tested once per process by solving a two-variable problem with it (mc::NLPSLV_IPOPT::linear_solver_available); mc::NLPSLV_IPOPT::default_linear_solver returns the solver that <a>AUTO</a> stands for, and mc::NLPSLV_IPOPT::linear_solver the one an object uses with its current options.
 
 An IPOPT built without the HSL routines (version 3.14 or later) can load them at run time from a shared library -- the HSL codes may not be redistributed, so a packaged IPOPT comes without them. The library is the one named by the option mc::NLPSLV_IPOPT::Options::HSLLIB, otherwise by the environment variable <tt>CANON_HSLLIB</tt>, otherwise the default of IPOPT (<tt>libhsl.so</tt>, <tt>libhsl.dylib</tt> or <tt>libhsl.dll</tt> on the library search path):
 
@@ -362,36 +362,39 @@ struct WORKER_IPOPT:
 
 //! @brief C++ class for NLP solution using IPOPT and MC++
 ////////////////////////////////////////////////////////////////////////
-//! mc::PROBE_IPOPT is the problem min (x-1)^2 for x in [-10,10], which
-//! mc::NLPSLV_IPOPT::linear_solver_available solves to find out whether
-//! a linear solver of IPOPT can be used
+//! mc::PROBE_IPOPT is the problem min (x1-1)^2 + (x2-1)^2 for x in
+//! [-10,10]^2, which mc::NLPSLV_IPOPT::linear_solver_available solves to
+//! find out whether a linear solver of IPOPT can be used. Two variables:
+//! HSL_MA77 rejects the 1x1 linear system of a one-variable problem (error
+//! -32 of MA77_input_reals, Coin-HSL 2024.05.15), though it solves larger
+//! ones
 ////////////////////////////////////////////////////////////////////////
 struct PROBE_IPOPT:
   public Ipopt::TNLP
 {
   //! @brief Solution point
-  double x = 0.;
+  double x[2] = { 0., 0. };
   //! @brief Whether IPOPT returned a point
   bool solved = false;
 
   virtual bool get_nlp_info
     ( Ipopt::Index& n, Ipopt::Index& m, Ipopt::Index& nnz_jac_g, Ipopt::Index& nnz_h_lag,
       Ipopt::TNLP::IndexStyleEnum& index_style )
-    { n = 1; m = 0; nnz_jac_g = 0; nnz_h_lag = 1; index_style = Ipopt::TNLP::C_STYLE; return true; }
+    { n = 2; m = 0; nnz_jac_g = 0; nnz_h_lag = 2; index_style = Ipopt::TNLP::C_STYLE; return true; }
   virtual bool get_bounds_info
     ( Ipopt::Index n, Ipopt::Number* x_l, Ipopt::Number* x_u, Ipopt::Index m, Ipopt::Number* g_l,
       Ipopt::Number* g_u )
-    { x_l[0] = -10.; x_u[0] = 10.; return true; }
+    { x_l[0] = x_l[1] = -10.; x_u[0] = x_u[1] = 10.; return true; }
   virtual bool get_starting_point
     ( Ipopt::Index n, bool init_x, Ipopt::Number* x, bool init_z, Ipopt::Number* z_L,
       Ipopt::Number* z_U, Ipopt::Index m, bool init_lambda, Ipopt::Number* lambda )
-    { if( init_x ) x[0] = 0.; return !init_z && !init_lambda; }
+    { if( init_x ) x[0] = x[1] = 0.; return !init_z && !init_lambda; }
   virtual bool eval_f
     ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Number& obj_value )
-    { obj_value = (x[0]-1.)*(x[0]-1.); return true; }
+    { obj_value = (x[0]-1.)*(x[0]-1.) + (x[1]-1.)*(x[1]-1.); return true; }
   virtual bool eval_grad_f
     ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Number* grad_f )
-    { grad_f[0] = 2.*(x[0]-1.); return true; }
+    { grad_f[0] = 2.*(x[0]-1.); grad_f[1] = 2.*(x[1]-1.); return true; }
   virtual bool eval_g
     ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Index m, Ipopt::Number* g )
     { return true; }
@@ -403,13 +406,14 @@ struct PROBE_IPOPT:
     ( Ipopt::Index n, Ipopt::Number const* x, bool new_x, Ipopt::Number obj_factor, Ipopt::Index m,
       Ipopt::Number const* lambda, bool new_lambda, Ipopt::Index nele_hess, Ipopt::Index* iRow,
       Ipopt::Index* jCol, Ipopt::Number* values )
-    { if( !values ){ iRow[0] = jCol[0] = 0; } else values[0] = 2.*obj_factor; return true; }
+    { if( !values ){ iRow[0] = jCol[0] = 0; iRow[1] = jCol[1] = 1; } else values[0] = values[1] = 2.*obj_factor;
+      return true; }
   virtual void finalize_solution
     ( Ipopt::SolverReturn status, Ipopt::Index n, Ipopt::Number const* x, Ipopt::Number const* z_L,
       Ipopt::Number const* z_U, Ipopt::Index m, Ipopt::Number const* g, Ipopt::Number const* lambda,
       Ipopt::Number obj_value, Ipopt::IpoptData const* ip_data,
       Ipopt::IpoptCalculatedQuantities* ip_cq )
-    { this->x = x[0]; solved = true; }
+    { this->x[0] = x[0]; this->x[1] = x[1]; solved = true; }
 };
 
 ////////////////////////////////////////////////////////////////////////
@@ -898,7 +902,7 @@ public:
       return "";
     }
 
-  //! @brief Whether Ipopt can use the linear solver <a>solver</a> -- compiled in, or loaded from the library of HSL routines (see hsl_library). Tested by solving a one-variable problem with it, once per process for each solver and library; AUTO is always available. HSL_MA97 is first looked up in the library, as Ipopt crashes on it when it cannot load it (Ipopt 3.14 or later). With Ipopt 3.11, testing MA97 without the HSL routines aborts the program
+  //! @brief Whether Ipopt can use the linear solver <a>solver</a> -- compiled in, or loaded from the library of HSL routines (see hsl_library). Tested by solving a two-variable problem with it, once per process for each solver and library; AUTO is always available. HSL_MA97 is first looked up in the library, as Ipopt crashes on it when it cannot load it (Ipopt 3.14 or later). With Ipopt 3.11, testing MA97 without the HSL routines aborts the program
   static bool linear_solver_available
     ( Options::LINEAR_SOLVER const solver, std::string const& HSLLIB="" );
 
@@ -1915,7 +1919,7 @@ NLPSLV_IPOPT::linear_solver_available
     if( ok && IpoptApp->Initialize( "" ) == Ipopt::Solve_Succeeded ){
       Ipopt::SmartPtr<PROBE_IPOPT> probe = new PROBE_IPOPT;
       int const stat = IpoptApp->OptimizeTNLP( probe );
-      ok = probe->solved && std::fabs( probe->x - 1. ) < 1e-3
+      ok = probe->solved && std::fabs( probe->x[0] - 1. ) < 1e-3 && std::fabs( probe->x[1] - 1. ) < 1e-3
         && ( stat == Ipopt::Solve_Succeeded || stat == Ipopt::Solved_To_Acceptable_Level );
     }
     else

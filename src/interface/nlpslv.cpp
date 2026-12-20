@@ -295,7 +295,7 @@ pyOptionsIPOPT
  .def_static( "linear_solver_available",
    []( OPTIPOPT::LINEAR_SOLVER solver, std::string const& HSLLIB ){ return mc::NLPSLV_IPOPT::linear_solver_available( solver, HSLLIB ); },
    py::arg("solver"), py::arg("HSLLIB")="",
-   "Whether Ipopt can use a linear solver -- compiled in, or loaded from the library of HSL routines (HSLLIB, else the environment variable CANON_HSLLIB, else the default of Ipopt). Tested once per process by solving a one-variable problem; HSL_MA97 is first looked up in the library, as Ipopt crashes on it when it cannot load it" )
+   "Whether Ipopt can use a linear solver -- compiled in, or loaded from the library of HSL routines (HSLLIB, else the environment variable CANON_HSLLIB, else the default of Ipopt). Tested once per process by solving a two-variable problem; HSL_MA97 is first looked up in the library, as Ipopt crashes on it when it cannot load it" )
  .def_static( "default_linear_solver",
    []( std::string const& HSLLIB ){ return mc::NLPSLV_IPOPT::default_linear_solver( HSLLIB ); },
    py::arg("HSLLIB")="",
